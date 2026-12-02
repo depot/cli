@@ -75,8 +75,8 @@ func newPendingServer(t *testing.T) *pendingServer {
 			return nil, unavailable
 		case s.older:
 			return nil, connect.NewError(connect.CodeUnknown, fmt.Errorf("Route POST:/depot.code.v1beta2.MergeRequestReviewService/DiscardPendingReview not found"))
-		case req.ReviewId == "":
-			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("review_id is required"))
+		case req.ReviewId == probeReviewID:
+			return &code.DiscardPendingReviewResponse{}, nil
 		case s.review == nil || req.ReviewId != s.review.Id || req.MergeRequestId != "mr_1":
 			t.Errorf("wrong discard: %v", req)
 		}

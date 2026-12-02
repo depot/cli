@@ -40,12 +40,15 @@ func pendingText(pending *code.Review) string {
 	return fmt.Sprintf("Your pending review: %s, %s, seen only by you\n  Submit it with `depot mr review --pending`, or discard it with `depot mr discard-review`\n", printable(pending.Id), lineComments(pending.LineCommentCount))
 }
 
-// holdsPending asks whether the API holds pending reviews, without writing: a discard that names no review is refused
-// as invalid by an API that has the method, and is unknown to one that does not.
+// probeReviewID is no review's ID, so discarding it deletes nothing whatever the API makes of the request.
+const probeReviewID = "depot-cli-capability-probe"
+
+// holdsPending asks whether the API holds pending reviews, without writing: discarding a review that does not exist
+// changes nothing on an API that has the method, and the method is unknown to one that does not.
 func (o *options) holdsPending(cmd *cobra.Command, id string) error {
-	_, err := api.NewMergeRequestReviewClient().DiscardPendingReview(cmd.Context(), request(o, &code.DiscardPendingReviewRequest{MergeRequestId: id}))
+	_, err := api.NewMergeRequestReviewClient().DiscardPendingReview(cmd.Context(), request(o, &code.DiscardPendingReviewRequest{MergeRequestId: id, ReviewId: probeReviewID}))
 	switch {
-	case err == nil || connect.CodeOf(err) == connect.CodeInvalidArgument:
+	case err == nil || connect.CodeOf(err) == connect.CodeNotFound:
 		return nil
 	case connect.CodeOf(err) == connect.CodeUnimplemented:
 		return reviewsUnavailable(err, "nothing was added")
