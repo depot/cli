@@ -1,6 +1,7 @@
 package code
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 
 // rulesetAPI is a ruleset service holding one repository's rulesets; refusal, when set, fails every call.
 type rulesetAPI struct {
+	warnings []*code.RulesetWarning
 	rulesets []*code.Ruleset
 	writes   int
 	refusal  connect.Code
@@ -67,7 +69,7 @@ func newRulesetAPI(t *testing.T) *rulesetAPI {
 		stored := proto.Clone(req.Ruleset).(*code.Ruleset)
 		stored.Id, stored.RepositoryId = fmt.Sprintf("rs_%d", len(s.rulesets)+1), req.RepositoryId
 		s.rulesets = append(s.rulesets, stored)
-		return &code.CreateRepositoryRulesetResponse{Ruleset: stored}, nil
+		return &code.CreateRepositoryRulesetResponse{Ruleset: stored, Warnings: s.warnings}, nil
 	})
 	handle(t, mux, s, codev1beta2connect.RulesetServiceUpdateRepositoryRulesetProcedure, func(req *code.UpdateRepositoryRulesetRequest) (*code.UpdateRepositoryRulesetResponse, error) {
 		i, err := find(req.RepositoryId, req.RulesetId)
@@ -78,7 +80,7 @@ func newRulesetAPI(t *testing.T) *rulesetAPI {
 		stored := proto.Clone(req.Ruleset).(*code.Ruleset)
 		stored.Id, stored.RepositoryId = req.RulesetId, req.RepositoryId
 		s.rulesets[i] = stored
-		return &code.UpdateRepositoryRulesetResponse{Ruleset: stored}, nil
+		return &code.UpdateRepositoryRulesetResponse{Ruleset: stored, Warnings: s.warnings}, nil
 	})
 	handle(t, mux, s, codev1beta2connect.RulesetServiceDeleteRepositoryRulesetProcedure, func(req *code.DeleteRepositoryRulesetRequest) (*code.DeleteRepositoryRulesetResponse, error) {
 		i, err := find(req.RepositoryId, req.RulesetId)
@@ -258,5 +260,33 @@ func TestRulesetJSONIsTheAPIResponse(t *testing.T) {
 	var listed code.ListRepositoryRulesetsResponse
 	if out, err = ruleset(t, "list", "--output", "json"); err != nil || protojson.Unmarshal([]byte(out), &listed) != nil || len(listed.Rulesets) != len(s.rulesets) {
 		t.Fatalf("%q %v", out, err)
+	}
+}
+
+func TestRulesetSavePrintsTheWarningsOfTheAPI(t *testing.T) {
+	s := newRulesetAPI(t)
+	s.warnings = []*code.RulesetWarning{{Reason: "check_never_ran", Message: "Check \"CI\x1b\" has not run here in 28 days", Context: "CI"}, {Reason: "check_never_ran", Context: "Build"}}
+	run := func(args ...string) (string, string) {
+		cmd := NewCmdCode()
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		var out, notes bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(&notes)
+		cmd.SetArgs(append(append([]string{"ruleset"}, args...), "--repo", "repo1", "--org", "test-org", "--token", "test-token"))
+		if err := cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		return out.String(), notes.String()
+	}
+	warned := "Warning: Check \"CI \" has not run here in 28 days\nWarning: check never ran Build\n"
+	if out, notes := run("create", "--name", "X", "--require-check", "CI", "--enforcement", "active"); !strings.HasPrefix(out, "Created ruleset rs_1\n") || notes != warned {
+		t.Fatalf("%q %q", out, notes)
+	}
+	if _, notes := run("edit", "rs_1", "--enforcement", "disabled"); notes != "This ruleset is disabled and refuses nothing. Enforce it with `depot code ruleset edit rs_1 --enforcement active`.\n"+warned {
+		t.Fatalf("%q", notes)
+	}
+	s.warnings = nil
+	if _, notes := run("edit", "rs_1", "--enforcement", "active"); notes != "" {
+		t.Fatalf("a save without warnings printed %q", notes)
 	}
 }
