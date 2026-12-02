@@ -117,6 +117,10 @@ func TestViewShowsWhatTheRulesSay(t *testing.T) {
 			t.Fatalf("%s: %q %v", c.outcome, out, err)
 		}
 	}
+	later := unmetRules(code.RuleResults_Outcome(9))
+	if text := rulesText(later); text != "Rules: the API gave no answer this version of the CLI can read\n"+unmetLines {
+		t.Fatalf("an outcome this build does not know printed %q", text)
+	}
 	if text := rulesText(&code.RuleResults{Outcome: code.RuleResults_OUTCOME_ALLOWED}); text != "" {
 		t.Fatalf("a branch no ruleset covers printed %q", text)
 	}

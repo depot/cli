@@ -77,8 +77,11 @@ func rulesText(results *code.RuleResults) string {
 		return "Rules: unmet, merging is refused\n" + unmetText(results)
 	case code.RuleResults_OUTCOME_BYPASS:
 		return "Rules: unmet, you can merge past them with `depot mr merge --bypass-rules`\n" + unmetText(results)
+	case code.RuleResults_OUTCOME_ALLOWED:
+		return "Rules: met\n"
 	}
-	return "Rules: met\n"
+	// No outcome, or one this build does not know, is never called met.
+	return "Rules: the API gave no answer this version of the CLI can read\n" + unmetText(results)
 }
 
 // bypassable reads the rules an owner is about to merge past, to print them once the merge is done.
