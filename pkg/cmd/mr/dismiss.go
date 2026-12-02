@@ -57,6 +57,10 @@ func newDismissReview(o *options) *cobra.Command {
 			if o.json {
 				return o.writeJSON(cmd, response.Msg)
 			}
+			if d := review.Dismissal; d != nil && strings.TrimSpace(d.Reason) != strings.TrimSpace(reason) {
+				_, err = fmt.Fprintf(cmd.OutOrStdout(), "Review %s was already dismissed by %s: %s\nYour reason was not recorded\n", printable(review.Id), reviewerName(d.DismissedBy), printable(d.Reason))
+				return err
+			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Dismissed review %s (%s by %s)\n", printable(review.Id), label(review.Verdict, "VERDICT_"), reviewerName(review.Reviewer))
 			return err
 		},

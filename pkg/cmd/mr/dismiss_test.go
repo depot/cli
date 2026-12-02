@@ -17,6 +17,8 @@ func TestDismissReviewSendsTheReasonAndConfirmsTheDismissal(t *testing.T) {
 	var refusal connect.Code
 	state := code.Review_STATE_DISMISSED
 	calls := 0
+	user := &code.MergeRequestActor{Kind: code.MergeRequestActor_KIND_USER, Id: "user_1"}
+	dismissal := &code.ReviewDismissal{DismissedBy: user, Reason: "Stale"}
 	rpc(t, mux, codev1beta2connect.MergeRequestReviewServiceDismissReviewProcedure, func(req *code.DismissReviewRequest) (*code.DismissReviewResponse, error) {
 		calls++
 		if req.MergeRequestId != "mr_1" || req.ReviewId != "rev_1" || req.Reason != "Stale" {
@@ -26,7 +28,7 @@ func TestDismissReviewSendsTheReasonAndConfirmsTheDismissal(t *testing.T) {
 			return nil, connect.NewError(refusal, fmt.Errorf("refused"))
 		}
 		return &code.DismissReviewResponse{Review: &code.Review{Id: req.ReviewId, MergeRequestId: req.MergeRequestId, State: state, Verdict: code.Review_VERDICT_REQUEST_CHANGES,
-			Reviewer: &code.MergeRequestActor{Kind: code.MergeRequestActor_KIND_USER, Id: "user_1"}}}, nil
+			Reviewer: user, Dismissal: dismissal}}, nil
 	})
 	for _, args := range [][]string{{}, {"--head", "feature"}, {"--id", "mr_1"}} {
 		out, err := execute(t, append([]string{"dismiss-review", "rev_1", "--reason", "Stale"}, args...)...)
@@ -36,6 +38,10 @@ func TestDismissReviewSendsTheReasonAndConfirmsTheDismissal(t *testing.T) {
 	}
 	if out, err := execute(t, "dismiss-review", "rev_1", "--reason", "Stale", "--json"); err != nil || !strings.Contains(out, "STATE_DISMISSED") {
 		t.Fatalf("%q %v", out, err)
+	}
+	dismissal = &code.ReviewDismissal{DismissedBy: &code.MergeRequestActor{Kind: code.MergeRequestActor_KIND_USER, Id: "user_2"}, Reason: "Superseded"}
+	if out, err := execute(t, "dismiss-review", "rev_1", "--reason", "Stale"); err != nil || out != "Review rev_1 was already dismissed by user user_2: Superseded\nYour reason was not recorded\n" {
+		t.Fatalf("an earlier dismissal reported as this one: %q %v", out, err)
 	}
 	state = code.Review_STATE_SUBMITTED
 	if out, err := execute(t, "dismiss-review", "rev_1", "--reason", "Stale"); err == nil || out != "" || !strings.Contains(err.Error(), "did not confirm") {
