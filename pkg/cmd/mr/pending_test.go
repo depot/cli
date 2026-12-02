@@ -24,6 +24,8 @@ type pendingServer struct {
 	// has one yet posts every comment for everyone.
 	off, legacy, older bool
 	refusal            connect.Code
+	// strict is how the API answers a discard of a review ID it does not have, when not with success.
+	strict connect.Code
 }
 
 func newPendingServer(t *testing.T) *pendingServer {
@@ -75,6 +77,8 @@ func newPendingServer(t *testing.T) *pendingServer {
 			return nil, unavailable
 		case s.older:
 			return nil, connect.NewError(connect.CodeUnknown, fmt.Errorf("Route POST:/depot.code.v1beta2.MergeRequestReviewService/DiscardPendingReview not found"))
+		case req.ReviewId == probeReviewID && s.strict != 0:
+			return nil, connect.NewError(s.strict, fmt.Errorf("refused"))
 		case req.ReviewId == probeReviewID:
 			return &code.DiscardPendingReviewResponse{}, nil
 		case s.review == nil || req.ReviewId != s.review.Id || req.MergeRequestId != "mr_1":
@@ -112,6 +116,17 @@ func TestPendingCommentsStayWithTheirAuthorUntilSubmitted(t *testing.T) {
 			t.Fatalf("%q %v %v", out, err, s.review)
 		}
 	}
+	// An API that refuses an unknown review ID still holds pending reviews; one that refuses the caller does not get the text.
+	for _, s.strict = range []connect.Code{connect.CodeInvalidArgument, connect.CodeNotFound, connect.CodeFailedPrecondition} {
+		if out, _, err := both(t, s.inline("--pending")...); err != nil || !strings.HasPrefix(out, "Added comment ") {
+			t.Fatalf("%s: %q %v", s.strict, out, err)
+		}
+	}
+	s.strict = connect.CodePermissionDenied
+	if out, _, err := both(t, s.inline("--pending")...); connect.CodeOf(err) != connect.CodePermissionDenied || out != "" || len(s.comments) != 5 {
+		t.Fatalf("%q %v", out, err)
+	}
+	s.strict, s.comments, s.review.LineCommentCount = 0, s.comments[:2], 2
 	out, _, err := both(t, "threads", "--id", "mr_1", "--pending")
 	if err != nil || strings.Count(out, "main.go:3  unresolved, in your pending review") != 2 || strings.Contains(out, "Conversation") {
 		t.Fatalf("%q %v", out, err)

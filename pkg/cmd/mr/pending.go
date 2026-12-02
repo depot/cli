@@ -47,8 +47,13 @@ const probeReviewID = "depot-cli-capability-probe"
 // changes nothing on an API that has the method, and the method is unknown to one that does not.
 func (o *options) holdsPending(cmd *cobra.Command, id string) error {
 	_, err := api.NewMergeRequestReviewClient().DiscardPendingReview(cmd.Context(), request(o, &code.DiscardPendingReviewRequest{MergeRequestId: id, ReviewId: probeReviewID}))
+	switch connect.CodeOf(err) {
+	// An answer about the review ID, whichever it is, comes from an API that has the method.
+	case connect.CodeNotFound, connect.CodeInvalidArgument, connect.CodeFailedPrecondition:
+		return nil
+	}
 	switch {
-	case err == nil || connect.CodeOf(err) == connect.CodeNotFound:
+	case err == nil:
 		return nil
 	case connect.CodeOf(err) == connect.CodeUnimplemented:
 		return reviewsUnavailable(err, "nothing was added")
