@@ -56,6 +56,9 @@ func unmetText(results *code.RuleResults) string {
 			what := printable(unmet.Message)
 			if what == "" {
 				what = strings.ReplaceAll(printable(unmet.Reason), "_", " ")
+				if unmet.Context != "" {
+					what += ": " + printable(unmet.Context)
+				}
 			}
 			fmt.Fprintf(&b, "%s: %s\n", where, what)
 		}

@@ -22,7 +22,7 @@ func unmetRules(outcome code.RuleResults_Outcome) *code.RuleResults {
 }
 
 const unmetLines = "  Protect  main / required_status_checks: Ruleset \"Protect main\" requires check \"CI\", which failed\n" +
-	"  Protect  main / required_status_checks: check missing\n" +
+	"  Protect  main / required_status_checks: check missing: Build\n" +
 	"  Protect main / pull_request: 1 of 2 approvals\n"
 
 // rulesServer refuses every merge with the rule results in outcome, unless the request asks to bypass a bypassable one.
