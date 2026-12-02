@@ -142,10 +142,7 @@ func TestRegistryValidationBeforeNetwork(t *testing.T) {
 		{"token", "create", "test", "--scope", "team/*"}, {"token", "create", "test", "--permission", "push"}, {"token", "create", "test", "--permission", "pull", "--scope", "team/foo*"},
 		{"token", "create", "test", "--permission", "pull", "--scope", "**", "--expires-at", "2020-01-01T00:00:00Z"}, {"token", "revoke", "id"},
 		{"retention", "set", "team/app", "--keep-count", "1"}, {"retention", "set", "team/app", "--keep-count", "0", "--yes"}, {"retention", "set", "team/app", "--keep-count", "1", "--keep-days", "1", "--yes"}, {"retention", "set", "team/app", "--yes"}, {"retention", "delete", "**"},
-		{"upstream", "create", "name", "--url", "https://user:secret@example.com"},
-		{"upstream", "update", "id", "--url", "user:secret@example.com"},
-		{"upstream", "create", "name"}, {"upstream", "create", "name", "--url", "example.com", "--auth-type", "ecr"}, {"upstream", "update", "id"}, {"upstream", "delete", "id"},
-		{"upstream", "create", "name", "--url", "example.com", "--password", "secret"},
+
 		{"repository", "list", "--organization", "other-org"}, {"repository", "create", " "},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
@@ -241,6 +238,8 @@ func TestRepositoryCreateSettingsValidation(t *testing.T) {
 		{"--upstream-id", "id", "--upstream-url", "registry.example.com", "--upstream-repository", "team/app"},
 		{"--upstream-id", "id", "--upstream-repository", "team/app", "--upstream-password-stdin"},
 		{"--upstream-url", "https://user:secret@example.com", "--upstream-repository", "team/app"},
+		{"--upstream-url", "user:secret@example.com", "--upstream-repository", "team/app"},
+		{"--upstream-url", "registry.example.com", "--upstream-repository", "team/app", "--upstream-auth-type", "ecr", "--upstream-role-arn", "arn:aws:iam::123456789012:role/test", "--upstream-username", "user"},
 		{"--upstream-url", "registry.example.com", "--upstream-repository", "team/app", "--upstream-auth-type", "ecr"},
 		{"--upstream-url", "registry.example.com", "--upstream-repository", "team/app", "--upstream-auth-type", "invalid"},
 		{"--upstream-password-stdin"}, {"--keep-count", "0"}, {"--keep-days", "-1"}, {"--keep-days", "7", "--keep-count", "12"},

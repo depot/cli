@@ -36,8 +36,8 @@ func repositoryCommands(o *options) *cobra.Command {
 			hasUpstream = hasUpstream || cmd.Flags().Changed(name)
 		}
 		if hasUpstream {
-			if (upstreamID == "") == (upstreamURL == "") {
-				return fmt.Errorf("specify exactly one of --upstream-id or --upstream-url")
+			if upstreamID == "" && upstreamURL == "" {
+				return fmt.Errorf("--upstream-id or --upstream-url is required with upstream settings")
 			}
 			if err := validateRepository(upstreamRepository, false); err != nil {
 				return fmt.Errorf("--upstream-repository: %w", err)
@@ -76,7 +76,7 @@ func repositoryCommands(o *options) *cobra.Command {
 						return fmt.Errorf("--upstream-role-arn is required for ECR")
 					}
 					if passwordStdin || cmd.Flags().Changed("upstream-username") {
-						return fmt.Errorf("ECR uses a role, not username/password")
+						return fmt.Errorf("--upstream-username and --upstream-password-stdin cannot be used with --upstream-auth-type ecr")
 					}
 					registry.RoleArn = &roleARN
 				default:
@@ -84,9 +84,6 @@ func repositoryCommands(o *options) *cobra.Command {
 				}
 				req.Upstream.Registry = registry
 			}
-		}
-		if cmd.Flags().Changed("keep-count") && cmd.Flags().Changed("keep-days") {
-			return fmt.Errorf("--keep-count and --keep-days are mutually exclusive")
 		}
 		if cmd.Flags().Changed("keep-count") {
 			if keepCount < 1 {
@@ -117,7 +114,7 @@ func repositoryCommands(o *options) *cobra.Command {
 		return write(cmd, resp)
 	})
 	create.Flags().StringVar(&upstreamID, "upstream-id", "", "Upstream registry ID for a pull-through repository")
-	create.Flags().StringVar(&upstreamRepository, "upstream-repository", "", "Repository path at the upstream registry")
+	create.Flags().StringVar(&upstreamRepository, "upstream-repository", "", "Repository path at the upstream registry (required with --upstream-id or --upstream-url)")
 	create.Long = "Create a repository with optional pull-through cache and retention settings in one operation."
 	create.Example = `  # Create a repository with retention
   depot registry repository create team/app --keep-count 12
@@ -127,11 +124,13 @@ func repositoryCommands(o *options) *cobra.Command {
 	create.Flags().StringVar(&upstreamURL, "upstream-url", "", "Registry URL or hostname for a new upstream")
 	create.Flags().StringVar(&upstreamName, "upstream-name", "", "New upstream display name (defaults to repository)")
 	create.Flags().StringVar(&username, "upstream-username", "", "Basic-auth username for a new upstream")
-	create.Flags().StringVar(&authType, "upstream-auth-type", "basic", "Upstream authentication type: basic or ecr")
-	create.Flags().StringVar(&roleARN, "upstream-role-arn", "", "AWS role ARN for ECR")
+	create.Flags().StringVar(&authType, "upstream-auth-type", "basic", "Upstream authentication type (basic, ecr)")
+	create.Flags().StringVar(&roleARN, "upstream-role-arn", "", "AWS role ARN (required when --upstream-auth-type is ecr)")
 	create.Flags().BoolVar(&passwordStdin, "upstream-password-stdin", false, "Read the upstream password from stdin")
 	create.Flags().Int32Var(&keepCount, "keep-count", 0, "Number of tagged images to keep")
 	create.Flags().Int32Var(&keepDays, "keep-days", 0, "Maximum tagged-image age in days")
+	create.MarkFlagsMutuallyExclusive("keep-count", "keep-days")
+	create.MarkFlagsMutuallyExclusive("upstream-id", "upstream-url")
 	remove := destructive(command("delete <repository>", "Delete a repository and its images", 1, func(cmd *cobra.Command, args []string) error {
 		if err := validateRepository(args[0], false); err != nil {
 			return err
