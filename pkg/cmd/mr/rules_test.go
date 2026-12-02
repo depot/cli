@@ -1,0 +1,123 @@
+package mr
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"connectrpc.com/connect"
+	code "github.com/depot/cli/pkg/proto/depot/code/v1beta2"
+	"github.com/depot/cli/pkg/proto/depot/code/v1beta2/codev1beta2connect"
+)
+
+func unmetRules(outcome code.RuleResults_Outcome) *code.RuleResults {
+	return &code.RuleResults{Outcome: outcome, RulesApplied: true, Results: []*code.RuleResult{
+		{RulesetId: "rs_1", RulesetName: "Protect\x1b main", RuleType: "required_status_checks", Unmet: []*code.UnmetRequirement{
+			{Reason: "check_failed", Message: `Ruleset "Protect main" requires check "CI", which failed`, Context: "CI"},
+			{Reason: "check_missing", Context: "Build"},
+		}},
+		{RulesetId: "rs_1", RulesetName: "Protect main", RuleType: "pull_request", Unmet: []*code.UnmetRequirement{{Reason: "approvals_short", Message: "1 of 2 approvals", Required: 2, Actual: 1}}},
+		{RulesetId: "rs_1", RulesetName: "Protect main", RuleType: "non_fast_forward", Met: true},
+	}}
+}
+
+const unmetLines = "  Protect  main / required_status_checks: Ruleset \"Protect main\" requires check \"CI\", which failed\n" +
+	"  Protect  main / required_status_checks: check missing\n" +
+	"  Protect main / pull_request: 1 of 2 approvals\n"
+
+// rulesServer refuses every merge with the rule results in outcome, unless the request asks to bypass a bypassable one.
+func rulesServer(t *testing.T, head string, outcome *code.RuleResults_Outcome) *[]*code.MergeMergeRequestWithMethodRequest {
+	t.Helper()
+	mux := apiServer(t)
+	refusal := func() error {
+		err := connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("rules unmet"))
+		detail, detailErr := connect.NewErrorDetail(unmetRules(*outcome))
+		if detailErr != nil {
+			t.Fatal(detailErr)
+		}
+		err.AddDetail(detail)
+		return err
+	}
+	merged := fixture(head)
+	merged.State, merged.MergeCommitOid = code.MergeRequest_STATE_MERGED, strings.Repeat("c", 40)
+	rpc(t, mux, codev1beta2connect.MergeRequestServiceGetMergeRequestProcedure, func(req *code.GetMergeRequestRequest) (*code.GetMergeRequestResponse, error) {
+		res := &code.GetMergeRequestResponse{MergeRequest: fixture(head)}
+		if req.IncludeReadiness && *outcome != code.RuleResults_OUTCOME_UNSPECIFIED {
+			res.RuleResults = unmetRules(*outcome)
+		}
+		return res, nil
+	})
+	rpc(t, mux, codev1beta2connect.MergeRequestServiceMergeMergeRequestProcedure, func(*code.MergeMergeRequestRequest) (*code.MergeMergeRequestResponse, error) {
+		if *outcome == code.RuleResults_OUTCOME_UNSPECIFIED || *outcome == code.RuleResults_OUTCOME_ALLOWED {
+			return &code.MergeMergeRequestResponse{MergeRequest: merged}, nil
+		}
+		return nil, refusal()
+	})
+	var withMethod []*code.MergeMergeRequestWithMethodRequest
+	rpc(t, mux, codev1beta2connect.MergeRequestServiceMergeMergeRequestWithMethodProcedure, func(req *code.MergeMergeRequestWithMethodRequest) (*code.MergeMergeRequestWithMethodResponse, error) {
+		withMethod = append(withMethod, req)
+		if *outcome == code.RuleResults_OUTCOME_REFUSED || (*outcome == code.RuleResults_OUTCOME_BYPASS && !req.BypassRules) {
+			return nil, refusal()
+		}
+		return &code.MergeMergeRequestWithMethodResponse{MergeRequest: merged}, nil
+	})
+	return &withMethod
+}
+
+func TestMergeRefusedByRulesNamesEachUnmetRule(t *testing.T) {
+	head := checkout(t)
+	outcome := code.RuleResults_OUTCOME_REFUSED
+	rulesServer(t, head, &outcome)
+	for _, args := range [][]string{{"merge"}, {"merge", "--squash"}, {"merge", "--bypass-rules"}} {
+		out, err := execute(t, args...)
+		want := "merge refused by the rules of the destination branch; nothing was merged\n" + strings.TrimRight(unmetLines, "\n")
+		if out != "" || connect.CodeOf(err) != connect.CodeFailedPrecondition || err.Error() != want {
+			t.Fatalf("%v: %q\n%v\nwant:\n%s", args, out, err, want)
+		}
+	}
+}
+
+func TestMergeAnOwnerBypassesRulesOnlyWhenAsked(t *testing.T) {
+	head := checkout(t)
+	outcome := code.RuleResults_OUTCOME_BYPASS
+	calls := rulesServer(t, head, &outcome)
+	out, err := execute(t, "merge")
+	if out != "" || err == nil || !strings.HasSuffix(err.Error(), unmetLines+"As an organization owner you can merge past these rules with --bypass-rules; the bypass is recorded") {
+		t.Fatalf("%q %v", out, err)
+	}
+	out, err = execute(t, "merge", "--bypass-rules")
+	want := "Merged mr_1: " + strings.Repeat("c", 40) + "\nRules unmet just before the merge; a merge past them is recorded as an organization owner's bypass:\n" + unmetLines
+	if err != nil || out != want || len(*calls) != 1 || !(*calls)[0].BypassRules || (*calls)[0].GetExpectedHeadOid() != head {
+		t.Fatalf("%q %v %v", out, err, *calls)
+	}
+	// With nothing unmet, or an API without rulesets, --bypass-rules merges and claims no bypass.
+	for _, outcome = range []code.RuleResults_Outcome{code.RuleResults_OUTCOME_ALLOWED, code.RuleResults_OUTCOME_UNSPECIFIED} {
+		if out, err = execute(t, "merge", "--bypass-rules"); err != nil || out != "Merged mr_1: "+strings.Repeat("c", 40)+"\n" {
+			t.Fatalf("%s: %q %v", outcome, out, err)
+		}
+	}
+}
+
+func TestViewShowsWhatTheRulesSay(t *testing.T) {
+	head := checkout(t)
+	outcome := code.RuleResults_OUTCOME_UNSPECIFIED
+	rulesServer(t, head, &outcome)
+	before := "mr_1: Test change\nState: open\nHead: feature (" + head + ")\nBase: main\n"
+	for _, c := range []struct {
+		outcome code.RuleResults_Outcome
+		want    string
+	}{
+		{code.RuleResults_OUTCOME_UNSPECIFIED, ""},
+		{code.RuleResults_OUTCOME_ALLOWED, "Rules: met\n"},
+		{code.RuleResults_OUTCOME_REFUSED, "Rules: unmet, merging is refused\n" + unmetLines},
+		{code.RuleResults_OUTCOME_BYPASS, "Rules: unmet, you can merge past them with `depot mr merge --bypass-rules`\n" + unmetLines},
+	} {
+		outcome = c.outcome
+		if out, err := execute(t, "view"); err != nil || out != before+c.want+"\nDescription\n" {
+			t.Fatalf("%s: %q %v", c.outcome, out, err)
+		}
+	}
+	if text := rulesText(&code.RuleResults{Outcome: code.RuleResults_OUTCOME_ALLOWED}); text != "" {
+		t.Fatalf("a branch no ruleset covers printed %q", text)
+	}
+}
