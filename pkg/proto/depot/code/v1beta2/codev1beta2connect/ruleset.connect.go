@@ -48,6 +48,9 @@ const (
 	// RulesetServiceDeleteRepositoryRulesetProcedure is the fully-qualified name of the
 	// RulesetService's DeleteRepositoryRuleset RPC.
 	RulesetServiceDeleteRepositoryRulesetProcedure = "/depot.code.v1beta2.RulesetService/DeleteRepositoryRuleset"
+	// RulesetServiceListRepositoryCheckNamesProcedure is the fully-qualified name of the
+	// RulesetService's ListRepositoryCheckNames RPC.
+	RulesetServiceListRepositoryCheckNamesProcedure = "/depot.code.v1beta2.RulesetService/ListRepositoryCheckNames"
 )
 
 // RulesetServiceClient is a client for the depot.code.v1beta2.RulesetService service.
@@ -63,6 +66,8 @@ type RulesetServiceClient interface {
 	UpdateRepositoryRuleset(context.Context, *connect.Request[v1beta2.UpdateRepositoryRulesetRequest]) (*connect.Response[v1beta2.UpdateRepositoryRulesetResponse], error)
 	// Deletes a ruleset. Requires organization owner access.
 	DeleteRepositoryRuleset(context.Context, *connect.Request[v1beta2.DeleteRepositoryRulesetRequest]) (*connect.Response[v1beta2.DeleteRepositoryRulesetResponse], error)
+	// Lists the checks the repository ran in the last four weeks, to choose required checks from.
+	ListRepositoryCheckNames(context.Context, *connect.Request[v1beta2.ListRepositoryCheckNamesRequest]) (*connect.Response[v1beta2.ListRepositoryCheckNamesResponse], error)
 }
 
 // NewRulesetServiceClient constructs a client for the depot.code.v1beta2.RulesetService service. By
@@ -104,16 +109,23 @@ func NewRulesetServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithIdempotency(connect.IdempotencyIdempotent),
 			connect.WithClientOptions(opts...),
 		),
+		listRepositoryCheckNames: connect.NewClient[v1beta2.ListRepositoryCheckNamesRequest, v1beta2.ListRepositoryCheckNamesResponse](
+			httpClient,
+			baseURL+RulesetServiceListRepositoryCheckNamesProcedure,
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // rulesetServiceClient implements RulesetServiceClient.
 type rulesetServiceClient struct {
-	listRepositoryRulesets  *connect.Client[v1beta2.ListRepositoryRulesetsRequest, v1beta2.ListRepositoryRulesetsResponse]
-	getRepositoryRuleset    *connect.Client[v1beta2.GetRepositoryRulesetRequest, v1beta2.GetRepositoryRulesetResponse]
-	createRepositoryRuleset *connect.Client[v1beta2.CreateRepositoryRulesetRequest, v1beta2.CreateRepositoryRulesetResponse]
-	updateRepositoryRuleset *connect.Client[v1beta2.UpdateRepositoryRulesetRequest, v1beta2.UpdateRepositoryRulesetResponse]
-	deleteRepositoryRuleset *connect.Client[v1beta2.DeleteRepositoryRulesetRequest, v1beta2.DeleteRepositoryRulesetResponse]
+	listRepositoryRulesets   *connect.Client[v1beta2.ListRepositoryRulesetsRequest, v1beta2.ListRepositoryRulesetsResponse]
+	getRepositoryRuleset     *connect.Client[v1beta2.GetRepositoryRulesetRequest, v1beta2.GetRepositoryRulesetResponse]
+	createRepositoryRuleset  *connect.Client[v1beta2.CreateRepositoryRulesetRequest, v1beta2.CreateRepositoryRulesetResponse]
+	updateRepositoryRuleset  *connect.Client[v1beta2.UpdateRepositoryRulesetRequest, v1beta2.UpdateRepositoryRulesetResponse]
+	deleteRepositoryRuleset  *connect.Client[v1beta2.DeleteRepositoryRulesetRequest, v1beta2.DeleteRepositoryRulesetResponse]
+	listRepositoryCheckNames *connect.Client[v1beta2.ListRepositoryCheckNamesRequest, v1beta2.ListRepositoryCheckNamesResponse]
 }
 
 // ListRepositoryRulesets calls depot.code.v1beta2.RulesetService.ListRepositoryRulesets.
@@ -141,6 +153,11 @@ func (c *rulesetServiceClient) DeleteRepositoryRuleset(ctx context.Context, req 
 	return c.deleteRepositoryRuleset.CallUnary(ctx, req)
 }
 
+// ListRepositoryCheckNames calls depot.code.v1beta2.RulesetService.ListRepositoryCheckNames.
+func (c *rulesetServiceClient) ListRepositoryCheckNames(ctx context.Context, req *connect.Request[v1beta2.ListRepositoryCheckNamesRequest]) (*connect.Response[v1beta2.ListRepositoryCheckNamesResponse], error) {
+	return c.listRepositoryCheckNames.CallUnary(ctx, req)
+}
+
 // RulesetServiceHandler is an implementation of the depot.code.v1beta2.RulesetService service.
 type RulesetServiceHandler interface {
 	// Lists every ruleset of a repository, oldest first.
@@ -154,6 +171,8 @@ type RulesetServiceHandler interface {
 	UpdateRepositoryRuleset(context.Context, *connect.Request[v1beta2.UpdateRepositoryRulesetRequest]) (*connect.Response[v1beta2.UpdateRepositoryRulesetResponse], error)
 	// Deletes a ruleset. Requires organization owner access.
 	DeleteRepositoryRuleset(context.Context, *connect.Request[v1beta2.DeleteRepositoryRulesetRequest]) (*connect.Response[v1beta2.DeleteRepositoryRulesetResponse], error)
+	// Lists the checks the repository ran in the last four weeks, to choose required checks from.
+	ListRepositoryCheckNames(context.Context, *connect.Request[v1beta2.ListRepositoryCheckNamesRequest]) (*connect.Response[v1beta2.ListRepositoryCheckNamesResponse], error)
 }
 
 // NewRulesetServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -191,6 +210,12 @@ func NewRulesetServiceHandler(svc RulesetServiceHandler, opts ...connect.Handler
 		connect.WithIdempotency(connect.IdempotencyIdempotent),
 		connect.WithHandlerOptions(opts...),
 	)
+	rulesetServiceListRepositoryCheckNamesHandler := connect.NewUnaryHandler(
+		RulesetServiceListRepositoryCheckNamesProcedure,
+		svc.ListRepositoryCheckNames,
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/depot.code.v1beta2.RulesetService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case RulesetServiceListRepositoryRulesetsProcedure:
@@ -203,6 +228,8 @@ func NewRulesetServiceHandler(svc RulesetServiceHandler, opts ...connect.Handler
 			rulesetServiceUpdateRepositoryRulesetHandler.ServeHTTP(w, r)
 		case RulesetServiceDeleteRepositoryRulesetProcedure:
 			rulesetServiceDeleteRepositoryRulesetHandler.ServeHTTP(w, r)
+		case RulesetServiceListRepositoryCheckNamesProcedure:
+			rulesetServiceListRepositoryCheckNamesHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -230,4 +257,8 @@ func (UnimplementedRulesetServiceHandler) UpdateRepositoryRuleset(context.Contex
 
 func (UnimplementedRulesetServiceHandler) DeleteRepositoryRuleset(context.Context, *connect.Request[v1beta2.DeleteRepositoryRulesetRequest]) (*connect.Response[v1beta2.DeleteRepositoryRulesetResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.code.v1beta2.RulesetService.DeleteRepositoryRuleset is not implemented"))
+}
+
+func (UnimplementedRulesetServiceHandler) ListRepositoryCheckNames(context.Context, *connect.Request[v1beta2.ListRepositoryCheckNamesRequest]) (*connect.Response[v1beta2.ListRepositoryCheckNamesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.code.v1beta2.RulesetService.ListRepositoryCheckNames is not implemented"))
 }
