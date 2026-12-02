@@ -215,7 +215,7 @@ func newReviews(o *options) *cobra.Command {
 	var limit int32
 	var page string
 	cmd := &cobra.Command{Use: "reviews [branch]", Short: "List the reviews of a merge request", Args: cobra.MaximumNArgs(1),
-		Long: "List every review of a merge request, oldest first: its ID, verdict, reviewer, the commit it was submitted on and its summary.\nA review that was dismissed or withdrawn stays in the list, marked.",
+		Long: "List every review of a merge request, oldest first: its ID, verdict, reviewer, the commit it was submitted on and its summary.\nA review that was dismissed or withdrawn stays in the list, marked.\nAfter the last review comes where each reviewer stands now: their latest approval or request for changes, unless it was dismissed or withdrawn.",
 		Example: `  # List the reviews of the current branch's merge request
   depot mr reviews
 
@@ -259,6 +259,11 @@ func newReviews(o *options) *cobra.Command {
 			if err := writeReviews(cmd, response.Msg.Reviews); err != nil {
 				return err
 			}
+			if response.Msg.NextPageToken == "" {
+				if _, err := fmt.Fprint(cmd.OutOrStdout(), standingText(response.Msg, "")); err != nil {
+					return err
+				}
+			}
 			if response.Msg.NextPageToken != "" {
 				_, err = fmt.Fprintf(cmd.ErrOrStderr(), "More reviews: rerun with --page-token %s\n", printable(response.Msg.NextPageToken))
 			}
@@ -269,4 +274,47 @@ func newReviews(o *options) *cobra.Command {
 	cmd.Flags().Int32Var(&limit, "limit", 50, "Reviews per page (1-100)")
 	cmd.Flags().StringVar(&page, "page-token", "", "Continue a previous listing from its next page token")
 	return cmd
+}
+
+// standings reads where each reviewer stands, for `depot mr view`.
+// An API without reviews has none; any other failure is a note on stderr, not a failed view.
+func (o *options) standings(cmd *cobra.Command, id string) *code.ListReviewsResponse {
+	response, err := api.NewMergeRequestReviewClient().ListReviews(cmd.Context(), request(o, &code.ListReviewsRequest{MergeRequestId: id, PageSize: 1}))
+	if noReviews(err) {
+		return nil
+	}
+	if err != nil {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Reviews could not be read: %v\n", err)
+		return nil
+	}
+	return response.Msg
+}
+
+func reviewerName(a *code.MergeRequestActor) string {
+	if name := strings.TrimSpace(printable(a.GetDisplayName())); name != "" {
+		return fmt.Sprintf("%s (%s)", name, actorName(a))
+	}
+	return actorName(a)
+}
+
+// standingText lists each reviewer's standing; head, when known, marks a review of an older commit.
+// It is empty when the API sent no reviews, so the view of a merge request nobody reviewed is unchanged.
+func standingText(reviews *code.ListReviewsResponse, head string) string {
+	if reviews == nil || len(reviews.Standings) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("Reviews:")
+	if reviews.ChangesRequested {
+		b.WriteString(" changes requested")
+	}
+	b.WriteByte('\n')
+	for _, s := range reviews.Standings {
+		fmt.Fprintf(&b, "  %s: %s", label(s.State, "STATE_"), reviewerName(s.Reviewer))
+		if head != "" && s.HeadOid != "" && s.HeadOid != head {
+			fmt.Fprintf(&b, " (on an earlier commit, %s)", printable(s.HeadOid))
+		}
+		b.WriteByte('\n')
+	}
+	return b.String()
 }

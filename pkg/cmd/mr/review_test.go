@@ -152,7 +152,7 @@ func TestReviewRefusesNonOpenRequestsButAllowsExplicitReplay(t *testing.T) {
 func TestReviewsListsHistoryWithoutCheckout(t *testing.T) {
 	t.Chdir(t.TempDir())
 	mux := apiServer(t)
-	unavailable := false
+	unavailable, next := false, "page3"
 	rpc(t, mux, codev1beta2connect.MergeRequestReviewServiceListReviewsProcedure, func(req *code.ListReviewsRequest) (*code.ListReviewsResponse, error) {
 		if unavailable {
 			return nil, connect.NewError(connect.CodeUnimplemented, fmt.Errorf("off"))
@@ -165,7 +165,7 @@ func TestReviewsListsHistoryWithoutCheckout(t *testing.T) {
 			{Id: "rev_1", MergeRequestId: "mr_1", Reviewer: user, Verdict: code.Review_VERDICT_REQUEST_CHANGES, State: code.Review_STATE_DISMISSED, Body: "Fix\x1b[31m", HeadOid: "abc", SubmittedAt: timestamppb.New(timestamppb.Now().AsTime()),
 				Dismissal: &code.ReviewDismissal{DismissedBy: user, Reason: "Stale"}},
 			{Id: "rev_2", MergeRequestId: "mr_1", Reviewer: user, Verdict: code.Review_VERDICT_APPROVE, State: code.Review_STATE_SUBMITTED, HeadOid: "def"},
-		}, NextPageToken: "page3"}, nil
+		}, NextPageToken: next, Standings: []*code.ReviewerStanding{{Reviewer: user, State: code.ReviewerStanding_STATE_APPROVED, ReviewId: "rev_2", HeadOid: "def"}}}, nil
 	})
 	args := []string{"reviews", "--id", "mr_1", "--page-token", "page2", "--limit", "2"}
 	out, err := executeWithoutRepo(t, args...)
@@ -177,6 +177,14 @@ func TestReviewsListsHistoryWithoutCheckout(t *testing.T) {
 			t.Fatalf("missing %q in %q", want, out)
 		}
 	}
+	if strings.Contains(out, "Reviews:") {
+		t.Fatalf("standing printed before the last page: %q", out)
+	}
+	next = ""
+	if out, err = executeWithoutRepo(t, args...); err != nil || !strings.HasSuffix(out, "Reviews:\n  approved: user user_1\n") {
+		t.Fatalf("%q, %v", out, err)
+	}
+	next = "page3"
 	if out, err = executeWithoutRepo(t, append(args, "--json")...); err != nil || !strings.Contains(out, "page3") {
 		t.Fatalf("%q, %v", out, err)
 	}

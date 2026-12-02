@@ -2,10 +2,12 @@ package mr
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 
+	"connectrpc.com/connect"
 	code "github.com/depot/cli/pkg/proto/depot/code/v1beta2"
 	"github.com/depot/cli/pkg/proto/depot/code/v1beta2/codev1beta2connect"
 )
@@ -152,6 +154,47 @@ func TestViewRefusesABranchWithIDOrABlankID(t *testing.T) {
 	for _, args := range [][]string{{"view", "feature", "--id", "mr_1"}, {"view", "--id", " "}} {
 		if out, err := execute(t, args...); err == nil || out != "" {
 			t.Errorf("%v: %q %v", args, out, err)
+		}
+	}
+}
+
+// Reviewer standing sits between readiness and the description; --json stays the GetMergeRequest response.
+func TestViewShowsWhereEachReviewerStands(t *testing.T) {
+	head := checkout(t)
+	mux := apiServer(t)
+	rpc(t, mux, codev1beta2connect.MergeRequestServiceGetMergeRequestProcedure, func(*code.GetMergeRequestRequest) (*code.GetMergeRequestResponse, error) {
+		return &code.GetMergeRequestResponse{MergeRequest: fixture(head)}, nil
+	})
+	var refusal connect.Code
+	calls := 0
+	rpc(t, mux, codev1beta2connect.MergeRequestReviewServiceListReviewsProcedure, func(req *code.ListReviewsRequest) (*code.ListReviewsResponse, error) {
+		calls++
+		if req.MergeRequestId != "mr_1" {
+			t.Errorf("wrong merge request: %v", req)
+		}
+		if refusal != 0 {
+			return nil, connect.NewError(refusal, fmt.Errorf("refused"))
+		}
+		actor := func(id, name string) *code.MergeRequestActor {
+			return &code.MergeRequestActor{Kind: code.MergeRequestActor_KIND_USER, Id: id, DisplayName: name}
+		}
+		return &code.ListReviewsResponse{ChangesRequested: true, Standings: []*code.ReviewerStanding{
+			{Reviewer: actor("user_1", "Ada\x1b[31m"), State: code.ReviewerStanding_STATE_CHANGES_REQUESTED, HeadOid: "old"},
+			{Reviewer: actor("user_2", ""), State: code.ReviewerStanding_STATE_APPROVED, HeadOid: head},
+		}}, nil
+	})
+	before := "mr_1: Test change\nState: open\nHead: feature (" + head + ")\nBase: main\n"
+	out, err := execute(t, "view")
+	want := before + "Reviews: changes requested\n  changes requested: Ada [31m (user user_1) (on an earlier commit, old)\n  approved: user user_2\n\nDescription\n"
+	if err != nil || out != want {
+		t.Fatalf("got %q %v, want %q", out, err, want)
+	}
+	if out, err = execute(t, "view", "--json"); err != nil || strings.Contains(out, "standings") || calls != 1 {
+		t.Fatalf("JSON changed or read reviews: %q %v, %d calls", out, err, calls)
+	}
+	for _, refusal = range []connect.Code{connect.CodeUnimplemented, connect.CodePermissionDenied, connect.CodeUnavailable} {
+		if out, err = execute(t, "view"); err != nil || out != before+"\nDescription\n" {
+			t.Fatalf("%s: got %q %v", refusal, out, err)
 		}
 	}
 }

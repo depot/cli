@@ -20,7 +20,7 @@ func (o *options) getWithReadiness(cmd *cobra.Command, name, id string) (*code.G
 	return o.fetch(cmd, &code.GetMergeRequestRequest{Lookup: &code.GetMergeRequestRequest_MergeRequestId{MergeRequestId: id}, IncludeReadiness: true, IncludeOverlaps: true})
 }
 
-func writeView(cmd *cobra.Command, response *code.GetMergeRequestResponse) error {
+func writeView(cmd *cobra.Command, response *code.GetMergeRequestResponse, reviews *code.ListReviewsResponse) error {
 	summary := proto.Clone(response.MergeRequest).(*code.MergeRequest)
 	summary.Body = ""
 	summary.Title, summary.HeadRef, summary.BaseRef = printable(summary.Title), printable(summary.HeadRef), printable(summary.BaseRef)
@@ -33,6 +33,9 @@ func writeView(cmd *cobra.Command, response *code.GetMergeRequestResponse) error
 		org, _ = cmd.Flags().GetString("org")
 	}
 	if err := writeReadiness(out, response.Readiness, org); err != nil {
+		return err
+	}
+	if _, err := io.WriteString(out, standingText(reviews, response.MergeRequest.HeadOid)); err != nil {
 		return err
 	}
 	if _, err := io.WriteString(out, overlapText(response.Overlaps)); err != nil {
