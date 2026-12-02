@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	v1 "buf.build/gen/go/depot/api/protocolbuffers/go/depot/registry/v1beta1"
+	v1 "github.com/depot/cli/pkg/proto/depot/registry/v1beta1"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/h2c"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -86,6 +86,9 @@ func TestRegistryOperations(t *testing.T) {
 		{"repository list", "ListRepositories", []string{"repository", "list", "--page", "2", "--page-size", "10", "--query", "team"}, &v1.ListRepositoriesRequest{Page: 2, PageSize: 10, Query: proto.String("team")}, &v1.ListRepositoriesResponse{Page: 2, PageSize: 10, HasMore: true, Repositories: []*v1.RepositorySummary{{Name: "team/app", SizeBytes: 9007199254740993}}}},
 		{"repository create", "CreateRepository", []string{"repository", "create", "team/app"}, &v1.CreateRepositoryRequest{Repository: "team/app"}, &v1.CreateRepositoryResponse{}},
 		{"pull through create", "CreateRepository", []string{"repository", "create", "team/app", "--upstream-id", "up-1", "--upstream-repository", "library/alpine"}, &v1.CreateRepositoryRequest{Repository: "team/app", Upstream: &v1.RepositoryUpstream{UpstreamRegistryId: "up-1", UpstreamRepository: "library/alpine"}}, &v1.CreateRepositoryResponse{UpstreamRepository: &v1.UpstreamRepository{Id: "link-1", Repository: "team/app", UpstreamRegistryId: "up-1", UpstreamRepository: "library/alpine"}}},
+		{"new upstream with retention", "CreateRepository", []string{"repository", "create", "team/app", "--upstream-url", "registry.example.com", "--upstream-repository", "library/alpine", "--upstream-username", "user", "--upstream-password-stdin", "--keep-days", "7"}, &v1.CreateRepositoryRequest{Repository: "team/app", Retention: &v1.RepositoryRetentionSettings{KeepDays: proto.Int32(7)}, Upstream: &v1.RepositoryUpstream{UpstreamRepository: "library/alpine", Registry: &v1.CreateUpstreamRegistryRequest{Name: "team/app", UpstreamUrl: "https://registry.example.com", Username: "user", Password: "stdin-secret", AuthType: v1.UpstreamRegistryAuthType_UPSTREAM_REGISTRY_AUTH_TYPE_BASIC}}}, &v1.CreateRepositoryResponse{}},
+		{"new ECR upstream", "CreateRepository", []string{"repository", "create", "team/app", "--upstream-url", "https://123456789012.dkr.ecr.us-east-1.amazonaws.com", "--upstream-name", "ecr", "--upstream-repository", "team/app", "--upstream-auth-type", "ecr", "--upstream-role-arn", "arn:aws:iam::123456789012:role/test"}, &v1.CreateRepositoryRequest{Repository: "team/app", Upstream: &v1.RepositoryUpstream{UpstreamRepository: "team/app", Registry: &v1.CreateUpstreamRegistryRequest{Name: "ecr", UpstreamUrl: "https://123456789012.dkr.ecr.us-east-1.amazonaws.com", AuthType: v1.UpstreamRegistryAuthType_UPSTREAM_REGISTRY_AUTH_TYPE_ECR, RoleArn: proto.String("arn:aws:iam::123456789012:role/test")}}}, &v1.CreateRepositoryResponse{}},
+		{"retention only", "CreateRepository", []string{"repository", "create", "team/app", "--keep-count", "12"}, &v1.CreateRepositoryRequest{Repository: "team/app", Retention: &v1.RepositoryRetentionSettings{KeepCount: proto.Int32(12)}}, &v1.CreateRepositoryResponse{}},
 		{"repository delete", "DeleteRepository", []string{"repository", "delete", "team/app", "--yes"}, &v1.DeleteRepositoryRequest{Repository: "team/app"}, &v1.DeleteRepositoryResponse{}},
 		{"images filtered page", "ListImages", []string{"image", "list", "team/app", "--page", "2", "--page-size", "1", "--query", "release", "--tag-status", "tagged"}, &v1.ListImagesRequest{Repository: "team/app", Page: 2, PageSize: 1, TagQuery: proto.String("release"), TagStatus: v1.ImageTagStatus_IMAGE_TAG_STATUS_TAGGED}, &v1.ListImagesResponse{Page: 2, PageSize: 1, HasMore: true, Images: []*v1.ImageSummary{{Digest: "sha256:fixture", Tags: []string{"release"}}}}},
 		{"inspect", "GetImageDetail", []string{"image", "inspect", "team/app", "latest"}, &v1.GetImageDetailRequest{Repository: "team/app", Reference: "latest"}, &v1.GetImageDetailResponse{Digest: "sha256:fixture", Manifest: []byte(`{"schemaVersion":2}`)}},
@@ -98,12 +101,6 @@ func TestRegistryOperations(t *testing.T) {
 		{"retention count", "UpsertRetentionPolicy", []string{"retention", "set", "team/app", "--keep-count", "10", "--yes"}, &v1.UpsertRetentionPolicyRequest{Repository: "team/app", Enabled: true, KeepCount: proto.Int32(10)}, &v1.UpsertRetentionPolicyResponse{Policy: &v1.RetentionPolicy{Repository: "team/app", Enabled: true, KeepCount: proto.Int32(10)}}},
 		{"retention days", "UpsertRetentionPolicy", []string{"retention", "set", "**", "--keep-days", "30", "--yes"}, &v1.UpsertRetentionPolicyRequest{Repository: "**", Enabled: true, KeepDays: proto.Int32(30)}, &v1.UpsertRetentionPolicyResponse{Policy: &v1.RetentionPolicy{Repository: "**", Enabled: true, KeepDays: proto.Int32(30)}}},
 		{"retention delete", "DeleteRetentionPolicy", []string{"retention", "delete", "team/app", "--yes"}, &v1.DeleteRetentionPolicyRequest{Repository: "team/app"}, &v1.DeleteRetentionPolicyResponse{}},
-		{"upstreams", "ListUpstreamRegistries", []string{"upstream", "list"}, &v1.ListUpstreamRegistriesRequest{}, &v1.ListUpstreamRegistriesResponse{UpstreamRegistries: []*v1.UpstreamRegistry{{Id: "up-1", HasPassword: true}}}},
-		{"upstream create", "CreateUpstreamRegistry", []string{"upstream", "create", "test", "--url", "https://registry.example.com", "--username", "user", "--password-stdin"}, &v1.CreateUpstreamRegistryRequest{Name: "test", UpstreamUrl: "https://registry.example.com", Username: "user", Password: "stdin-secret", AuthType: v1.UpstreamRegistryAuthType_UPSTREAM_REGISTRY_AUTH_TYPE_BASIC}, &v1.CreateUpstreamRegistryResponse{UpstreamRegistry: &v1.UpstreamRegistry{Id: "up-1", HasPassword: true}}},
-		{"upstream ecr", "CreateUpstreamRegistry", []string{"upstream", "create", "ecr", "--url", "https://123.dkr.ecr.us-east-1.amazonaws.com", "--auth-type", "ecr", "--role-arn", "arn:aws:iam::123:role/test"}, &v1.CreateUpstreamRegistryRequest{Name: "ecr", UpstreamUrl: "https://123.dkr.ecr.us-east-1.amazonaws.com", AuthType: v1.UpstreamRegistryAuthType_UPSTREAM_REGISTRY_AUTH_TYPE_ECR, RoleArn: proto.String("arn:aws:iam::123:role/test")}, &v1.CreateUpstreamRegistryResponse{UpstreamRegistry: &v1.UpstreamRegistry{Id: "up-1"}}},
-		{"upstream omitted password", "UpdateUpstreamRegistry", []string{"upstream", "update", "up-1", "--username="}, &v1.UpdateUpstreamRegistryRequest{UpstreamRegistryId: "up-1", Username: proto.String("")}, &v1.UpdateUpstreamRegistryResponse{UpstreamRegistry: &v1.UpstreamRegistry{Id: "up-1", HasPassword: true}}},
-		{"upstream password", "UpdateUpstreamRegistry", []string{"upstream", "update", "up-1", "--password-stdin"}, &v1.UpdateUpstreamRegistryRequest{UpstreamRegistryId: "up-1", Password: proto.String("stdin-secret")}, &v1.UpdateUpstreamRegistryResponse{UpstreamRegistry: &v1.UpstreamRegistry{Id: "up-1", HasPassword: true}}},
-		{"upstream delete", "DeleteUpstreamRegistry", []string{"upstream", "delete", "up-1", "--yes"}, &v1.DeleteUpstreamRegistryRequest{UpstreamRegistryId: "up-1"}, &v1.DeleteUpstreamRegistryResponse{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := endpoint(t, tc.method, tc.input, tc.response, 200, "")
@@ -177,9 +174,9 @@ func TestRegistryFailuresAreSafeAndDoNotRetry(t *testing.T) {
 			if status == 501 {
 				code = "unimplemented"
 			}
-			req := &v1.UpdateUpstreamRegistryRequest{UpstreamRegistryId: "up-1", Password: proto.String("stdin-secret")}
-			calls := endpoint(t, "UpdateUpstreamRegistry", req, nil, status, `{"code":"`+code+`","message":"org-test stdin-secret private details"}`)
-			out, err := execute([]string{"upstream", "update", "up-1", "--password-stdin"}, "stdin-secret")
+			req := &v1.CreateRepositoryRequest{Repository: "team/app", Upstream: &v1.RepositoryUpstream{UpstreamRepository: "library/alpine", Registry: &v1.CreateUpstreamRegistryRequest{Name: "team/app", UpstreamUrl: "https://registry.example.com", AuthType: v1.UpstreamRegistryAuthType_UPSTREAM_REGISTRY_AUTH_TYPE_BASIC, Password: "stdin-secret"}}}
+			calls := endpoint(t, "CreateRepository", req, nil, status, `{"code":"`+code+`","message":"org-test stdin-secret private details"}`)
+			out, err := execute([]string{"repository", "create", "team/app", "--upstream-url", "registry.example.com", "--upstream-repository", "library/alpine", "--upstream-password-stdin"}, "stdin-secret")
 			if err == nil || err.Error() != "registry operation failed ("+code+")" || out != "" || calls.Load() != 1 {
 				t.Fatalf("out=%q error=%v calls=%d", out, err, calls.Load())
 			}
@@ -199,12 +196,6 @@ func TestRegistryPartialDeletionFailsWithResults(t *testing.T) {
 		t.Fatalf("missing results %q", out)
 	}
 }
-func TestRegistryClearsPasswordOnlyWhenExplicit(t *testing.T) {
-	endpoint(t, "UpdateUpstreamRegistry", &v1.UpdateUpstreamRegistryRequest{UpstreamRegistryId: "id", Password: proto.String("")}, &v1.UpdateUpstreamRegistryResponse{}, 200, "")
-	if _, err := execute([]string{"upstream", "update", "id", "--password-stdin"}, ""); err != nil {
-		t.Fatal(err)
-	}
-}
 func TestRegistryAlwaysShowsPublicHelp(t *testing.T) {
 	// Even a proxy container's environment must not select an internal mode.
 	for _, key := range []string{"CA_CERT", "KEY", "CERT", "ADDR", "SERVER_NAME", "MANIFEST", "CONFIG"} {
@@ -215,7 +206,7 @@ func TestRegistryAlwaysShowsPublicHelp(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(out, "repository") {
+		if !strings.Contains(out, "repository") || strings.Contains(out, "upstream") {
 			t.Fatalf("missing public help: %q", out)
 		}
 	}
@@ -227,8 +218,37 @@ func TestRegistryPasswordLimitAndTokenFlag(t *testing.T) {
 	if _, err := execute([]string{"repository", "list", "--token", "org-test"}, ""); err != nil {
 		t.Fatal(err)
 	}
-	out, err := execute([]string{"upstream", "update", "id", "--password-stdin"}, strings.Repeat("x", 65537))
+	out, err := execute([]string{"repository", "create", "team/app", "--upstream-url", "registry.example.com", "--upstream-repository", "library/alpine", "--upstream-password-stdin"}, strings.Repeat("x", 65537))
 	if err == nil || err.Error() != "password exceeds 64 KiB" || out != "" {
 		t.Fatalf("out=%q err=%v", out, err)
+	}
+}
+
+func TestRegistryUpstreamCommandsRemoved(t *testing.T) {
+	for _, name := range []string{"upstream", "upstreams"} {
+		out, err := execute([]string{name, "list"}, "")
+		if err == nil || !strings.Contains(err.Error(), "unknown command") || out != "" {
+			t.Fatalf("out=%q err=%v", out, err)
+		}
+	}
+}
+
+func TestRepositoryCreateSettingsValidation(t *testing.T) {
+	t.Setenv("DEPOT_API_URL", "http://127.0.0.1:1")
+	t.Setenv("DEPOT_TOKEN", "org-test")
+	for _, flags := range [][]string{
+		{"--upstream-url", "registry.example.com"},
+		{"--upstream-id", "id", "--upstream-url", "registry.example.com", "--upstream-repository", "team/app"},
+		{"--upstream-id", "id", "--upstream-repository", "team/app", "--upstream-password-stdin"},
+		{"--upstream-url", "https://user:secret@example.com", "--upstream-repository", "team/app"},
+		{"--upstream-url", "registry.example.com", "--upstream-repository", "team/app", "--upstream-auth-type", "ecr"},
+		{"--upstream-url", "registry.example.com", "--upstream-repository", "team/app", "--upstream-auth-type", "invalid"},
+		{"--upstream-password-stdin"}, {"--keep-count", "0"}, {"--keep-days", "-1"}, {"--keep-days", "7", "--keep-count", "12"},
+	} {
+		args := append([]string{"repository", "create", "team/app"}, flags...)
+		out, err := execute(args, "")
+		if err == nil || strings.Contains(err.Error(), "registry operation failed") || out != "" {
+			t.Fatalf("%v: out=%q err=%v", flags, out, err)
+		}
 	}
 }

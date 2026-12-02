@@ -31,7 +31,7 @@ JSON; list commands return one page with pagination metadata.`,
 	}
 	cmd.PersistentFlags().StringVar(&o.token, "token", "", "Organization API token (or DEPOT_TOKEN)")
 	cmd.PersistentFlags().StringVarP(&o.output, "output", "o", "json", "Output format (json)")
-	cmd.AddCommand(repositoryCommands(o), imageCommands(o), tagCommands(o), tokenCommands(o), retentionCommands(o), upstreamCommands(o))
+	cmd.AddCommand(repositoryCommands(o), imageCommands(o), tagCommands(o), tokenCommands(o), retentionCommands(o))
 	return cmd
 }
 
@@ -150,7 +150,7 @@ func password(cmd *cobra.Command) (string, error) {
 // which upstream destinations are supported.
 func validateUpstreamURL(value string) error {
 	if strings.TrimSpace(value) == "" {
-		return fmt.Errorf("--url must not be empty")
+		return fmt.Errorf("--upstream-url must not be empty")
 	}
 	candidate := value
 	if !strings.Contains(candidate, "://") {
@@ -158,10 +158,10 @@ func validateUpstreamURL(value string) error {
 	}
 	parsed, err := url.Parse(candidate)
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
-		return fmt.Errorf("--url must be an HTTP(S) registry URL or hostname")
+		return fmt.Errorf("--upstream-url must be an HTTP(S) registry URL or hostname")
 	}
 	if parsed.User != nil {
-		return fmt.Errorf("do not include credentials in --url; use --username and --password-stdin")
+		return fmt.Errorf("do not include credentials in --upstream-url; use --upstream-username and --upstream-password-stdin")
 	}
 	return nil
 }
