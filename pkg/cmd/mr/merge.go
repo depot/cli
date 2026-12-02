@@ -69,14 +69,7 @@ func newMerge(o *options) *cobra.Command {
 			lookup := &code.GetMergeRequestRequest_HeadRef{RepositoryId: o.repo, HeadRef: name}
 			client := api.NewMergeRequestClient()
 			out := &code.MergeMergeRequestResponse{}
-			var bypassed *code.RuleResults
-			if bypass {
-				read := &code.GetMergeRequestRequest{Lookup: &code.GetMergeRequestRequest_Head{Head: lookup}}
-				if t.id != "" {
-					read.Lookup = &code.GetMergeRequestRequest_MergeRequestId{MergeRequestId: t.id}
-				}
-				bypassed = o.bypassable(cmd, read)
-			}
+			bypassed := false
 			if squash || bypass || t.id != "" || baseRef != nil {
 				req := &code.MergeMergeRequestWithMethodRequest{
 					Lookup:          &code.MergeMergeRequestWithMethodRequest_Head{Head: lookup},
@@ -99,7 +92,7 @@ func newMerge(o *options) *cobra.Command {
 				if err != nil {
 					return asRuleRefusal(err)
 				}
-				out.MergeRequest = resp.Msg.MergeRequest
+				out.MergeRequest, bypassed = resp.Msg.MergeRequest, resp.Msg.RulesBypassed
 			} else {
 				resp, err := client.MergeMergeRequest(cmd.Context(), request(o, &code.MergeMergeRequestRequest{
 					Lookup: &code.MergeMergeRequestRequest_Head{Head: lookup}, ExpectedHeadOid: &head, ExpectedBaseOid: base,
@@ -119,14 +112,17 @@ func newMerge(o *options) *cobra.Command {
 			if t.id != "" && (mr.Id != t.id || mr.HeadOid != head || (o.repo != "" && mr.RepositoryId != o.repo)) {
 				return fmt.Errorf("API returned a different merge result; inspect merge request %s before retrying", t.id)
 			}
+			if o.json && bypassed {
+				return o.writeJSON(cmd, &code.MergeMergeRequestWithMethodResponse{MergeRequest: mr, RulesBypassed: true})
+			}
 			if o.json {
 				return o.writeJSON(cmd, out)
 			}
 			if _, err = fmt.Fprintf(cmd.OutOrStdout(), "Merged %s: %s\n", mr.Id, mr.MergeCommitOid); err != nil {
 				return err
 			}
-			if bypassed != nil {
-				_, err = fmt.Fprintf(cmd.OutOrStdout(), "Rules unmet just before the merge; a merge past them is recorded as an organization owner's bypass:\n%s", unmetText(bypassed))
+			if bypassed {
+				_, err = fmt.Fprintf(cmd.OutOrStdout(), "Merged past unmet rules as an organization owner; the bypass is recorded. `depot mr view --id %s` lists the rules\n", mr.Id)
 			}
 			return err
 		},

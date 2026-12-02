@@ -59,7 +59,7 @@ func rulesServer(t *testing.T, head string, outcome *code.RuleResults_Outcome) *
 		if *outcome == code.RuleResults_OUTCOME_REFUSED || (*outcome == code.RuleResults_OUTCOME_BYPASS && !req.BypassRules) {
 			return nil, refusal()
 		}
-		return &code.MergeMergeRequestWithMethodResponse{MergeRequest: merged}, nil
+		return &code.MergeMergeRequestWithMethodResponse{MergeRequest: merged, RulesBypassed: *outcome == code.RuleResults_OUTCOME_BYPASS && req.BypassRules}, nil
 	})
 	return &withMethod
 }
@@ -86,9 +86,12 @@ func TestMergeAnOwnerBypassesRulesOnlyWhenAsked(t *testing.T) {
 		t.Fatalf("%q %v", out, err)
 	}
 	out, err = execute(t, "merge", "--bypass-rules")
-	want := "Merged mr_1: " + strings.Repeat("c", 40) + "\nRules unmet just before the merge; a merge past them is recorded as an organization owner's bypass:\n" + unmetLines
+	want := "Merged mr_1: " + strings.Repeat("c", 40) + "\nMerged past unmet rules as an organization owner; the bypass is recorded. `depot mr view --id mr_1` lists the rules\n"
 	if err != nil || out != want || len(*calls) != 1 || !(*calls)[0].BypassRules || (*calls)[0].GetExpectedHeadOid() != head {
 		t.Fatalf("%q %v %v", out, err, *calls)
+	}
+	if out, err = execute(t, "merge", "--bypass-rules", "--json"); err != nil || !strings.Contains(out, `"rulesBypassed"`) || !strings.Contains(out, `"mergeCommitOid"`) {
+		t.Fatalf("%q %v", out, err)
 	}
 	// With nothing unmet, or an API without rulesets, --bypass-rules merges and claims no bypass.
 	for _, outcome = range []code.RuleResults_Outcome{code.RuleResults_OUTCOME_ALLOWED, code.RuleResults_OUTCOME_UNSPECIFIED} {
@@ -116,6 +119,10 @@ func TestViewShowsWhatTheRulesSay(t *testing.T) {
 		if out, err := execute(t, "view"); err != nil || out != before+c.want+"\nDescription\n" {
 			t.Fatalf("%s: %q %v", c.outcome, out, err)
 		}
+	}
+	bypass := &code.RuleBypass{Rules: []*code.RuleBypass_Rule{{RulesetId: "rs_1", RulesetName: "Protect main", RuleType: "pull_request"}}}
+	if text := bypassText(bypass); text != "Rules: merged past unmet rules, by an organization owner\n  Protect main / pull_request\n" || bypassText(nil) != "" {
+		t.Fatalf("%q", text)
 	}
 	later := unmetRules(code.RuleResults_Outcome(9))
 	if text := rulesText(later); text != "Rules: the API gave no answer this version of the CLI can read\n"+unmetLines {

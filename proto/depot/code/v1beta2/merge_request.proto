@@ -285,6 +285,9 @@ message GetMergeRequestResponse {
   // refuses with the same answer. Unset unless `includeReadiness` is set, the merge request is open and rulesets are
   // available to the organization.
   RuleResults rule_results = 10;
+  // The rules this merge request was merged past. Unset unless the merge request is merged, its merge was recorded
+  // as a bypass and rulesets are available to the organization.
+  RuleBypass rule_bypass = 11;
 }
 
 // Current state of a Depot CI workflow or an agent check on a commit.
@@ -476,11 +479,16 @@ message MergeMergeRequestWithMethodRequest {
   // Whether to merge past unmet rules. Only honored when `ruleResults.outcome` is bypass for this credential, and
   // the merge is recorded as a bypass. Default: false.
   bool bypass_rules = 7;
+  // Message of the commit the merge creates. Maximum: 12288 bytes; a longer one returns InvalidArgument. Leave unset for the default: for a merge commit,
+  // "Merge <source> into <destination>" then the title; for a squash, the title then the description.
+  optional string commit_message = 8;
 }
 
 message MergeMergeRequestWithMethodResponse {
   // The merged request, including its merge commit and merging user.
   MergeRequest merge_request = 1;
+  // True when the merge went past unmet rules and was recorded as a bypass.
+  bool rules_bypassed = 2;
 }
 
 message UpdateMergeRequestRequest {
