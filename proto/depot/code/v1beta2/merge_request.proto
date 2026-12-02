@@ -150,6 +150,10 @@ message MergeRequestComment {
   MergeRequestActor resolved_by = 62;
   // Whether the caller can edit this comment. Unset when not evaluated.
   optional bool can_edit = 63;
+  // Unique identifier for the review this line comment was sent with. Empty for a comment made on its own.
+  string review_id = 64;
+  // Whether the comment's review is not submitted yet. Only its author receives a pending comment.
+  bool pending = 65;
 }
 
 // Lines of one file in the diff. Outdated once a commit differs from the merge request's `headOid` or `baseOid`.
@@ -509,6 +513,10 @@ message CreateMergeRequestCommentRequest {
   MergeRequestCommentAnchor anchor = 3;
   // Replies in the review thread that this comment, any comment of it, belongs to. Cannot be combined with `anchor`.
   string in_reply_to_id = 60;
+  // Whether to add the comment to the caller's pending review, starting one when they have none, instead of posting
+  // it. Requires `anchor`. Only the caller sees the comment until they submit the review with `SubmitReview`.
+  // Fails with Unimplemented when reviews are not turned on for the organization. Default: false.
+  bool pending_review = 61;
 }
 
 message CreateMergeRequestCommentResponse {

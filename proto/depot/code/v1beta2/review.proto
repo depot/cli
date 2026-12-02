@@ -7,7 +7,8 @@ import "google/protobuf/timestamp.proto";
 
 // Reviews of merge requests on Depot Code repositories: a verdict with a written summary, recorded against the commit
 // that was read. Every review is kept. A reviewer's standing is their latest approving or request-changes review,
-// unless that review was dismissed or withdrawn. Every method requires a user credential of an organization member.
+// unless that review was dismissed or withdrawn. A member submits, lists and dismisses reviews. A CI job submits and
+// lists reviews of the merge request that started its run, under its workflow's name.
 // Methods return Unimplemented for an organization that does not have reviews turned on.
 service MergeRequestReviewService {
   // Submits a review of the merge request's current head. Approving also records the approval `GetMergeRequest`
@@ -27,6 +28,12 @@ service MergeRequestReviewService {
   // longer counts toward its reviewer's standing. Organization owners can dismiss any review; other members can
   // dismiss reviews on merge requests they did not open. Dismissing a dismissed review changes nothing.
   rpc DismissReview(DismissReviewRequest) returns (DismissReviewResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+
+  // Discards the caller's pending review and deletes its line comments, which nobody else has seen. Discarding a
+  // review that is already gone changes nothing.
+  rpc DiscardPendingReview(DiscardPendingReviewRequest) returns (DiscardPendingReviewResponse) {
     option idempotency_level = IDEMPOTENT;
   }
 }
@@ -70,6 +77,8 @@ message Review {
   bool can_dismiss = 11;
   // Number of line comments submitted with the review.
   int32 line_comment_count = 12;
+  // When the review was started. For a pending review, when its first line comment was added.
+  google.protobuf.Timestamp created_at = 13;
 }
 
 message ReviewDismissal {
@@ -112,6 +121,9 @@ message SubmitReviewRequest {
   // Key chosen by the caller, 1 to 128 letters, digits, "_" or "-". A second call with the same key by the same
   // reviewer returns the first review; with different contents it fails with AlreadyExists.
   string request_key = 5;
+  // Submits the caller's pending review, with its line comments, instead of a new review. Returned as `pendingReview`
+  // by `ListReviews`. `body` is then optional for every verdict when the review has line comments.
+  string pending_review_id = 6;
 }
 
 message SubmitReviewResponse {
@@ -135,6 +147,8 @@ message ListReviewsResponse {
   repeated ReviewerStanding standings = 3;
   // Whether any reviewer's standing is changes requested.
   bool changes_requested = 4;
+  // The caller's own review that is not submitted yet. Unset when they have none. Never another reviewer's.
+  Review pending_review = 5;
 }
 
 message DismissReviewRequest {
@@ -149,3 +163,12 @@ message DismissReviewRequest {
 message DismissReviewResponse {
   Review review = 1;
 }
+
+message DiscardPendingReviewRequest {
+  // Unique identifier for the merge request. Returned by `GetMergeRequest` and `ListMergeRequests`.
+  string merge_request_id = 1;
+  // Unique identifier for the pending review. Returned as `pendingReview` by `ListReviews`.
+  string review_id = 2;
+}
+
+message DiscardPendingReviewResponse {}

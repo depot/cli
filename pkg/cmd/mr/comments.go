@@ -71,8 +71,9 @@ func newComment(o *options) *cobra.Command {
 	var body bodyFlags
 	var t target
 	var anchor anchorFlags
+	var pending bool
 	cmd := &cobra.Command{Use: "comment [branch]", Short: "Post a conversation or inline comment", Args: cobra.MaximumNArgs(1),
-		Long: "Post a comment on the current branch's open merge request, or use --id without a checkout.\nFor an inline comment pass --path, --side, --line, --head-oid and --base-oid.\nUse the reviewed MR's headOid and stored baseOid from mr view; stale revisions are refused.\n--start-line adds an inclusive range on the same side.",
+		Long: "Post a comment on the current branch's open merge request, or use --id without a checkout.\nFor an inline comment pass --path, --side, --line, --head-oid and --base-oid.\nUse the reviewed MR's headOid and stored baseOid from mr view; stale revisions are refused.\n--start-line adds an inclusive range on the same side.\nWith --pending an inline comment joins your pending review instead of being posted: only you see it until you submit the review with `depot mr review --pending`.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name, err := t.check(cmd, args)
 			if err != nil {
@@ -81,6 +82,9 @@ func newComment(o *options) *cobra.Command {
 			a, err := anchor.read(cmd)
 			if err != nil {
 				return err
+			}
+			if pending && a == nil {
+				return fmt.Errorf("--pending takes an inline comment; pass --path, --side, --line, --head-oid and --base-oid")
 			}
 			text, _, err := body.read(cmd)
 			if err != nil {
@@ -105,6 +109,9 @@ func newComment(o *options) *cobra.Command {
 			if (t.id != "" && mr.Id != t.id) || (o.repo != "" && mr.RepositoryId != o.repo) {
 				return fmt.Errorf("API returned a different merge request or repository")
 			}
+			if pending {
+				return o.addPending(cmd, mr, text, a)
+			}
 			resp, err := api.NewMergeRequestClient().CreateMergeRequestComment(cmd.Context(), request(o, &code.CreateMergeRequestCommentRequest{MergeRequestId: mr.Id, Body: text, Anchor: a}))
 			if err != nil {
 				return err
@@ -123,6 +130,7 @@ func newComment(o *options) *cobra.Command {
 	t.register(cmd)
 	body.register(cmd, "Comment text (required unless --body-file is set)")
 	anchor.register(cmd)
+	cmd.Flags().BoolVar(&pending, "pending", false, "Add the inline comment to your pending review instead of posting it")
 	return cmd
 }
 

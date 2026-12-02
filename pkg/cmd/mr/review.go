@@ -64,15 +64,18 @@ func verdictPast(v code.Review_Verdict) string {
 func newReview(o *options) *cobra.Command {
 	var t target
 	var body bodyFlags
-	var approve, changes, comment bool
-	var head, key string
+	var approve, changes, comment, pending bool
+	var head, key, pendingID string
 	cmd := &cobra.Command{Use: "review [branch]", Short: "Approve, request changes on, or comment on a merge request", Args: cobra.MaximumNArgs(1),
-		Long: "Submit a review of an open merge request with a verdict and a written summary.\nChoose --approve, --request-changes or --comment. A summary is required unless you approve.\nThe review is recorded against the head commit; pass --expected-head-oid to review only the commit you read, and a newer head is refused.\nApproving or requesting changes replaces where you stood before; commenting does not. You cannot approve or request changes on your own merge request.\nAfter an uncertain response, repeat the command with the same --request-key and --expected-head-oid: the review is not stored twice.",
+		Long: "Submit a review of an open merge request with a verdict and a written summary.\nChoose --approve, --request-changes or --comment. A summary is required unless you approve.\nThe review is recorded against the head commit; pass --expected-head-oid to review only the commit you read, and a newer head is refused.\nApproving or requesting changes replaces where you stood before; commenting does not. You cannot approve or request changes on your own merge request.\nWith --pending the review you started with `depot mr comment --pending` is submitted, line comments included; its summary is then optional.\nAfter an uncertain response, repeat the command with the --request-key (or --pending-review-id) and --expected-head-oid it names: the review is not stored twice.",
 		Example: `  # Approve the merge request of the current branch
   depot mr review --approve
 
   # Request changes on a branch's merge request
   depot mr review feature --request-changes --body "Handle the empty list"
+
+  # Submit your pending review and its line comments
+  depot mr review --request-changes --pending
 
   # Comment on the exact commit you read, without a checkout
   depot mr review --id <merge-request-id> --comment --body-file notes.md --expected-head-oid <commit>`,
@@ -92,7 +95,11 @@ func newReview(o *options) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if verdict != code.Review_VERDICT_APPROVE && strings.TrimSpace(text) == "" {
+			pending = pending || cmd.Flags().Changed("pending-review-id")
+			if cmd.Flags().Changed("pending-review-id") && strings.TrimSpace(pendingID) == "" {
+				return fmt.Errorf("--pending-review-id must not be blank")
+			}
+			if verdict != code.Review_VERDICT_APPROVE && strings.TrimSpace(text) == "" && !pending {
 				return fmt.Errorf("--body or --body-file is required unless you approve")
 			}
 			if cmd.Flags().Changed("expected-head-oid") && !mergeOID.MatchString(head) {
@@ -118,7 +125,8 @@ func newReview(o *options) *cobra.Command {
 				return fmt.Errorf("API returned a different merge request or repository")
 			}
 			// A repeated submission can recover a stored review after the merge request closes; the API refuses new ones.
-			if !cmd.Flags().Changed("request-key") || !cmd.Flags().Changed("expected-head-oid") {
+			replay := cmd.Flags().Changed("request-key") || pendingID != ""
+			if !replay || !cmd.Flags().Changed("expected-head-oid") {
 				if err := requireState(mr, name, code.MergeRequest_STATE_OPEN); err != nil {
 					return err
 				}
@@ -136,27 +144,58 @@ func newReview(o *options) *cobra.Command {
 				}
 				key = hex.EncodeToString(random[:])
 			}
-			response, err := api.NewMergeRequestReviewClient().SubmitReview(cmd.Context(), request(o, &code.SubmitReviewRequest{
-				MergeRequestId: mr.Id, Verdict: verdict, Body: text, ExpectedHeadOid: head, RequestKey: key,
-			}))
+			// The API finds a pending review by its ID, so a repeat after it was sent must name it: it is no longer listed as pending.
+			if pending && pendingID == "" {
+				mine, err := o.pendingReview(cmd.Context(), mr.Id)
+				switch {
+				case err != nil:
+					return reviewsUnavailable(err, "nothing was submitted")
+				case mine == nil:
+					return fmt.Errorf("you have no pending review of %s; %s", mr.Id, pendingHelp)
+				case mine.LineCommentCount == 0 && verdict != code.Review_VERDICT_APPROVE && strings.TrimSpace(text) == "":
+					return fmt.Errorf("your pending review has no line comments; --body or --body-file is required unless you approve")
+				}
+				pendingID = mine.Id
+			}
+			retry := fmt.Sprintf("--request-key %s --expected-head-oid %s", key, head)
+			if pending {
+				retry = fmt.Sprintf("--pending-review-id %s --request-key %s --expected-head-oid %s", pendingID, key, head)
+			}
+			submit := &code.SubmitReviewRequest{MergeRequestId: mr.Id, Verdict: verdict, Body: text, ExpectedHeadOid: head, RequestKey: key, PendingReviewId: pendingID}
+			response, err := api.NewMergeRequestReviewClient().SubmitReview(cmd.Context(), request(o, submit))
 			switch {
 			case noReviews(err):
 				return reviewsUnavailable(err, "nothing was submitted")
 			case connect.CodeOf(err) == connect.CodeAborted:
 				return fmt.Errorf("the merge request head is no longer %s; nothing was submitted. Read the new commits and review again: %w", head, err)
 			case uncertain(err):
-				return fmt.Errorf("the review may not have been stored; repeat the command with --request-key %s --expected-head-oid %s and the same verdict and body: %w", key, head, err)
+				return fmt.Errorf("the review may not have been stored; repeat the command with %s and the same verdict and body: %w", retry, err)
 			case err != nil:
 				return err
 			}
 			review := response.Msg.Review
-			if review == nil || review.Id == "" || review.MergeRequestId != mr.Id || review.HeadOid != head || review.Verdict != verdict {
-				return fmt.Errorf("API did not confirm the requested review; run `depot mr reviews --id %s` before repeating with --request-key %s --expected-head-oid %s", mr.Id, key, head)
+			if review == nil || review.Id == "" || review.MergeRequestId != mr.Id || review.HeadOid != head || review.Verdict != verdict || (pending && review.Id != pendingID) {
+				return fmt.Errorf("API did not confirm the requested review; run `depot mr reviews --id %s` before repeating with %s", mr.Id, retry)
 			}
 			if o.json {
 				return o.writeJSON(cmd, response.Msg)
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s %s at %s (review %s)\n", verdictPast(review.Verdict), printable(mr.Id), printable(review.HeadOid), printable(review.Id))
+			with := ""
+			if pending && review.LineCommentCount > 0 {
+				with = " with " + lineComments(review.LineCommentCount)
+			}
+			if _, err = fmt.Fprintf(cmd.OutOrStdout(), "%s %s at %s%s (review %s)\n", verdictPast(review.Verdict), printable(mr.Id), printable(review.HeadOid), with, printable(review.Id)); err != nil {
+				return err
+			}
+			if pending {
+				return nil
+			}
+			// A pending review is never sent unasked; say so, without letting a slow read hold up a stored review.
+			ctx, cancel := context.WithTimeout(cmd.Context(), standingsTimeout)
+			defer cancel()
+			if mine, _ := o.pendingReview(ctx, mr.Id); mine != nil {
+				_, err = fmt.Fprintf(cmd.ErrOrStderr(), "Your pending review (%s) was not submitted with it; submit it with `depot mr review --pending`, or discard it with `depot mr discard-review`\n", lineComments(mine.LineCommentCount))
+			}
 			return err
 		},
 	}
@@ -167,6 +206,8 @@ func newReview(o *options) *cobra.Command {
 	cmd.Flags().BoolVar(&comment, "comment", false, "Comment without approving or requesting changes")
 	cmd.MarkFlagsMutuallyExclusive("approve", "request-changes", "comment")
 	cmd.MarkFlagsOneRequired("approve", "request-changes", "comment")
+	cmd.Flags().BoolVar(&pending, "pending", false, "Submit your pending review, with its line comments")
+	cmd.Flags().StringVar(&pendingID, "pending-review-id", "", "Repeat the submission of this pending review after an uncertain response")
 	cmd.Flags().StringVar(&head, "expected-head-oid", "", "Review only this source commit; a moved head is refused")
 	cmd.Flags().StringVar(&key, "request-key", "", "Retry key (generated when omitted; reuse it after an uncertain response)")
 	return cmd
@@ -245,14 +286,17 @@ func newReviews(o *options) *cobra.Command {
 				return o.writeJSON(cmd, response.Msg)
 			}
 			if len(response.Msg.Reviews) == 0 && page == "" {
-				_, err = fmt.Fprintln(cmd.ErrOrStderr(), "No reviews")
+				if _, err = fmt.Fprintln(cmd.ErrOrStderr(), "No reviews"); err != nil {
+					return err
+				}
+				_, err = fmt.Fprint(cmd.OutOrStdout(), pendingText(response.Msg.PendingReview))
 				return err
 			}
 			if err := writeReviews(cmd, response.Msg.Reviews); err != nil {
 				return err
 			}
 			if response.Msg.NextPageToken == "" {
-				if _, err := fmt.Fprint(cmd.OutOrStdout(), standingText(response.Msg, "")); err != nil {
+				if _, err := fmt.Fprint(cmd.OutOrStdout(), standingText(response.Msg, "")+pendingText(response.Msg.PendingReview)); err != nil {
 					return err
 				}
 			}
