@@ -134,8 +134,33 @@ func TestRulesetCreateEditDisableAndDelete(t *testing.T) {
 	if err := os.WriteFile(file, []byte(out), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if out, err = ruleset(t, "create", "--file", file, "--name", "Copy"); err != nil || !strings.Contains(out, "Copy (rs_2)") || len(s.rulesets[1].Rules) != 3 {
+	// A copy of an enforced ruleset is stored disabled, like every new ruleset.
+	if _, err = ruleset(t, "edit", "rs_1", "--enforcement", "active"); err != nil {
+		t.Fatal(err)
+	}
+	if out, err = ruleset(t, "view", "rs_1", "--output", "json"); err != nil || !strings.Contains(out, "ENFORCEMENT_ACTIVE") {
+		t.Fatalf("%q %v", out, err)
+	}
+	active := filepath.Join(t.TempDir(), "active.json")
+	if err := os.WriteFile(active, []byte(out), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err = ruleset(t, "create", "--file", active, "--name", "Copy"); err != nil || !strings.Contains(out, "Copy (rs_2)\nEnforcement: disabled\n") || len(s.rulesets[1].Rules) != 3 {
 		t.Fatalf("create from file: %q %v", out, err)
+	}
+	bare := filepath.Join(t.TempDir(), "bare.json")
+	if err := os.WriteFile(bare, []byte(`{"name":"Bare","rules":[{"deletion":{}},{"requiredStatusChecks":{"requiredStatusChecks":[{"context":"Old"}]}}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err = ruleset(t, "create", "--file", bare, "--enforcement", "active"); err != nil || !strings.Contains(out, "Bare (rs_3)\nEnforcement: active\nBranches: ~DEFAULT_BRANCH\nBypass: nobody\n") || s.rulesets[2].Target != code.Ruleset_TARGET_BRANCH {
+		t.Fatalf("create from a bare file: %q %v", out, err)
+	}
+	// A check stored without a source is a workflow, and --require-check replaces it.
+	if out, err = ruleset(t, "edit", "rs_3", "--require-check", "New"); err != nil || !strings.Contains(out, "required_status_checks: New (workflow)\n") || strings.Contains(out, "Old") {
+		t.Fatalf("replace a check without a source: %q %v", out, err)
+	}
+	if _, err = ruleset(t, "delete", "rs_3"); err != nil {
+		t.Fatal(err)
 	}
 	if out, err = ruleset(t, "edit", "rs_2", "--file", file); err != nil || !strings.Contains(out, "Protect main (rs_2)") {
 		t.Fatalf("edit from file: %q %v", out, err)
@@ -163,6 +188,11 @@ func TestRulesetCreateEditDisableAndDelete(t *testing.T) {
 func TestRulesetInvalidInputMakesNoWrite(t *testing.T) {
 	s := newRulesetAPI(t)
 	s.rulesets = []*code.Ruleset{{Id: "rs_1", RepositoryId: "repo1", Name: "One", Rules: []*code.RulesetRule{presenceRules[1].make()}}}
+	// A rule of a type this build does not know reads back as {}.
+	unknown := filepath.Join(t.TempDir(), "unknown.json")
+	if err := os.WriteFile(unknown, []byte(`{"name":"Newer","rules":[{"deletion":{}},{}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, args := range [][]string{
 		{"create", "--block-deletion"},
 		{"create", "--name", "No rules"},
@@ -171,6 +201,8 @@ func TestRulesetInvalidInputMakesNoWrite(t *testing.T) {
 		{"create", "--name", "X", "--required-approvals", "1", "--allow-merge-method", "rebase"},
 		{"create", "--name", "X", "--block-deletion", "--include", ""},
 		{"create", "--file", filepath.Join(t.TempDir(), "missing.json")},
+		{"create", "--file", unknown},
+		{"edit", "rs_1", "--file", unknown},
 		{"edit", "rs_1"},
 		{"edit", "rs_1", "--remove-rule", "force_push"},
 		{"edit", "rs_1", "--remove-rule", "deletion"},

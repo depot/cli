@@ -254,6 +254,14 @@ func (f *rulesetFlags) build(cmd *cobra.Command, base *code.Ruleset) (*code.Rule
 	return r, nil
 }
 
+// checkSource is the source of a required check: one stored without a source is a workflow.
+func checkSource(check *code.RequiredStatusChecksRule_StatusCheck) code.RequiredStatusChecksRule_StatusCheck_Source {
+	if check.Source == code.RequiredStatusChecksRule_StatusCheck_SOURCE_UNSPECIFIED {
+		return code.RequiredStatusChecksRule_StatusCheck_SOURCE_WORKFLOW
+	}
+	return check.Source
+}
+
 // statusChecks replaces the checks of each source whose flag was passed and keeps the others.
 func (f *rulesetFlags) statusChecks(cmd *cobra.Command, current *code.RequiredStatusChecksRule) (*code.RequiredStatusChecksRule, error) {
 	rule := &code.RequiredStatusChecksRule{}
@@ -277,7 +285,7 @@ func (f *rulesetFlags) statusChecks(cmd *cobra.Command, current *code.RequiredSt
 		}
 		kept := rule.RequiredStatusChecks[:0:0]
 		for _, check := range rule.RequiredStatusChecks {
-			if check.Source != source.source {
+			if checkSource(check) != source.source {
 				kept = append(kept, check)
 			}
 		}

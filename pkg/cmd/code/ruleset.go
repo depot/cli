@@ -167,6 +167,7 @@ func newRulesetCreate() *cobra.Command {
 
 A new ruleset applies to the default branch unless --include names other branches, lets organization owners go past it
 on the record unless --owner-bypass=false, and is stored disabled, refusing nothing, unless --enforcement active is set.
+A ruleset from --file is stored disabled too, whatever the file says, and keeps the bypass the file gives it.
 Store it disabled first, check the required check names against recent runs, then enable it with
 ` + "`depot code ruleset edit <ruleset-id> --enforcement active`" + `.
 
@@ -188,6 +189,18 @@ A required check that has never run on a commit blocks every merge into the bran
 			ruleset, err := f.build(cmd, base)
 			if err != nil {
 				return err
+			}
+			// A file replaces the base, so a copy of an enforced ruleset would be enforced at once; the defaults still hold.
+			if f.file != "" {
+				if !cmd.Flags().Changed("enforcement") {
+					ruleset.Enforcement = code.Ruleset_ENFORCEMENT_DISABLED
+				}
+				if ruleset.Target == code.Ruleset_TARGET_UNSPECIFIED {
+					ruleset.Target = base.Target
+				}
+				if len(ruleset.GetConditions().GetRefName().GetInclude()) == 0 {
+					ruleset.Conditions = &code.RulesetConditions{RefName: &code.RulesetConditions_RefName{Include: []string{defaultBranchRef}, Exclude: ruleset.GetConditions().GetRefName().GetExclude()}}
+				}
 			}
 			if strings.TrimSpace(ruleset.Name) == "" {
 				return fmt.Errorf("--name is required and must not be blank")
@@ -337,6 +350,12 @@ func readRulesetFile(cmd *cobra.Command, path string) (*code.Ruleset, error) {
 	ruleset := &code.Ruleset{}
 	if err := protojson.Unmarshal(data, ruleset); err != nil {
 		return nil, fmt.Errorf("--file %q is not a ruleset as `depot code ruleset view --output json` prints it: %w", path, err)
+	}
+	// A rule of a type this build does not know prints as {} and would be dropped by the save.
+	for i, rule := range ruleset.Rules {
+		if ruleType(rule) == "" {
+			return nil, fmt.Errorf("--file %q: rule %d has no type this version of the CLI knows; upgrade the CLI before saving this ruleset from a file", path, i+1)
+		}
 	}
 	return ruleset, nil
 }
