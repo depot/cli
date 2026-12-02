@@ -11,7 +11,8 @@ import "google/protobuf/timestamp.proto";
 // Methods return Unimplemented for an organization that does not have reviews turned on.
 service MergeRequestReviewService {
   // Submits a review of the merge request's current head. Approving also records the approval `GetMergeRequest`
-  // returns, and requesting changes withdraws it. The author of a merge request can only submit a comment review.
+  // returns, and requesting changes withdraws it. The author of a merge request can only submit a comment review;
+  // an author's `ApproveMergeRequest` still records an approval and writes no review.
   // Retry with the same `requestKey`: the review already stored is returned and nothing is written twice.
   rpc SubmitReview(SubmitReviewRequest) returns (SubmitReviewResponse) {
     option idempotency_level = IDEMPOTENT;
@@ -141,7 +142,7 @@ message DismissReviewRequest {
   string merge_request_id = 1;
   // Unique identifier for the review. Returned by `SubmitReview` and `ListReviews`.
   string review_id = 2;
-  // Why the review is dismissed. Required. Maximum: 65535 characters.
+  // Why the review is dismissed. Required. Maximum: 10000 characters.
   string reason = 3;
 }
 

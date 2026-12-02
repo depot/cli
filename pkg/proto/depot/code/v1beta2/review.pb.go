@@ -759,7 +759,7 @@ type DismissReviewRequest struct {
 	MergeRequestId string `protobuf:"bytes,1,opt,name=merge_request_id,json=mergeRequestId,proto3" json:"merge_request_id,omitempty"`
 	// Unique identifier for the review. Returned by `SubmitReview` and `ListReviews`.
 	ReviewId string `protobuf:"bytes,2,opt,name=review_id,json=reviewId,proto3" json:"review_id,omitempty"`
-	// Why the review is dismissed. Required. Maximum: 65535 characters.
+	// Why the review is dismissed. Required. Maximum: 10000 characters.
 	Reason string `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
 }
 

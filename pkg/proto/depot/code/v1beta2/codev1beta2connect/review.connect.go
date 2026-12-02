@@ -49,7 +49,8 @@ const (
 // service.
 type MergeRequestReviewServiceClient interface {
 	// Submits a review of the merge request's current head. Approving also records the approval `GetMergeRequest`
-	// returns, and requesting changes withdraws it. The author of a merge request can only submit a comment review.
+	// returns, and requesting changes withdraws it. The author of a merge request can only submit a comment review;
+	// an author's `ApproveMergeRequest` still records an approval and writes no review.
 	// Retry with the same `requestKey`: the review already stored is returned and nothing is written twice.
 	SubmitReview(context.Context, *connect.Request[v1beta2.SubmitReviewRequest]) (*connect.Response[v1beta2.SubmitReviewResponse], error)
 	// Lists every review of a merge request, oldest first, with where each reviewer stands now.
@@ -118,7 +119,8 @@ func (c *mergeRequestReviewServiceClient) DismissReview(ctx context.Context, req
 // depot.code.v1beta2.MergeRequestReviewService service.
 type MergeRequestReviewServiceHandler interface {
 	// Submits a review of the merge request's current head. Approving also records the approval `GetMergeRequest`
-	// returns, and requesting changes withdraws it. The author of a merge request can only submit a comment review.
+	// returns, and requesting changes withdraws it. The author of a merge request can only submit a comment review;
+	// an author's `ApproveMergeRequest` still records an approval and writes no review.
 	// Retry with the same `requestKey`: the review already stored is returned and nothing is written twice.
 	SubmitReview(context.Context, *connect.Request[v1beta2.SubmitReviewRequest]) (*connect.Response[v1beta2.SubmitReviewResponse], error)
 	// Lists every review of a merge request, oldest first, with where each reviewer stands now.
