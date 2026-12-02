@@ -254,7 +254,7 @@ func newReviews(o *options) *cobra.Command {
 			if o.json {
 				return o.writeJSON(cmd, response.Msg)
 			}
-			if len(response.Msg.Reviews) == 0 {
+			if len(response.Msg.Reviews) == 0 && page == "" {
 				_, err = fmt.Fprintln(cmd.ErrOrStderr(), "No reviews")
 				return err
 			}

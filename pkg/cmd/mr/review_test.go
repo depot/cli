@@ -152,7 +152,7 @@ func TestReviewRefusesNonOpenRequestsButAllowsExplicitReplay(t *testing.T) {
 func TestReviewsListsHistoryWithoutCheckout(t *testing.T) {
 	t.Chdir(t.TempDir())
 	mux := apiServer(t)
-	unavailable, next := false, "page3"
+	unavailable, empty, next := false, false, "page3"
 	rpc(t, mux, codev1beta2connect.MergeRequestReviewServiceListReviewsProcedure, func(req *code.ListReviewsRequest) (*code.ListReviewsResponse, error) {
 		if unavailable {
 			return nil, connect.NewError(connect.CodeUnimplemented, fmt.Errorf("off"))
@@ -161,6 +161,9 @@ func TestReviewsListsHistoryWithoutCheckout(t *testing.T) {
 			t.Fatalf("wrong page: %v", req)
 		}
 		user := &code.MergeRequestActor{Kind: code.MergeRequestActor_KIND_USER, Id: "user_1"}
+		if empty {
+			return &code.ListReviewsResponse{Standings: []*code.ReviewerStanding{{Reviewer: user, State: code.ReviewerStanding_STATE_APPROVED, ReviewId: "rev_2", HeadOid: "def"}}}, nil
+		}
 		return &code.ListReviewsResponse{Reviews: []*code.Review{
 			{Id: "rev_1", MergeRequestId: "mr_1", Reviewer: user, Verdict: code.Review_VERDICT_REQUEST_CHANGES, State: code.Review_STATE_DISMISSED, Body: "Fix\x1b[31m", HeadOid: "abc", SubmittedAt: timestamppb.New(timestamppb.Now().AsTime()),
 				Dismissal: &code.ReviewDismissal{DismissedBy: user, Reason: "Stale"}},
@@ -184,7 +187,11 @@ func TestReviewsListsHistoryWithoutCheckout(t *testing.T) {
 	if out, err = executeWithoutRepo(t, args...); err != nil || !strings.HasSuffix(out, "Reviews:\n  approved: user user_1\n") {
 		t.Fatalf("%q, %v", out, err)
 	}
-	next = "page3"
+	empty = true
+	if out, err = executeWithoutRepo(t, args...); err != nil || out != "Reviews:\n  approved: user user_1\n" {
+		t.Fatalf("an empty last page dropped the standing: %q, %v", out, err)
+	}
+	empty, next = false, "page3"
 	if out, err = executeWithoutRepo(t, append(args, "--json")...); err != nil || !strings.Contains(out, "page3") {
 		t.Fatalf("%q, %v", out, err)
 	}
