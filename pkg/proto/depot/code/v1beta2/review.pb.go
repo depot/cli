@@ -504,7 +504,9 @@ type SubmitReviewRequest struct {
 	// reviewer returns the first review; with different contents it fails with AlreadyExists.
 	RequestKey string `protobuf:"bytes,5,opt,name=request_key,json=requestKey,proto3" json:"request_key,omitempty"`
 	// Submits the caller's pending review, with its line comments, instead of a new review. Returned as `pendingReview`
-	// by `ListReviews`. `body` is then optional for every verdict when the review has line comments.
+	// by `ListReviews`. `body` is then optional for every verdict when the review has line comments. A second call for
+	// a review already submitted returns it, whatever `request_key` it carries; with different contents it fails with
+	// AlreadyExists.
 	PendingReviewId string `protobuf:"bytes,6,opt,name=pending_review_id,json=pendingReviewId,proto3" json:"pending_review_id,omitempty"`
 }
 
@@ -891,6 +893,275 @@ func (x *DismissReviewResponse) GetReview() *Review {
 	return nil
 }
 
+// Review state of one merge request, summed over its reviewers.
+type MergeRequestReviewState struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	// Unique identifier for the merge request.
+	MergeRequestId string `protobuf:"bytes,1,opt,name=merge_request_id,json=mergeRequestId,proto3" json:"merge_request_id,omitempty"`
+	// Whether any reviewer's standing is changes requested.
+	ChangesRequested bool `protobuf:"varint,2,opt,name=changes_requested,json=changesRequested,proto3" json:"changes_requested,omitempty"`
+}
+
+func (x *MergeRequestReviewState) Reset() {
+	*x = MergeRequestReviewState{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_depot_code_v1beta2_review_proto_msgTypes[9]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *MergeRequestReviewState) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MergeRequestReviewState) ProtoMessage() {}
+
+func (x *MergeRequestReviewState) ProtoReflect() protoreflect.Message {
+	mi := &file_depot_code_v1beta2_review_proto_msgTypes[9]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MergeRequestReviewState.ProtoReflect.Descriptor instead.
+func (*MergeRequestReviewState) Descriptor() ([]byte, []int) {
+	return file_depot_code_v1beta2_review_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *MergeRequestReviewState) GetMergeRequestId() string {
+	if x != nil {
+		return x.MergeRequestId
+	}
+	return ""
+}
+
+func (x *MergeRequestReviewState) GetChangesRequested() bool {
+	if x != nil {
+		return x.ChangesRequested
+	}
+	return false
+}
+
+type BatchGetReviewStatesRequest struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	// Unique identifiers for the merge requests. Returned by `ListMergeRequests`. Maximum: 100.
+	MergeRequestIds []string `protobuf:"bytes,1,rep,name=merge_request_ids,json=mergeRequestIds,proto3" json:"merge_request_ids,omitempty"`
+}
+
+func (x *BatchGetReviewStatesRequest) Reset() {
+	*x = BatchGetReviewStatesRequest{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_depot_code_v1beta2_review_proto_msgTypes[10]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *BatchGetReviewStatesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BatchGetReviewStatesRequest) ProtoMessage() {}
+
+func (x *BatchGetReviewStatesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_depot_code_v1beta2_review_proto_msgTypes[10]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BatchGetReviewStatesRequest.ProtoReflect.Descriptor instead.
+func (*BatchGetReviewStatesRequest) Descriptor() ([]byte, []int) {
+	return file_depot_code_v1beta2_review_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *BatchGetReviewStatesRequest) GetMergeRequestIds() []string {
+	if x != nil {
+		return x.MergeRequestIds
+	}
+	return nil
+}
+
+type BatchGetReviewStatesResponse struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	// One entry per merge request the caller can read, in the order requested. A merge request that does not exist or
+	// that the caller cannot read has no entry.
+	States []*MergeRequestReviewState `protobuf:"bytes,1,rep,name=states,proto3" json:"states,omitempty"`
+}
+
+func (x *BatchGetReviewStatesResponse) Reset() {
+	*x = BatchGetReviewStatesResponse{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_depot_code_v1beta2_review_proto_msgTypes[11]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *BatchGetReviewStatesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BatchGetReviewStatesResponse) ProtoMessage() {}
+
+func (x *BatchGetReviewStatesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_depot_code_v1beta2_review_proto_msgTypes[11]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BatchGetReviewStatesResponse.ProtoReflect.Descriptor instead.
+func (*BatchGetReviewStatesResponse) Descriptor() ([]byte, []int) {
+	return file_depot_code_v1beta2_review_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *BatchGetReviewStatesResponse) GetStates() []*MergeRequestReviewState {
+	if x != nil {
+		return x.States
+	}
+	return nil
+}
+
+type AddPendingReviewCommentRequest struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	// Unique identifier for the merge request. Returned by `GetMergeRequest` and `ListMergeRequests`.
+	MergeRequestId string `protobuf:"bytes,1,opt,name=merge_request_id,json=mergeRequestId,proto3" json:"merge_request_id,omitempty"`
+	// Markdown. Required. Maximum: 65535 characters.
+	Body string `protobuf:"bytes,2,opt,name=body,proto3" json:"body,omitempty"`
+	// Required. Its `baseOid` and `headOid` must equal the merge request's current ones, else FailedPrecondition.
+	Anchor *MergeRequestCommentAnchor `protobuf:"bytes,3,opt,name=anchor,proto3" json:"anchor,omitempty"`
+}
+
+func (x *AddPendingReviewCommentRequest) Reset() {
+	*x = AddPendingReviewCommentRequest{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_depot_code_v1beta2_review_proto_msgTypes[12]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *AddPendingReviewCommentRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AddPendingReviewCommentRequest) ProtoMessage() {}
+
+func (x *AddPendingReviewCommentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_depot_code_v1beta2_review_proto_msgTypes[12]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AddPendingReviewCommentRequest.ProtoReflect.Descriptor instead.
+func (*AddPendingReviewCommentRequest) Descriptor() ([]byte, []int) {
+	return file_depot_code_v1beta2_review_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *AddPendingReviewCommentRequest) GetMergeRequestId() string {
+	if x != nil {
+		return x.MergeRequestId
+	}
+	return ""
+}
+
+func (x *AddPendingReviewCommentRequest) GetBody() string {
+	if x != nil {
+		return x.Body
+	}
+	return ""
+}
+
+func (x *AddPendingReviewCommentRequest) GetAnchor() *MergeRequestCommentAnchor {
+	if x != nil {
+		return x.Anchor
+	}
+	return nil
+}
+
+type AddPendingReviewCommentResponse struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	// The comment, with `pending` true and `reviewId` naming the caller's pending review.
+	Comment *MergeRequestComment `protobuf:"bytes,1,opt,name=comment,proto3" json:"comment,omitempty"`
+}
+
+func (x *AddPendingReviewCommentResponse) Reset() {
+	*x = AddPendingReviewCommentResponse{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_depot_code_v1beta2_review_proto_msgTypes[13]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *AddPendingReviewCommentResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AddPendingReviewCommentResponse) ProtoMessage() {}
+
+func (x *AddPendingReviewCommentResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_depot_code_v1beta2_review_proto_msgTypes[13]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AddPendingReviewCommentResponse.ProtoReflect.Descriptor instead.
+func (*AddPendingReviewCommentResponse) Descriptor() ([]byte, []int) {
+	return file_depot_code_v1beta2_review_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *AddPendingReviewCommentResponse) GetComment() *MergeRequestComment {
+	if x != nil {
+		return x.Comment
+	}
+	return nil
+}
+
 type DiscardPendingReviewRequest struct {
 	state         protoimpl.MessageState
 	sizeCache     protoimpl.SizeCache
@@ -898,14 +1169,15 @@ type DiscardPendingReviewRequest struct {
 
 	// Unique identifier for the merge request. Returned by `GetMergeRequest` and `ListMergeRequests`.
 	MergeRequestId string `protobuf:"bytes,1,opt,name=merge_request_id,json=mergeRequestId,proto3" json:"merge_request_id,omitempty"`
-	// Unique identifier for the pending review. Returned as `pendingReview` by `ListReviews`.
+	// Unique identifier for the pending review. Returned as `pendingReview` by `ListReviews`. Required: an empty value
+	// fails with InvalidArgument and changes nothing.
 	ReviewId string `protobuf:"bytes,2,opt,name=review_id,json=reviewId,proto3" json:"review_id,omitempty"`
 }
 
 func (x *DiscardPendingReviewRequest) Reset() {
 	*x = DiscardPendingReviewRequest{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_depot_code_v1beta2_review_proto_msgTypes[9]
+		mi := &file_depot_code_v1beta2_review_proto_msgTypes[14]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -918,7 +1190,7 @@ func (x *DiscardPendingReviewRequest) String() string {
 func (*DiscardPendingReviewRequest) ProtoMessage() {}
 
 func (x *DiscardPendingReviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_depot_code_v1beta2_review_proto_msgTypes[9]
+	mi := &file_depot_code_v1beta2_review_proto_msgTypes[14]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -931,7 +1203,7 @@ func (x *DiscardPendingReviewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscardPendingReviewRequest.ProtoReflect.Descriptor instead.
 func (*DiscardPendingReviewRequest) Descriptor() ([]byte, []int) {
-	return file_depot_code_v1beta2_review_proto_rawDescGZIP(), []int{9}
+	return file_depot_code_v1beta2_review_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *DiscardPendingReviewRequest) GetMergeRequestId() string {
@@ -957,7 +1229,7 @@ type DiscardPendingReviewResponse struct {
 func (x *DiscardPendingReviewResponse) Reset() {
 	*x = DiscardPendingReviewResponse{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_depot_code_v1beta2_review_proto_msgTypes[10]
+		mi := &file_depot_code_v1beta2_review_proto_msgTypes[15]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -970,7 +1242,7 @@ func (x *DiscardPendingReviewResponse) String() string {
 func (*DiscardPendingReviewResponse) ProtoMessage() {}
 
 func (x *DiscardPendingReviewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_depot_code_v1beta2_review_proto_msgTypes[10]
+	mi := &file_depot_code_v1beta2_review_proto_msgTypes[15]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -983,7 +1255,7 @@ func (x *DiscardPendingReviewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscardPendingReviewResponse.ProtoReflect.Descriptor instead.
 func (*DiscardPendingReviewResponse) Descriptor() ([]byte, []int) {
-	return file_depot_code_v1beta2_review_proto_rawDescGZIP(), []int{10}
+	return file_depot_code_v1beta2_review_proto_rawDescGZIP(), []int{15}
 }
 
 var File_depot_code_v1beta2_review_proto protoreflect.FileDescriptor
@@ -1145,7 +1417,42 @@ var file_depot_code_v1beta2_review_proto_rawDesc = []byte{
 	0x0a, 0x06, 0x72, 0x65, 0x76, 0x69, 0x65, 0x77, 0x18, 0x01, 0x20, 0x01, 0x28, 0x0b, 0x32, 0x1a,
 	0x2e, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2e, 0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65,
 	0x74, 0x61, 0x32, 0x2e, 0x52, 0x65, 0x76, 0x69, 0x65, 0x77, 0x52, 0x06, 0x72, 0x65, 0x76, 0x69,
-	0x65, 0x77, 0x22, 0x64, 0x0a, 0x1b, 0x44, 0x69, 0x73, 0x63, 0x61, 0x72, 0x64, 0x50, 0x65, 0x6e,
+	0x65, 0x77, 0x22, 0x70, 0x0a, 0x17, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65,
+	0x73, 0x74, 0x52, 0x65, 0x76, 0x69, 0x65, 0x77, 0x53, 0x74, 0x61, 0x74, 0x65, 0x12, 0x28, 0x0a,
+	0x10, 0x6d, 0x65, 0x72, 0x67, 0x65, 0x5f, 0x72, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x5f, 0x69,
+	0x64, 0x18, 0x01, 0x20, 0x01, 0x28, 0x09, 0x52, 0x0e, 0x6d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65,
+	0x71, 0x75, 0x65, 0x73, 0x74, 0x49, 0x64, 0x12, 0x2b, 0x0a, 0x11, 0x63, 0x68, 0x61, 0x6e, 0x67,
+	0x65, 0x73, 0x5f, 0x72, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x65, 0x64, 0x18, 0x02, 0x20, 0x01,
+	0x28, 0x08, 0x52, 0x10, 0x63, 0x68, 0x61, 0x6e, 0x67, 0x65, 0x73, 0x52, 0x65, 0x71, 0x75, 0x65,
+	0x73, 0x74, 0x65, 0x64, 0x22, 0x49, 0x0a, 0x1b, 0x42, 0x61, 0x74, 0x63, 0x68, 0x47, 0x65, 0x74,
+	0x52, 0x65, 0x76, 0x69, 0x65, 0x77, 0x53, 0x74, 0x61, 0x74, 0x65, 0x73, 0x52, 0x65, 0x71, 0x75,
+	0x65, 0x73, 0x74, 0x12, 0x2a, 0x0a, 0x11, 0x6d, 0x65, 0x72, 0x67, 0x65, 0x5f, 0x72, 0x65, 0x71,
+	0x75, 0x65, 0x73, 0x74, 0x5f, 0x69, 0x64, 0x73, 0x18, 0x01, 0x20, 0x03, 0x28, 0x09, 0x52, 0x0f,
+	0x6d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x49, 0x64, 0x73, 0x22,
+	0x63, 0x0a, 0x1c, 0x42, 0x61, 0x74, 0x63, 0x68, 0x47, 0x65, 0x74, 0x52, 0x65, 0x76, 0x69, 0x65,
+	0x77, 0x53, 0x74, 0x61, 0x74, 0x65, 0x73, 0x52, 0x65, 0x73, 0x70, 0x6f, 0x6e, 0x73, 0x65, 0x12,
+	0x43, 0x0a, 0x06, 0x73, 0x74, 0x61, 0x74, 0x65, 0x73, 0x18, 0x01, 0x20, 0x03, 0x28, 0x0b, 0x32,
+	0x2b, 0x2e, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2e, 0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31, 0x62,
+	0x65, 0x74, 0x61, 0x32, 0x2e, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73,
+	0x74, 0x52, 0x65, 0x76, 0x69, 0x65, 0x77, 0x53, 0x74, 0x61, 0x74, 0x65, 0x52, 0x06, 0x73, 0x74,
+	0x61, 0x74, 0x65, 0x73, 0x22, 0xa5, 0x01, 0x0a, 0x1e, 0x41, 0x64, 0x64, 0x50, 0x65, 0x6e, 0x64,
+	0x69, 0x6e, 0x67, 0x52, 0x65, 0x76, 0x69, 0x65, 0x77, 0x43, 0x6f, 0x6d, 0x6d, 0x65, 0x6e, 0x74,
+	0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x12, 0x28, 0x0a, 0x10, 0x6d, 0x65, 0x72, 0x67, 0x65,
+	0x5f, 0x72, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x5f, 0x69, 0x64, 0x18, 0x01, 0x20, 0x01, 0x28,
+	0x09, 0x52, 0x0e, 0x6d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x49,
+	0x64, 0x12, 0x12, 0x0a, 0x04, 0x62, 0x6f, 0x64, 0x79, 0x18, 0x02, 0x20, 0x01, 0x28, 0x09, 0x52,
+	0x04, 0x62, 0x6f, 0x64, 0x79, 0x12, 0x45, 0x0a, 0x06, 0x61, 0x6e, 0x63, 0x68, 0x6f, 0x72, 0x18,
+	0x03, 0x20, 0x01, 0x28, 0x0b, 0x32, 0x2d, 0x2e, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2e, 0x63, 0x6f,
+	0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x2e, 0x4d, 0x65, 0x72, 0x67, 0x65,
+	0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x43, 0x6f, 0x6d, 0x6d, 0x65, 0x6e, 0x74, 0x41, 0x6e,
+	0x63, 0x68, 0x6f, 0x72, 0x52, 0x06, 0x61, 0x6e, 0x63, 0x68, 0x6f, 0x72, 0x22, 0x64, 0x0a, 0x1f,
+	0x41, 0x64, 0x64, 0x50, 0x65, 0x6e, 0x64, 0x69, 0x6e, 0x67, 0x52, 0x65, 0x76, 0x69, 0x65, 0x77,
+	0x43, 0x6f, 0x6d, 0x6d, 0x65, 0x6e, 0x74, 0x52, 0x65, 0x73, 0x70, 0x6f, 0x6e, 0x73, 0x65, 0x12,
+	0x41, 0x0a, 0x07, 0x63, 0x6f, 0x6d, 0x6d, 0x65, 0x6e, 0x74, 0x18, 0x01, 0x20, 0x01, 0x28, 0x0b,
+	0x32, 0x27, 0x2e, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2e, 0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31,
+	0x62, 0x65, 0x74, 0x61, 0x32, 0x2e, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65,
+	0x73, 0x74, 0x43, 0x6f, 0x6d, 0x6d, 0x65, 0x6e, 0x74, 0x52, 0x07, 0x63, 0x6f, 0x6d, 0x6d, 0x65,
+	0x6e, 0x74, 0x22, 0x64, 0x0a, 0x1b, 0x44, 0x69, 0x73, 0x63, 0x61, 0x72, 0x64, 0x50, 0x65, 0x6e,
 	0x64, 0x69, 0x6e, 0x67, 0x52, 0x65, 0x76, 0x69, 0x65, 0x77, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73,
 	0x74, 0x12, 0x28, 0x0a, 0x10, 0x6d, 0x65, 0x72, 0x67, 0x65, 0x5f, 0x72, 0x65, 0x71, 0x75, 0x65,
 	0x73, 0x74, 0x5f, 0x69, 0x64, 0x18, 0x01, 0x20, 0x01, 0x28, 0x09, 0x52, 0x0e, 0x6d, 0x65, 0x72,
@@ -1153,7 +1460,7 @@ var file_depot_code_v1beta2_review_proto_rawDesc = []byte{
 	0x65, 0x76, 0x69, 0x65, 0x77, 0x5f, 0x69, 0x64, 0x18, 0x02, 0x20, 0x01, 0x28, 0x09, 0x52, 0x08,
 	0x72, 0x65, 0x76, 0x69, 0x65, 0x77, 0x49, 0x64, 0x22, 0x1e, 0x0a, 0x1c, 0x44, 0x69, 0x73, 0x63,
 	0x61, 0x72, 0x64, 0x50, 0x65, 0x6e, 0x64, 0x69, 0x6e, 0x67, 0x52, 0x65, 0x76, 0x69, 0x65, 0x77,
-	0x52, 0x65, 0x73, 0x70, 0x6f, 0x6e, 0x73, 0x65, 0x32, 0xd3, 0x03, 0x0a, 0x19, 0x4d, 0x65, 0x72,
+	0x52, 0x65, 0x73, 0x70, 0x6f, 0x6e, 0x73, 0x65, 0x32, 0xda, 0x05, 0x0a, 0x19, 0x4d, 0x65, 0x72,
 	0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x52, 0x65, 0x76, 0x69, 0x65, 0x77, 0x53,
 	0x65, 0x72, 0x76, 0x69, 0x63, 0x65, 0x12, 0x66, 0x0a, 0x0c, 0x53, 0x75, 0x62, 0x6d, 0x69, 0x74,
 	0x52, 0x65, 0x76, 0x69, 0x65, 0x77, 0x12, 0x27, 0x2e, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2e, 0x63,
@@ -1175,28 +1482,44 @@ var file_depot_code_v1beta2_review_proto_rawDesc = []byte{
 	0x2e, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2e, 0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65,
 	0x74, 0x61, 0x32, 0x2e, 0x44, 0x69, 0x73, 0x6d, 0x69, 0x73, 0x73, 0x52, 0x65, 0x76, 0x69, 0x65,
 	0x77, 0x52, 0x65, 0x73, 0x70, 0x6f, 0x6e, 0x73, 0x65, 0x22, 0x03, 0x90, 0x02, 0x02, 0x12, 0x7e,
-	0x0a, 0x14, 0x44, 0x69, 0x73, 0x63, 0x61, 0x72, 0x64, 0x50, 0x65, 0x6e, 0x64, 0x69, 0x6e, 0x67,
-	0x52, 0x65, 0x76, 0x69, 0x65, 0x77, 0x12, 0x2f, 0x2e, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2e, 0x63,
-	0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x2e, 0x44, 0x69, 0x73, 0x63,
-	0x61, 0x72, 0x64, 0x50, 0x65, 0x6e, 0x64, 0x69, 0x6e, 0x67, 0x52, 0x65, 0x76, 0x69, 0x65, 0x77,
+	0x0a, 0x14, 0x42, 0x61, 0x74, 0x63, 0x68, 0x47, 0x65, 0x74, 0x52, 0x65, 0x76, 0x69, 0x65, 0x77,
+	0x53, 0x74, 0x61, 0x74, 0x65, 0x73, 0x12, 0x2f, 0x2e, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2e, 0x63,
+	0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x2e, 0x42, 0x61, 0x74, 0x63,
+	0x68, 0x47, 0x65, 0x74, 0x52, 0x65, 0x76, 0x69, 0x65, 0x77, 0x53, 0x74, 0x61, 0x74, 0x65, 0x73,
 	0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x1a, 0x30, 0x2e, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2e,
-	0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x2e, 0x44, 0x69, 0x73,
-	0x63, 0x61, 0x72, 0x64, 0x50, 0x65, 0x6e, 0x64, 0x69, 0x6e, 0x67, 0x52, 0x65, 0x76, 0x69, 0x65,
-	0x77, 0x52, 0x65, 0x73, 0x70, 0x6f, 0x6e, 0x73, 0x65, 0x22, 0x03, 0x90, 0x02, 0x02, 0x42, 0xce,
-	0x01, 0x0a, 0x16, 0x63, 0x6f, 0x6d, 0x2e, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2e, 0x63, 0x6f, 0x64,
-	0x65, 0x2e, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x42, 0x0b, 0x52, 0x65, 0x76, 0x69, 0x65,
-	0x77, 0x50, 0x72, 0x6f, 0x74, 0x6f, 0x50, 0x01, 0x5a, 0x3d, 0x67, 0x69, 0x74, 0x68, 0x75, 0x62,
-	0x2e, 0x63, 0x6f, 0x6d, 0x2f, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2f, 0x63, 0x6c, 0x69, 0x2f, 0x70,
-	0x6b, 0x67, 0x2f, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x2f, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2f, 0x63,
-	0x6f, 0x64, 0x65, 0x2f, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x3b, 0x63, 0x6f, 0x64, 0x65,
-	0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0xa2, 0x02, 0x03, 0x44, 0x43, 0x58, 0xaa, 0x02, 0x12,
-	0x44, 0x65, 0x70, 0x6f, 0x74, 0x2e, 0x43, 0x6f, 0x64, 0x65, 0x2e, 0x56, 0x31, 0x62, 0x65, 0x74,
-	0x61, 0x32, 0xca, 0x02, 0x12, 0x44, 0x65, 0x70, 0x6f, 0x74, 0x5c, 0x43, 0x6f, 0x64, 0x65, 0x5c,
-	0x56, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0xe2, 0x02, 0x1e, 0x44, 0x65, 0x70, 0x6f, 0x74, 0x5c,
-	0x43, 0x6f, 0x64, 0x65, 0x5c, 0x56, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x5c, 0x47, 0x50, 0x42,
-	0x4d, 0x65, 0x74, 0x61, 0x64, 0x61, 0x74, 0x61, 0xea, 0x02, 0x14, 0x44, 0x65, 0x70, 0x6f, 0x74,
-	0x3a, 0x3a, 0x43, 0x6f, 0x64, 0x65, 0x3a, 0x3a, 0x56, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x62,
-	0x06, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x33,
+	0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x2e, 0x42, 0x61, 0x74,
+	0x63, 0x68, 0x47, 0x65, 0x74, 0x52, 0x65, 0x76, 0x69, 0x65, 0x77, 0x53, 0x74, 0x61, 0x74, 0x65,
+	0x73, 0x52, 0x65, 0x73, 0x70, 0x6f, 0x6e, 0x73, 0x65, 0x22, 0x03, 0x90, 0x02, 0x01, 0x12, 0x84,
+	0x01, 0x0a, 0x17, 0x41, 0x64, 0x64, 0x50, 0x65, 0x6e, 0x64, 0x69, 0x6e, 0x67, 0x52, 0x65, 0x76,
+	0x69, 0x65, 0x77, 0x43, 0x6f, 0x6d, 0x6d, 0x65, 0x6e, 0x74, 0x12, 0x32, 0x2e, 0x64, 0x65, 0x70,
+	0x6f, 0x74, 0x2e, 0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x2e,
+	0x41, 0x64, 0x64, 0x50, 0x65, 0x6e, 0x64, 0x69, 0x6e, 0x67, 0x52, 0x65, 0x76, 0x69, 0x65, 0x77,
+	0x43, 0x6f, 0x6d, 0x6d, 0x65, 0x6e, 0x74, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x1a, 0x33,
+	0x2e, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2e, 0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65,
+	0x74, 0x61, 0x32, 0x2e, 0x41, 0x64, 0x64, 0x50, 0x65, 0x6e, 0x64, 0x69, 0x6e, 0x67, 0x52, 0x65,
+	0x76, 0x69, 0x65, 0x77, 0x43, 0x6f, 0x6d, 0x6d, 0x65, 0x6e, 0x74, 0x52, 0x65, 0x73, 0x70, 0x6f,
+	0x6e, 0x73, 0x65, 0x22, 0x00, 0x12, 0x7e, 0x0a, 0x14, 0x44, 0x69, 0x73, 0x63, 0x61, 0x72, 0x64,
+	0x50, 0x65, 0x6e, 0x64, 0x69, 0x6e, 0x67, 0x52, 0x65, 0x76, 0x69, 0x65, 0x77, 0x12, 0x2f, 0x2e,
+	0x64, 0x65, 0x70, 0x6f, 0x74, 0x2e, 0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65, 0x74,
+	0x61, 0x32, 0x2e, 0x44, 0x69, 0x73, 0x63, 0x61, 0x72, 0x64, 0x50, 0x65, 0x6e, 0x64, 0x69, 0x6e,
+	0x67, 0x52, 0x65, 0x76, 0x69, 0x65, 0x77, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x1a, 0x30,
+	0x2e, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2e, 0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65,
+	0x74, 0x61, 0x32, 0x2e, 0x44, 0x69, 0x73, 0x63, 0x61, 0x72, 0x64, 0x50, 0x65, 0x6e, 0x64, 0x69,
+	0x6e, 0x67, 0x52, 0x65, 0x76, 0x69, 0x65, 0x77, 0x52, 0x65, 0x73, 0x70, 0x6f, 0x6e, 0x73, 0x65,
+	0x22, 0x03, 0x90, 0x02, 0x02, 0x42, 0xce, 0x01, 0x0a, 0x16, 0x63, 0x6f, 0x6d, 0x2e, 0x64, 0x65,
+	0x70, 0x6f, 0x74, 0x2e, 0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32,
+	0x42, 0x0b, 0x52, 0x65, 0x76, 0x69, 0x65, 0x77, 0x50, 0x72, 0x6f, 0x74, 0x6f, 0x50, 0x01, 0x5a,
+	0x3d, 0x67, 0x69, 0x74, 0x68, 0x75, 0x62, 0x2e, 0x63, 0x6f, 0x6d, 0x2f, 0x64, 0x65, 0x70, 0x6f,
+	0x74, 0x2f, 0x63, 0x6c, 0x69, 0x2f, 0x70, 0x6b, 0x67, 0x2f, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x2f,
+	0x64, 0x65, 0x70, 0x6f, 0x74, 0x2f, 0x63, 0x6f, 0x64, 0x65, 0x2f, 0x76, 0x31, 0x62, 0x65, 0x74,
+	0x61, 0x32, 0x3b, 0x63, 0x6f, 0x64, 0x65, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0xa2, 0x02,
+	0x03, 0x44, 0x43, 0x58, 0xaa, 0x02, 0x12, 0x44, 0x65, 0x70, 0x6f, 0x74, 0x2e, 0x43, 0x6f, 0x64,
+	0x65, 0x2e, 0x56, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0xca, 0x02, 0x12, 0x44, 0x65, 0x70, 0x6f,
+	0x74, 0x5c, 0x43, 0x6f, 0x64, 0x65, 0x5c, 0x56, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0xe2, 0x02,
+	0x1e, 0x44, 0x65, 0x70, 0x6f, 0x74, 0x5c, 0x43, 0x6f, 0x64, 0x65, 0x5c, 0x56, 0x31, 0x62, 0x65,
+	0x74, 0x61, 0x32, 0x5c, 0x47, 0x50, 0x42, 0x4d, 0x65, 0x74, 0x61, 0x64, 0x61, 0x74, 0x61, 0xea,
+	0x02, 0x14, 0x44, 0x65, 0x70, 0x6f, 0x74, 0x3a, 0x3a, 0x43, 0x6f, 0x64, 0x65, 0x3a, 0x3a, 0x56,
+	0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x62, 0x06, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x33,
 }
 
 var (
@@ -1212,57 +1535,71 @@ func file_depot_code_v1beta2_review_proto_rawDescGZIP() []byte {
 }
 
 var file_depot_code_v1beta2_review_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_depot_code_v1beta2_review_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_depot_code_v1beta2_review_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_depot_code_v1beta2_review_proto_goTypes = []interface{}{
-	(Review_Verdict)(0),                  // 0: depot.code.v1beta2.Review.Verdict
-	(Review_State)(0),                    // 1: depot.code.v1beta2.Review.State
-	(ReviewerStanding_State)(0),          // 2: depot.code.v1beta2.ReviewerStanding.State
-	(*Review)(nil),                       // 3: depot.code.v1beta2.Review
-	(*ReviewDismissal)(nil),              // 4: depot.code.v1beta2.ReviewDismissal
-	(*ReviewerStanding)(nil),             // 5: depot.code.v1beta2.ReviewerStanding
-	(*SubmitReviewRequest)(nil),          // 6: depot.code.v1beta2.SubmitReviewRequest
-	(*SubmitReviewResponse)(nil),         // 7: depot.code.v1beta2.SubmitReviewResponse
-	(*ListReviewsRequest)(nil),           // 8: depot.code.v1beta2.ListReviewsRequest
-	(*ListReviewsResponse)(nil),          // 9: depot.code.v1beta2.ListReviewsResponse
-	(*DismissReviewRequest)(nil),         // 10: depot.code.v1beta2.DismissReviewRequest
-	(*DismissReviewResponse)(nil),        // 11: depot.code.v1beta2.DismissReviewResponse
-	(*DiscardPendingReviewRequest)(nil),  // 12: depot.code.v1beta2.DiscardPendingReviewRequest
-	(*DiscardPendingReviewResponse)(nil), // 13: depot.code.v1beta2.DiscardPendingReviewResponse
-	(*MergeRequestActor)(nil),            // 14: depot.code.v1beta2.MergeRequestActor
-	(*timestamppb.Timestamp)(nil),        // 15: google.protobuf.Timestamp
+	(Review_Verdict)(0),                     // 0: depot.code.v1beta2.Review.Verdict
+	(Review_State)(0),                       // 1: depot.code.v1beta2.Review.State
+	(ReviewerStanding_State)(0),             // 2: depot.code.v1beta2.ReviewerStanding.State
+	(*Review)(nil),                          // 3: depot.code.v1beta2.Review
+	(*ReviewDismissal)(nil),                 // 4: depot.code.v1beta2.ReviewDismissal
+	(*ReviewerStanding)(nil),                // 5: depot.code.v1beta2.ReviewerStanding
+	(*SubmitReviewRequest)(nil),             // 6: depot.code.v1beta2.SubmitReviewRequest
+	(*SubmitReviewResponse)(nil),            // 7: depot.code.v1beta2.SubmitReviewResponse
+	(*ListReviewsRequest)(nil),              // 8: depot.code.v1beta2.ListReviewsRequest
+	(*ListReviewsResponse)(nil),             // 9: depot.code.v1beta2.ListReviewsResponse
+	(*DismissReviewRequest)(nil),            // 10: depot.code.v1beta2.DismissReviewRequest
+	(*DismissReviewResponse)(nil),           // 11: depot.code.v1beta2.DismissReviewResponse
+	(*MergeRequestReviewState)(nil),         // 12: depot.code.v1beta2.MergeRequestReviewState
+	(*BatchGetReviewStatesRequest)(nil),     // 13: depot.code.v1beta2.BatchGetReviewStatesRequest
+	(*BatchGetReviewStatesResponse)(nil),    // 14: depot.code.v1beta2.BatchGetReviewStatesResponse
+	(*AddPendingReviewCommentRequest)(nil),  // 15: depot.code.v1beta2.AddPendingReviewCommentRequest
+	(*AddPendingReviewCommentResponse)(nil), // 16: depot.code.v1beta2.AddPendingReviewCommentResponse
+	(*DiscardPendingReviewRequest)(nil),     // 17: depot.code.v1beta2.DiscardPendingReviewRequest
+	(*DiscardPendingReviewResponse)(nil),    // 18: depot.code.v1beta2.DiscardPendingReviewResponse
+	(*MergeRequestActor)(nil),               // 19: depot.code.v1beta2.MergeRequestActor
+	(*timestamppb.Timestamp)(nil),           // 20: google.protobuf.Timestamp
+	(*MergeRequestCommentAnchor)(nil),       // 21: depot.code.v1beta2.MergeRequestCommentAnchor
+	(*MergeRequestComment)(nil),             // 22: depot.code.v1beta2.MergeRequestComment
 }
 var file_depot_code_v1beta2_review_proto_depIdxs = []int32{
-	14, // 0: depot.code.v1beta2.Review.reviewer:type_name -> depot.code.v1beta2.MergeRequestActor
+	19, // 0: depot.code.v1beta2.Review.reviewer:type_name -> depot.code.v1beta2.MergeRequestActor
 	0,  // 1: depot.code.v1beta2.Review.verdict:type_name -> depot.code.v1beta2.Review.Verdict
 	1,  // 2: depot.code.v1beta2.Review.state:type_name -> depot.code.v1beta2.Review.State
-	15, // 3: depot.code.v1beta2.Review.submitted_at:type_name -> google.protobuf.Timestamp
+	20, // 3: depot.code.v1beta2.Review.submitted_at:type_name -> google.protobuf.Timestamp
 	4,  // 4: depot.code.v1beta2.Review.dismissal:type_name -> depot.code.v1beta2.ReviewDismissal
-	15, // 5: depot.code.v1beta2.Review.withdrawn_at:type_name -> google.protobuf.Timestamp
-	15, // 6: depot.code.v1beta2.Review.created_at:type_name -> google.protobuf.Timestamp
-	14, // 7: depot.code.v1beta2.ReviewDismissal.dismissed_by:type_name -> depot.code.v1beta2.MergeRequestActor
-	15, // 8: depot.code.v1beta2.ReviewDismissal.dismissed_at:type_name -> google.protobuf.Timestamp
-	14, // 9: depot.code.v1beta2.ReviewerStanding.reviewer:type_name -> depot.code.v1beta2.MergeRequestActor
+	20, // 5: depot.code.v1beta2.Review.withdrawn_at:type_name -> google.protobuf.Timestamp
+	20, // 6: depot.code.v1beta2.Review.created_at:type_name -> google.protobuf.Timestamp
+	19, // 7: depot.code.v1beta2.ReviewDismissal.dismissed_by:type_name -> depot.code.v1beta2.MergeRequestActor
+	20, // 8: depot.code.v1beta2.ReviewDismissal.dismissed_at:type_name -> google.protobuf.Timestamp
+	19, // 9: depot.code.v1beta2.ReviewerStanding.reviewer:type_name -> depot.code.v1beta2.MergeRequestActor
 	2,  // 10: depot.code.v1beta2.ReviewerStanding.state:type_name -> depot.code.v1beta2.ReviewerStanding.State
-	15, // 11: depot.code.v1beta2.ReviewerStanding.submitted_at:type_name -> google.protobuf.Timestamp
+	20, // 11: depot.code.v1beta2.ReviewerStanding.submitted_at:type_name -> google.protobuf.Timestamp
 	0,  // 12: depot.code.v1beta2.SubmitReviewRequest.verdict:type_name -> depot.code.v1beta2.Review.Verdict
 	3,  // 13: depot.code.v1beta2.SubmitReviewResponse.review:type_name -> depot.code.v1beta2.Review
 	3,  // 14: depot.code.v1beta2.ListReviewsResponse.reviews:type_name -> depot.code.v1beta2.Review
 	5,  // 15: depot.code.v1beta2.ListReviewsResponse.standings:type_name -> depot.code.v1beta2.ReviewerStanding
 	3,  // 16: depot.code.v1beta2.ListReviewsResponse.pending_review:type_name -> depot.code.v1beta2.Review
 	3,  // 17: depot.code.v1beta2.DismissReviewResponse.review:type_name -> depot.code.v1beta2.Review
-	6,  // 18: depot.code.v1beta2.MergeRequestReviewService.SubmitReview:input_type -> depot.code.v1beta2.SubmitReviewRequest
-	8,  // 19: depot.code.v1beta2.MergeRequestReviewService.ListReviews:input_type -> depot.code.v1beta2.ListReviewsRequest
-	10, // 20: depot.code.v1beta2.MergeRequestReviewService.DismissReview:input_type -> depot.code.v1beta2.DismissReviewRequest
-	12, // 21: depot.code.v1beta2.MergeRequestReviewService.DiscardPendingReview:input_type -> depot.code.v1beta2.DiscardPendingReviewRequest
-	7,  // 22: depot.code.v1beta2.MergeRequestReviewService.SubmitReview:output_type -> depot.code.v1beta2.SubmitReviewResponse
-	9,  // 23: depot.code.v1beta2.MergeRequestReviewService.ListReviews:output_type -> depot.code.v1beta2.ListReviewsResponse
-	11, // 24: depot.code.v1beta2.MergeRequestReviewService.DismissReview:output_type -> depot.code.v1beta2.DismissReviewResponse
-	13, // 25: depot.code.v1beta2.MergeRequestReviewService.DiscardPendingReview:output_type -> depot.code.v1beta2.DiscardPendingReviewResponse
-	22, // [22:26] is the sub-list for method output_type
-	18, // [18:22] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	12, // 18: depot.code.v1beta2.BatchGetReviewStatesResponse.states:type_name -> depot.code.v1beta2.MergeRequestReviewState
+	21, // 19: depot.code.v1beta2.AddPendingReviewCommentRequest.anchor:type_name -> depot.code.v1beta2.MergeRequestCommentAnchor
+	22, // 20: depot.code.v1beta2.AddPendingReviewCommentResponse.comment:type_name -> depot.code.v1beta2.MergeRequestComment
+	6,  // 21: depot.code.v1beta2.MergeRequestReviewService.SubmitReview:input_type -> depot.code.v1beta2.SubmitReviewRequest
+	8,  // 22: depot.code.v1beta2.MergeRequestReviewService.ListReviews:input_type -> depot.code.v1beta2.ListReviewsRequest
+	10, // 23: depot.code.v1beta2.MergeRequestReviewService.DismissReview:input_type -> depot.code.v1beta2.DismissReviewRequest
+	13, // 24: depot.code.v1beta2.MergeRequestReviewService.BatchGetReviewStates:input_type -> depot.code.v1beta2.BatchGetReviewStatesRequest
+	15, // 25: depot.code.v1beta2.MergeRequestReviewService.AddPendingReviewComment:input_type -> depot.code.v1beta2.AddPendingReviewCommentRequest
+	17, // 26: depot.code.v1beta2.MergeRequestReviewService.DiscardPendingReview:input_type -> depot.code.v1beta2.DiscardPendingReviewRequest
+	7,  // 27: depot.code.v1beta2.MergeRequestReviewService.SubmitReview:output_type -> depot.code.v1beta2.SubmitReviewResponse
+	9,  // 28: depot.code.v1beta2.MergeRequestReviewService.ListReviews:output_type -> depot.code.v1beta2.ListReviewsResponse
+	11, // 29: depot.code.v1beta2.MergeRequestReviewService.DismissReview:output_type -> depot.code.v1beta2.DismissReviewResponse
+	14, // 30: depot.code.v1beta2.MergeRequestReviewService.BatchGetReviewStates:output_type -> depot.code.v1beta2.BatchGetReviewStatesResponse
+	16, // 31: depot.code.v1beta2.MergeRequestReviewService.AddPendingReviewComment:output_type -> depot.code.v1beta2.AddPendingReviewCommentResponse
+	18, // 32: depot.code.v1beta2.MergeRequestReviewService.DiscardPendingReview:output_type -> depot.code.v1beta2.DiscardPendingReviewResponse
+	27, // [27:33] is the sub-list for method output_type
+	21, // [21:27] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_depot_code_v1beta2_review_proto_init() }
@@ -1381,7 +1718,7 @@ func file_depot_code_v1beta2_review_proto_init() {
 			}
 		}
 		file_depot_code_v1beta2_review_proto_msgTypes[9].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*DiscardPendingReviewRequest); i {
+			switch v := v.(*MergeRequestReviewState); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -1393,6 +1730,66 @@ func file_depot_code_v1beta2_review_proto_init() {
 			}
 		}
 		file_depot_code_v1beta2_review_proto_msgTypes[10].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*BatchGetReviewStatesRequest); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
+		file_depot_code_v1beta2_review_proto_msgTypes[11].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*BatchGetReviewStatesResponse); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
+		file_depot_code_v1beta2_review_proto_msgTypes[12].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*AddPendingReviewCommentRequest); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
+		file_depot_code_v1beta2_review_proto_msgTypes[13].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*AddPendingReviewCommentResponse); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
+		file_depot_code_v1beta2_review_proto_msgTypes[14].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*DiscardPendingReviewRequest); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
+		file_depot_code_v1beta2_review_proto_msgTypes[15].Exporter = func(v interface{}, i int) interface{} {
 			switch v := v.(*DiscardPendingReviewResponse); i {
 			case 0:
 				return &v.state
@@ -1411,7 +1808,7 @@ func file_depot_code_v1beta2_review_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: file_depot_code_v1beta2_review_proto_rawDesc,
 			NumEnums:      3,
-			NumMessages:   11,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

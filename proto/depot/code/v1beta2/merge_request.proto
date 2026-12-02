@@ -80,6 +80,11 @@ message MergeRequestActor {
     KIND_USER = 1;
     KIND_AGENT = 2;
     KIND_SYSTEM = 3;
+    // A CI job. `id` is the workflow file of its run.
+    KIND_CI_JOB = 4;
+    KIND_ORGANIZATION_TOKEN = 5;
+    // An installed app. `id` is its installation.
+    KIND_APP = 6;
   }
   Kind kind = 1;
   string id = 2;
@@ -289,6 +294,9 @@ message GetMergeRequestResponse {
   // refuses with the same answer. Unset unless `includeReadiness` is set, the merge request is open and rulesets are
   // available to the organization.
   RuleResults rule_results = 10;
+  // The rules this merge request was merged past. Unset unless the merge request is merged, its merge was recorded
+  // as a bypass and rulesets are available to the organization.
+  RuleBypass rule_bypass = 11;
 }
 
 // Current state of a Depot CI workflow or an agent check on a commit.
@@ -480,11 +488,16 @@ message MergeMergeRequestWithMethodRequest {
   // Whether to merge past unmet rules. Only honored when `ruleResults.outcome` is bypass for this credential, and
   // the merge is recorded as a bypass. Default: false.
   bool bypass_rules = 7;
+  // Message of the commit the merge creates. Maximum: 12288 bytes; a longer one returns InvalidArgument. Leave unset for the default: for a merge commit,
+  // "Merge <source> into <destination>" then the title; for a squash, the title then the description.
+  optional string commit_message = 8;
 }
 
 message MergeMergeRequestWithMethodResponse {
   // The merged request, including its merge commit and merging user.
   MergeRequest merge_request = 1;
+  // True when the merge went past unmet rules and was recorded as a bypass.
+  bool rules_bypassed = 2;
 }
 
 message UpdateMergeRequestRequest {
@@ -513,10 +526,8 @@ message CreateMergeRequestCommentRequest {
   MergeRequestCommentAnchor anchor = 3;
   // Replies in the review thread that this comment, any comment of it, belongs to. Cannot be combined with `anchor`.
   string in_reply_to_id = 60;
-  // Whether to add the comment to the caller's pending review, starting one when they have none, instead of posting
-  // it. Requires `anchor`. Only the caller sees the comment until they submit the review with `SubmitReview`.
-  // Fails with Unimplemented when reviews are not turned on for the organization. Default: false.
-  bool pending_review = 61;
+  // A comment for a pending review is added with `MergeRequestReviewService.AddPendingReviewComment`, never here.
+  reserved 61;
 }
 
 message CreateMergeRequestCommentResponse {

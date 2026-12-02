@@ -218,7 +218,7 @@ A required check that has never run on a commit blocks every merge into the bran
 			if res.Msg.Ruleset == nil || res.Msg.Ruleset.Id == "" {
 				return fmt.Errorf("API did not confirm the ruleset; run `depot code ruleset list` before retrying")
 			}
-			return o.saved(cmd, res.Msg, res.Msg.Ruleset, "Created")
+			return o.saved(cmd, res.Msg, res.Msg.Ruleset, res.Msg.Warnings, "Created")
 		},
 	}
 	o.flags(cmd)
@@ -288,7 +288,7 @@ Disable a ruleset with --enforcement disabled: it stays stored and refuses nothi
 			if res.Msg.Ruleset == nil || res.Msg.Ruleset.Id != id {
 				return fmt.Errorf("API did not confirm the change; run `depot code ruleset view %s` before retrying", id)
 			}
-			return o.saved(cmd, res.Msg, res.Msg.Ruleset, "Updated")
+			return o.saved(cmd, res.Msg, res.Msg.Ruleset, res.Msg.Warnings, "Updated")
 		},
 	}
 	o.flags(cmd)
@@ -298,11 +298,16 @@ Disable a ruleset with --enforcement disabled: it stays stored and refuses nothi
 }
 
 // saved prints a stored ruleset, and on stderr what the caller should know about it before relying on it.
-func (o *rulesetOptions) saved(cmd *cobra.Command, response proto.Message, r *code.Ruleset, verb string) error {
+func (o *rulesetOptions) saved(cmd *cobra.Command, response proto.Message, r *code.Ruleset, warnings []*code.RulesetWarning, verb string) error {
 	if r.Enforcement != code.Ruleset_ENFORCEMENT_ACTIVE {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "This ruleset is disabled and refuses nothing. Enforce it with `depot code ruleset edit %s --enforcement active`.\n", clean(r.Id))
-	} else if len(requiredChecks(r)) > 0 {
-		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "A required check that has never run on a commit blocks every merge into these branches until it runs. Check the names against recent runs.")
+	}
+	for _, w := range warnings {
+		text := clean(w.GetMessage())
+		if text == "" {
+			text = strings.TrimSpace(strings.ReplaceAll(clean(w.GetReason()), "_", " ") + " " + clean(w.GetContext()))
+		}
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: %s\n", text)
 	}
 	return o.write(cmd, response, fmt.Sprintf("%s ruleset %s\n%s", verb, clean(r.Id), rulesetText(r)))
 }

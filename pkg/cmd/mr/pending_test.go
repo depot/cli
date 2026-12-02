@@ -18,14 +18,11 @@ type pendingServer struct {
 	comments []*code.MergeRequestComment
 	review   *code.Review
 	submits  []*code.SubmitReviewRequest
-	deleted  []string
 	discards int
-	// off answers the review service as an organization without reviews. older has no discard method, and legacy
-	// has one yet posts every comment for everyone.
-	off, legacy, older bool
-	refusal            connect.Code
-	// strict is how the API answers a discard of a review ID it does not have, when not with success.
-	strict connect.Code
+	// off answers the review service as an organization without reviews. older has no method for pending comments,
+	// and unconfirmed returns a comment that is not marked pending.
+	off, older, unconfirmed bool
+	refusal                 connect.Code
 }
 
 func newPendingServer(t *testing.T) *pendingServer {
@@ -43,21 +40,24 @@ func newPendingServer(t *testing.T) *pendingServer {
 		}
 		return &code.ListReviewsResponse{PendingReview: s.review}, nil
 	})
-	rpc(t, mux, codev1beta2connect.MergeRequestServiceCreateMergeRequestCommentProcedure, func(req *code.CreateMergeRequestCommentRequest) (*code.CreateMergeRequestCommentResponse, error) {
-		c := &code.MergeRequestComment{Id: fmt.Sprintf("c_%d", len(s.comments)+1), MergeRequestId: req.MergeRequestId, Body: req.Body, Anchor: req.Anchor, CreatedAt: timestamppb.Now()}
-		if req.PendingReview && !s.legacy {
-			if s.review == nil {
-				s.review = &code.Review{Id: "rev_p", MergeRequestId: req.MergeRequestId, State: code.Review_STATE_PENDING}
-			}
-			s.review.LineCommentCount++
-			c.Pending, c.ReviewId = true, s.review.Id
+	rpc(t, mux, codev1beta2connect.MergeRequestReviewServiceAddPendingReviewCommentProcedure, func(req *code.AddPendingReviewCommentRequest) (*code.AddPendingReviewCommentResponse, error) {
+		switch {
+		case s.off:
+			return nil, unavailable
+		case s.older:
+			return nil, connect.NewError(connect.CodeUnknown, fmt.Errorf("Route POST:/depot.code.v1beta2.MergeRequestReviewService/AddPendingReviewComment not found"))
 		}
+		if s.review == nil {
+			s.review = &code.Review{Id: "rev_p", MergeRequestId: req.MergeRequestId, State: code.Review_STATE_PENDING}
+		}
+		s.review.LineCommentCount++
+		c := &code.MergeRequestComment{Id: fmt.Sprintf("c_%d", len(s.comments)+1), MergeRequestId: req.MergeRequestId, Body: req.Body, Anchor: req.Anchor, CreatedAt: timestamppb.Now(), Pending: !s.unconfirmed, ReviewId: s.review.Id}
 		s.comments = append(s.comments, c)
-		return &code.CreateMergeRequestCommentResponse{Comment: c}, nil
+		return &code.AddPendingReviewCommentResponse{Comment: c}, nil
 	})
-	rpc(t, mux, codev1beta2connect.MergeRequestServiceDeleteMergeRequestCommentProcedure, func(req *code.DeleteMergeRequestCommentRequest) (*code.DeleteMergeRequestCommentResponse, error) {
-		s.deleted = append(s.deleted, req.CommentId)
-		return &code.DeleteMergeRequestCommentResponse{}, nil
+	rpc(t, mux, codev1beta2connect.MergeRequestServiceCreateMergeRequestCommentProcedure, func(*code.CreateMergeRequestCommentRequest) (*code.CreateMergeRequestCommentResponse, error) {
+		t.Error("a pending comment went to the method that posts for everyone")
+		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("posted"))
 	})
 	rpc(t, mux, codev1beta2connect.MergeRequestReviewServiceSubmitReviewProcedure, func(req *code.SubmitReviewRequest) (*code.SubmitReviewResponse, error) {
 		s.submits = append(s.submits, req)
@@ -75,12 +75,6 @@ func newPendingServer(t *testing.T) *pendingServer {
 		switch {
 		case s.off:
 			return nil, unavailable
-		case s.older:
-			return nil, connect.NewError(connect.CodeUnknown, fmt.Errorf("Route POST:/depot.code.v1beta2.MergeRequestReviewService/DiscardPendingReview not found"))
-		case req.ReviewId == probeReviewID && s.strict != 0:
-			return nil, connect.NewError(s.strict, fmt.Errorf("refused"))
-		case req.ReviewId == probeReviewID:
-			return &code.DiscardPendingReviewResponse{}, nil
 		case s.review == nil || req.ReviewId != s.review.Id || req.MergeRequestId != "mr_1":
 			t.Errorf("wrong discard: %v", req)
 		}
@@ -116,17 +110,6 @@ func TestPendingCommentsStayWithTheirAuthorUntilSubmitted(t *testing.T) {
 			t.Fatalf("%q %v %v", out, err, s.review)
 		}
 	}
-	// An API that refuses an unknown review ID still holds pending reviews; one that refuses the caller does not get the text.
-	for _, s.strict = range []connect.Code{connect.CodeInvalidArgument, connect.CodeNotFound, connect.CodeFailedPrecondition} {
-		if out, _, err := both(t, s.inline("--pending")...); err != nil || !strings.HasPrefix(out, "Added comment ") {
-			t.Fatalf("%s: %q %v", s.strict, out, err)
-		}
-	}
-	s.strict = connect.CodePermissionDenied
-	if out, _, err := both(t, s.inline("--pending")...); connect.CodeOf(err) != connect.CodePermissionDenied || out != "" || len(s.comments) != 5 {
-		t.Fatalf("%q %v", out, err)
-	}
-	s.strict, s.comments, s.review.LineCommentCount = 0, s.comments[:2], 2
 	out, _, err := both(t, "threads", "--id", "mr_1", "--pending")
 	if err != nil || strings.Count(out, "main.go:3  unresolved, in your pending review") != 2 || strings.Contains(out, "Conversation") {
 		t.Fatalf("%q %v", out, err)
@@ -172,20 +155,18 @@ func TestPendingReviewFailuresWriteNothingTheyDoNotSay(t *testing.T) {
 		t.Fatalf("an organization without reviews was written to: %v %v", s.comments, s.submits)
 	}
 
-	// An API that lists reviews but predates pending ones is never sent the comment, which it would post for everyone.
+	// An API that lists reviews but predates pending ones has no method to send the comment to, so nothing is posted.
 	s.off, s.older = false, true
 	out, _, err := both(t, s.inline("--pending")...)
 	if err == nil || out != "" || !strings.Contains(err.Error(), "this API does not hold pending reviews; nothing was added") || len(s.comments) != 0 {
 		t.Fatalf("%q %v %v", out, err, s.comments)
 	}
-	// One that still posts it is asked to take it back.
-	s.older, s.legacy = false, true
-	out, _, err = both(t, s.inline("--pending")...)
-	if err == nil || out != "" || !strings.Contains(err.Error(), "does not hold pending reviews; the comment it posted was deleted again") || len(s.deleted) != 1 || s.deleted[0] != "c_1" {
-		t.Fatalf("%q %v %v", out, err, s.deleted)
+	// A reply that does not say the comment is pending is not reported as one.
+	s.older, s.unconfirmed = false, true
+	if out, _, err = both(t, s.inline("--pending")...); err == nil || out != "" || !strings.Contains(err.Error(), "API did not confirm the pending comment") {
+		t.Fatalf("%q %v", out, err)
 	}
-
-	s.legacy, s.comments = false, nil
+	s.unconfirmed, s.comments = false, nil
 	s.review = &code.Review{Id: "rev_p", MergeRequestId: "mr_1", State: code.Review_STATE_PENDING}
 	if out, _, err = both(t, "review", "--id", "mr_1", "--comment", "--pending"); err == nil || out != "" || !strings.Contains(err.Error(), "your pending review has no line comments") || len(s.submits) != 0 {
 		t.Fatalf("%q %v", out, err)
@@ -209,5 +190,18 @@ func TestDiscardReviewDeletesOnlyAPendingReview(t *testing.T) {
 	s.review = &code.Review{Id: "rev_p", MergeRequestId: "mr_1", State: code.Review_STATE_PENDING, LineCommentCount: 1}
 	if out, _, err = both(t, "discard-review", "--id", "mr_1"); err != nil || out != "Discarded your pending review of mr_1 (1 line comment deleted)\n" || s.discards != 1 {
 		t.Fatalf("%q %v", out, err)
+	}
+}
+
+func TestActorNamesCoverActorsThatAreNotPeople(t *testing.T) {
+	for kind, want := range map[code.MergeRequestActor_Kind]string{
+		code.MergeRequestActor_KIND_CI_JOB: "ci job x", code.MergeRequestActor_KIND_ORGANIZATION_TOKEN: "organization token x", code.MergeRequestActor_KIND_APP: "app x",
+	} {
+		if got := actorName(&code.MergeRequestActor{Kind: kind, Id: "x"}); got != want {
+			t.Fatalf("%s printed %q", kind, got)
+		}
+	}
+	if got := reviewerName(&code.MergeRequestActor{Kind: code.MergeRequestActor_KIND_CI_JOB, Id: "ci.yml", DisplayName: "CI"}); got != "CI (ci job ci.yml)" {
+		t.Fatalf("%q", got)
 	}
 }

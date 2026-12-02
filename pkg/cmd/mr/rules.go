@@ -7,7 +7,6 @@ import (
 
 	"connectrpc.com/connect"
 	code "github.com/depot/cli/pkg/proto/depot/code/v1beta2"
-	"github.com/spf13/cobra"
 )
 
 // ruleRefusal is a merge the repository's rules refused. It prints the unmet rules and keeps the API's error code.
@@ -84,13 +83,15 @@ func rulesText(results *code.RuleResults) string {
 	return "Rules: the API gave no answer this version of the CLI can read\n" + unmetText(results)
 }
 
-// bypassable reads the rules an owner is about to merge past, to print them once the merge is done.
-// A failed read is not a failed merge: the merge decides.
-func (o *options) bypassable(cmd *cobra.Command, lookup *code.GetMergeRequestRequest) *code.RuleResults {
-	lookup.IncludeReadiness = true
-	found, err := o.fetch(cmd, lookup)
-	if err != nil || found.RuleResults.GetOutcome() != code.RuleResults_OUTCOME_BYPASS {
-		return nil
+// bypassText is the block `depot mr view` prints for a merge request that was merged past unmet rules.
+func bypassText(bypass *code.RuleBypass) string {
+	if len(bypass.GetRules()) == 0 {
+		return ""
 	}
-	return found.RuleResults
+	var b strings.Builder
+	b.WriteString("Rules: merged past unmet rules, by an organization owner\n")
+	for _, rule := range bypass.Rules {
+		fmt.Fprintf(&b, "  %s / %s\n", printable(rule.RulesetName), printable(rule.RuleType))
+	}
+	return b.String()
 }

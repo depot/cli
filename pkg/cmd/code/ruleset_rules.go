@@ -76,10 +76,6 @@ func ownerBypass() *code.RulesetBypassActor {
 	return &code.RulesetBypassActor{ActorType: code.RulesetBypassActor_ACTOR_TYPE_ORGANIZATION_ADMIN, BypassMode: code.RulesetBypassActor_BYPASS_MODE_ALWAYS}
 }
 
-func requiredChecks(r *code.Ruleset) []*code.RequiredStatusChecksRule_StatusCheck {
-	return findRule(r.Rules, "required_status_checks").GetRequiredStatusChecks().GetRequiredStatusChecks()
-}
-
 // rulesetFlags are the flags create and edit share. A flag that was not passed leaves the ruleset as it is.
 type rulesetFlags struct {
 	file, name, enforcement               string

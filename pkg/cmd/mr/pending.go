@@ -40,49 +40,21 @@ func pendingText(pending *code.Review) string {
 	return fmt.Sprintf("Your pending review: %s, %s, seen only by you\n  Submit it with `depot mr review --pending`, or discard it with `depot mr discard-review`\n", printable(pending.Id), lineComments(pending.LineCommentCount))
 }
 
-// probeReviewID is no review's ID, so discarding it deletes nothing whatever the API makes of the request.
-const probeReviewID = "depot-cli-capability-probe"
-
-// holdsPending asks whether the API holds pending reviews, without writing: discarding a review that does not exist
-// changes nothing on an API that has the method, and the method is unknown to one that does not.
-func (o *options) holdsPending(cmd *cobra.Command, id string) error {
-	_, err := api.NewMergeRequestReviewClient().DiscardPendingReview(cmd.Context(), request(o, &code.DiscardPendingReviewRequest{MergeRequestId: id, ReviewId: probeReviewID}))
-	switch connect.CodeOf(err) {
-	// An answer about the review ID, whichever it is, comes from an API that has the method.
-	case connect.CodeNotFound, connect.CodeInvalidArgument, connect.CodeFailedPrecondition:
-		return nil
-	}
+// addPending adds a line comment to the caller's pending review. The method exists only on an API that holds
+// pending reviews, so one that does not refuses the call instead of posting the comment for everyone.
+func (o *options) addPending(cmd *cobra.Command, mr *code.MergeRequest, text string, anchor *code.MergeRequestCommentAnchor) error {
+	resp, err := api.NewMergeRequestReviewClient().AddPendingReviewComment(cmd.Context(), request(o, &code.AddPendingReviewCommentRequest{MergeRequestId: mr.Id, Body: text, Anchor: anchor}))
 	switch {
-	case err == nil:
-		return nil
 	case connect.CodeOf(err) == connect.CodeUnimplemented:
 		return reviewsUnavailable(err, "nothing was added")
 	case api.Unserved(err):
 		return fmt.Errorf("this API does not hold pending reviews; nothing was added: %w", err)
-	}
-	return err
-}
-
-// addPending adds a line comment to the caller's pending review. An API that does not know pending reviews would post
-// the comment for everyone, so it is asked first, and a reply that is not pending is deleted again.
-func (o *options) addPending(cmd *cobra.Command, mr *code.MergeRequest, text string, anchor *code.MergeRequestCommentAnchor) error {
-	if err := o.holdsPending(cmd, mr.Id); err != nil {
+	case err != nil:
 		return err
 	}
-	client := api.NewMergeRequestClient()
-	resp, err := client.CreateMergeRequestComment(cmd.Context(), request(o, &code.CreateMergeRequestCommentRequest{MergeRequestId: mr.Id, Body: text, Anchor: anchor, PendingReview: true}))
-	if err != nil {
-		return reviewsUnavailable(err, "nothing was added")
-	}
 	c := resp.Msg.Comment
-	if c == nil || c.Id == "" || c.MergeRequestId != mr.Id || !sameCommentAnchor(c.Anchor, anchor) {
-		return fmt.Errorf("API did not confirm the requested comment; run `depot mr threads --id %s` before retrying", mr.Id)
-	}
-	if !c.Pending {
-		if _, err := client.DeleteMergeRequestComment(cmd.Context(), request(o, &code.DeleteMergeRequestCommentRequest{CommentId: c.Id})); err != nil {
-			return fmt.Errorf("this API does not hold pending reviews and posted comment %s for everyone; delete it with `depot mr delete-comment %s`: %w", c.Id, c.Id, err)
-		}
-		return fmt.Errorf("this API does not hold pending reviews; the comment it posted was deleted again")
+	if c == nil || c.Id == "" || c.MergeRequestId != mr.Id || !c.Pending || !sameCommentAnchor(c.Anchor, anchor) {
+		return fmt.Errorf("API did not confirm the pending comment; run `depot mr threads --id %s --pending` before retrying", mr.Id)
 	}
 	if o.json {
 		return o.writeJSON(cmd, resp.Msg)
