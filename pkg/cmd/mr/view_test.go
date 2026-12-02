@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	code "github.com/depot/cli/pkg/proto/depot/code/v1beta2"
@@ -166,9 +167,13 @@ func TestViewShowsWhereEachReviewerStands(t *testing.T) {
 		return &code.GetMergeRequestResponse{MergeRequest: fixture(head)}, nil
 	})
 	var refusal connect.Code
+	var slow chan struct{}
 	calls := 0
 	rpc(t, mux, codev1beta2connect.MergeRequestReviewServiceListReviewsProcedure, func(req *code.ListReviewsRequest) (*code.ListReviewsResponse, error) {
 		calls++
+		if slow != nil {
+			<-slow
+		}
 		if req.MergeRequestId != "mr_1" {
 			t.Errorf("wrong merge request: %v", req)
 		}
@@ -196,5 +201,14 @@ func TestViewShowsWhereEachReviewerStands(t *testing.T) {
 		if out, err = execute(t, "view"); err != nil || out != before+"\nDescription\n" {
 			t.Fatalf("%s: got %q %v", refusal, out, err)
 		}
+	}
+	// A read of reviews that never answers is given up on.
+	refusal, standingsTimeout = 0, 50*time.Millisecond
+	t.Cleanup(func() { standingsTimeout = 10 * time.Second })
+	stall := make(chan struct{})
+	t.Cleanup(func() { close(stall) })
+	slow = stall
+	if out, err = execute(t, "view"); err != nil || out != before+"\nDescription\n" {
+		t.Fatalf("stalled: got %q %v", out, err)
 	}
 }

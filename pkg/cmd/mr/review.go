@@ -1,11 +1,13 @@
 package mr
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/depot/cli/pkg/api"
@@ -196,9 +198,9 @@ func writeReviews(cmd *cobra.Command, reviews []*code.Review) error {
 		if r.SubmittedAt != nil {
 			when = "  " + r.SubmittedAt.AsTime().UTC().Format("2006-01-02 15:04 UTC")
 		}
-		fmt.Fprintf(&b, "%s  %s  %s  %s%s\n", printable(r.Id), reviewState(r), actorName(r.Reviewer), printable(r.HeadOid), when)
+		fmt.Fprintf(&b, "%s  %s  %s  %s%s\n", printable(r.Id), reviewState(r), reviewerName(r.Reviewer), printable(r.HeadOid), when)
 		if d := r.Dismissal; d != nil {
-			fmt.Fprintf(&b, "    dismissed by %s: %s\n", actorName(d.DismissedBy), printable(d.Reason))
+			fmt.Fprintf(&b, "    dismissed by %s: %s\n", reviewerName(d.DismissedBy), printable(d.Reason))
 		}
 		for _, line := range strings.Split(strings.TrimRight(printableText(r.Body), "\n"), "\n") {
 			if line != "" {
@@ -276,10 +278,15 @@ func newReviews(o *options) *cobra.Command {
 	return cmd
 }
 
+// standingsTimeout bounds the optional read of reviews, so a stalled one cannot hold up `depot mr view`.
+var standingsTimeout = 10 * time.Second
+
 // standings reads where each reviewer stands, for `depot mr view`.
 // An API without reviews has none; any other failure is a note on stderr, not a failed view.
 func (o *options) standings(cmd *cobra.Command, id string) *code.ListReviewsResponse {
-	response, err := api.NewMergeRequestReviewClient().ListReviews(cmd.Context(), request(o, &code.ListReviewsRequest{MergeRequestId: id, PageSize: 1}))
+	ctx, cancel := context.WithTimeout(cmd.Context(), standingsTimeout)
+	defer cancel()
+	response, err := api.NewMergeRequestReviewClient().ListReviews(ctx, request(o, &code.ListReviewsRequest{MergeRequestId: id, PageSize: 1}))
 	if noReviews(err) {
 		return nil
 	}
