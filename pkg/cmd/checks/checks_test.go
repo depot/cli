@@ -21,8 +21,11 @@ import (
 	"connectrpc.com/connect"
 	checksv1 "github.com/depot/cli/pkg/proto/depot/checks/v1"
 	"github.com/depot/cli/pkg/proto/depot/checks/v1/checksv1connect"
+	codev1beta2 "github.com/depot/cli/pkg/proto/depot/code/v1beta2"
+	"github.com/depot/cli/pkg/proto/depot/code/v1beta2/codev1beta2connect"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/h2c"
+	"google.golang.org/protobuf/proto"
 )
 
 func localAPI(t *testing.T) *http.ServeMux {
@@ -375,6 +378,96 @@ func TestListRejectsInvalidRepositoryFilters(t *testing.T) {
 		if _, err := execute(t, append([]string{"list"}, args...)...); err == nil {
 			t.Errorf("accepted invalid filters: %v", args)
 		}
+	}
+}
+
+func TestListPersonFilters(t *testing.T) {
+	for _, scenario := range []struct {
+		name string
+		args []string
+		want *checksv1.CheckPersonFilter
+	}{
+		{"me", []string{"--author", "me"}, &checksv1.CheckPersonFilter{Who: &checksv1.CheckPersonFilter_MemberId{MemberId: "user_1"}}},
+		{"member", []string{"--author", "member:user_2", "--role", "ran"}, &checksv1.CheckPersonFilter{Who: &checksv1.CheckPersonFilter_MemberId{MemberId: "user_2"}, Roles: []string{"ran"}}},
+		{"github account", []string{"--author", "github:583231", "--role", "authored,pushed", "--role", "ran"}, &checksv1.CheckPersonFilter{Who: &checksv1.CheckPersonFilter_Account{Account: &checksv1.CheckAccount{Store: "github", Account: "583231"}}, Roles: []string{"authored", "pushed", "ran"}}},
+		{"github handle", []string{"--author", "github:@Octocat"}, &checksv1.CheckPersonFilter{Who: &checksv1.CheckPersonFilter_Account{Account: &checksv1.CheckAccount{Store: "github", Handle: "Octocat"}}}},
+		{"depot_code", []string{"--author", "depot_code:user_3"}, &checksv1.CheckPersonFilter{Who: &checksv1.CheckPersonFilter_Account{Account: &checksv1.CheckAccount{Store: "depot_code", Account: "user_3"}}}},
+		{"cursor_origin", []string{"--author", "cursor_origin:acct_4"}, &checksv1.CheckPersonFilter{Who: &checksv1.CheckPersonFilter_Account{Account: &checksv1.CheckAccount{Store: "cursor_origin", Account: "acct_4"}}}},
+		{"entire", []string{"--author", "entire:acct_5", "--role", "pushed"}, &checksv1.CheckPersonFilter{Who: &checksv1.CheckPersonFilter_Account{Account: &checksv1.CheckAccount{Store: "entire", Account: "acct_5"}}, Roles: []string{"pushed"}}},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			mux := localAPI(t)
+			serveRPC(t, mux, codev1beta2connect.MergeRequestServiceGetViewerProcedure, func(*codev1beta2.GetViewerRequest) (*codev1beta2.GetViewerResponse, error) {
+				if scenario.name != "me" {
+					t.Error("explicit authors must not resolve the viewer")
+				}
+				return &codev1beta2.GetViewerResponse{OrgId: "test-org", Viewer: &codev1beta2.MergeRequestActor{Kind: codev1beta2.MergeRequestActor_KIND_USER, Id: "user_1"}}, nil
+			})
+			calls := 0
+			serveRPC(t, mux, checksv1connect.CheckServiceListChecksProcedure, func(req *checksv1.ListChecksRequest) (*checksv1.ListChecksResponse, error) {
+				calls++
+				if !proto.Equal(req.Person, scenario.want) {
+					t.Errorf("person filter %v, want %v", req.Person, scenario.want)
+				}
+				a := fixtureAttempt()
+				a.People = []*checksv1.CheckPerson{{Store: "github", Account: "583231", Name: "Octocat", Role: "authored"}}
+				return &checksv1.ListChecksResponse{Checks: []*checksv1.Check{{Id: a.CheckId, CurrentAttempt: a}}}, nil
+			})
+			out, err := execute(t, append([]string{"list", "-o", "json"}, scenario.args...)...)
+			if err != nil || calls != 1 {
+				t.Fatalf("calls %d, error %v", calls, err)
+			}
+			var checks []checkJSON
+			if err := json.Unmarshal([]byte(out), &checks); err != nil {
+				t.Fatal(err)
+			}
+			if len(checks) != 1 || len(checks[0].CurrentAttempt.People) != 1 || checks[0].CurrentAttempt.People[0].Account != "583231" || checks[0].CurrentAttempt.People[0].Role != "authored" {
+				t.Fatalf("people missing from JSON: %s", out)
+			}
+		})
+	}
+}
+
+func TestListRejectsInvalidPersonFilters(t *testing.T) {
+	mux := localAPI(t)
+	serveRPC(t, mux, checksv1connect.CheckServiceListChecksProcedure, func(*checksv1.ListChecksRequest) (*checksv1.ListChecksResponse, error) {
+		t.Error("invalid filters must not make an API request")
+		return &checksv1.ListChecksResponse{}, nil
+	})
+	for _, scenario := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--author", "octocat"}, "use me, member:<depot-user-id>, <store>:<account> (store: depot_code, github, cursor_origin, entire), or github:@<login>"},
+		{[]string{"--author", ""}, "invalid --author"},
+		{[]string{"--author", "github:"}, "invalid --author"},
+		{[]string{"--author", "github:@"}, "invalid --author"},
+		{[]string{"--author", "member:"}, "invalid --author"},
+		{[]string{"--author", "user:user_1"}, "invalid --author"},
+		{[]string{"--author", "gitlab:octocat"}, "invalid --author"},
+		{[]string{"--author", "entire:@octocat"}, "invalid --author"},
+		{[]string{"--author", "github: octocat"}, "invalid --author"},
+		{[]string{"--author", "me", "--role", "reviewed"}, `invalid --role "reviewed"`},
+		{[]string{"--author", "me", "--role", "authored,"}, `invalid --role ""`},
+		{[]string{"--role", "authored"}, "--role requires --author"},
+	} {
+		if _, err := execute(t, append([]string{"list"}, scenario.args...)...); err == nil || !strings.Contains(err.Error(), scenario.want) {
+			t.Errorf("%v: error %v, want %q", scenario.args, err, scenario.want)
+		}
+	}
+}
+
+func TestListAuthorMeRequiresUserViewer(t *testing.T) {
+	mux := localAPI(t)
+	serveRPC(t, mux, codev1beta2connect.MergeRequestServiceGetViewerProcedure, func(*codev1beta2.GetViewerRequest) (*codev1beta2.GetViewerResponse, error) {
+		return &codev1beta2.GetViewerResponse{OrgId: "test-org"}, nil
+	})
+	serveRPC(t, mux, checksv1connect.CheckServiceListChecksProcedure, func(*checksv1.ListChecksRequest) (*checksv1.ListChecksResponse, error) {
+		t.Error("unresolved --author me must not list checks")
+		return &checksv1.ListChecksResponse{}, nil
+	})
+	if _, err := execute(t, "list", "--author", "me"); err == nil || !strings.Contains(err.Error(), "--author member:<depot-user-id>") {
+		t.Fatalf("expected user token error, got %v", err)
 	}
 }
 
