@@ -89,8 +89,9 @@ func TestReviewChecksTheLineCommentsFileBeforeAnyCall(t *testing.T) {
 		{`[{"path": "a.go", "line": 1, "body": "x", "headOid": "abc"}]`, "unknown field"},
 		{`[{"line": 1, "body": "x"}]`, "entry 1: path must be"},
 		{`[{"path": "a.go", "line": 1, "body": "x"}, {"path": "a.go", "line": 1, "side": "left", "body": "x"}]`, "entry 2: side must be"},
-		{`[{"path": "a.go", "body": "x"}]`, "entry 1: line must be 1 or later"},
-		{`[{"path": "a.go", "startLine": 4, "line": 2, "body": "x"}]`, "startLine must not come after it"},
+		{`[{"path": "a.go", "body": "x"}]`, "entry 1: line and startLine must be 1 or later"},
+		{`[{"path": "a.go", "startLine": 0, "line": 7, "body": "x"}]`, "entry 1: line and startLine must be 1 or later"},
+		{`[{"path": "a.go", "startLine": 4, "line": 2, "body": "x"}]`, "startLine must not come after line"},
 		{`[{"path": "a.go", "line": 1, "body": "  "}]`, "entry 1: body must not be blank"},
 	} {
 		out, err := executeWithoutRepo(t, "review", "--id", "mr_1", "--approve", "--line-comments", linesFile(t, c.content))

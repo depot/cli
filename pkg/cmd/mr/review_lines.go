@@ -18,18 +18,19 @@ const maxLineComments = 100
 
 // lineComment is one entry of the --line-comments file: the lines of the diff it is on and what it says.
 type lineComment struct {
-	Path      string `json:"path"`
-	Side      string `json:"side"`
-	Line      uint32 `json:"line"`
-	StartLine uint32 `json:"startLine"`
-	Body      string `json:"body"`
+	Path string `json:"path"`
+	Side string `json:"side"`
+	Line uint32 `json:"line"`
+	// StartLine is a pointer so a missing one (the comment is on one line) differs from a zero, which is refused.
+	StartLine *uint32 `json:"startLine"`
+	Body      string  `json:"body"`
 }
 
 const lineCommentsHelp = `--line-comments names a JSON file ("-" reads standard input) holding a list of up to 100 comments, each
 {"path": "<file>", "line": <last line>, "body": "<text>"} with optional "startLine" for a range and "side": "old"
 for a line the change removes (default "new"). They are written with the review in one call, or not at all.
 Line numbers are those of the diff you read, so --line-comments needs --expected-head-oid and --expected-base-oid:
-the headOid and stored baseOid from mr view. If either has moved, the review is refused and nothing is written.`
+the headOid and stored baseOid that depot mr view --json prints. If either has moved, the review is refused and nothing is written.`
 
 // readLineComments reads and checks the --line-comments file. Anchors get their commits when the review is sent.
 func readLineComments(cmd *cobra.Command, file string) ([]lineComment, error) {
@@ -57,16 +58,16 @@ func readLineComments(cmd *cobra.Command, file string) ([]lineComment, error) {
 	}
 	for i := range comments {
 		c := &comments[i]
-		if c.StartLine == 0 {
-			c.StartLine = c.Line
+		if c.StartLine == nil {
+			c.StartLine = &c.Line
 		}
 		switch {
 		case c.Path == "" || strings.ContainsRune(c.Path, 0) || !utf8.ValidString(c.Path) || utf8.RuneCountInString(c.Path) > 1024:
 			err = fmt.Errorf("path must be a nonempty UTF-8 path of at most 1024 characters without NUL")
 		case c.Side != "" && c.Side != "new" && c.Side != "old":
 			err = fmt.Errorf(`side must be "old" or "new"`)
-		case c.Line == 0 || c.StartLine > c.Line:
-			err = fmt.Errorf("line must be 1 or later and startLine must not come after it")
+		case c.Line == 0 || *c.StartLine == 0 || *c.StartLine > c.Line:
+			err = fmt.Errorf("line and startLine must be 1 or later and startLine must not come after line")
 		case strings.TrimSpace(c.Body) == "":
 			err = fmt.Errorf("body must not be blank")
 		}
@@ -86,7 +87,7 @@ func reviewLineComments(comments []lineComment, head, base string) []*code.Revie
 			side = code.MergeRequestCommentAnchor_SIDE_OLD
 		}
 		out = append(out, &code.ReviewLineComment{Body: c.Body, Anchor: &code.MergeRequestCommentAnchor{
-			BaseOid: base, HeadOid: head, Path: c.Path, Side: side, StartLine: c.StartLine, EndLine: c.Line,
+			BaseOid: base, HeadOid: head, Path: c.Path, Side: side, StartLine: *c.StartLine, EndLine: c.Line,
 		}})
 	}
 	return out

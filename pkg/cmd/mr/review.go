@@ -94,6 +94,9 @@ func newReview(o *options) *cobra.Command {
 			case changes:
 				verdict = code.Review_VERDICT_REQUEST_CHANGES
 			}
+			if linesFile == "-" && body.file == "-" {
+				return fmt.Errorf("--line-comments and --body-file cannot both read standard input")
+			}
 			text, _, err := body.read(cmd)
 			if err != nil {
 				return err
@@ -104,9 +107,6 @@ func newReview(o *options) *cobra.Command {
 			}
 			var lines []lineComment
 			if cmd.Flags().Changed("line-comments") {
-				if linesFile == "-" && body.file == "-" {
-					return fmt.Errorf("--line-comments and --body-file cannot both read standard input")
-				}
 				if lines, err = readLineComments(cmd, linesFile); err != nil {
 					return err
 				}
@@ -122,7 +122,7 @@ func newReview(o *options) *cobra.Command {
 			}
 			// Line numbers mean the diff the reviewer read: its two commits come from them, never from what is current now.
 			if len(lines) > 0 && !(cmd.Flags().Changed("expected-head-oid") && cmd.Flags().Changed("expected-base-oid")) {
-				return fmt.Errorf("--line-comments needs --expected-head-oid and --expected-base-oid: the headOid and stored baseOid `depot mr view` showed for the diff you read (pass an empty --expected-base-oid when it shows none)")
+				return fmt.Errorf("--line-comments needs --expected-head-oid and --expected-base-oid: the headOid and stored baseOid `depot mr view --json` showed for the diff you read (pass an empty --expected-base-oid when it shows none)")
 			}
 			if cmd.Flags().Changed("request-key") && !validRequestKey(key) {
 				return fmt.Errorf("--request-key must contain 1-128 ASCII letters, digits, hyphens or underscores")
@@ -237,7 +237,7 @@ func newReview(o *options) *cobra.Command {
 	cmd.Flags().StringVar(&linesFile, "line-comments", "", `JSON file of comments on lines of the diff, written with the review ("-" reads standard input)`)
 	cmd.MarkFlagsMutuallyExclusive("line-comments", "pending")
 	cmd.MarkFlagsMutuallyExclusive("line-comments", "pending-review-id")
-	cmd.Flags().StringVar(&base, "expected-base-oid", "", "With --line-comments, the stored baseOid of the diff you read, from mr view (empty when it shows none); a moved base is refused")
+	cmd.Flags().StringVar(&base, "expected-base-oid", "", "With --line-comments, the stored baseOid of the diff you read, from mr view --json (empty when it shows none); a moved base is refused")
 	cmd.Flags().StringVar(&head, "expected-head-oid", "", "Review only this source commit; a moved head is refused")
 	cmd.Flags().StringVar(&key, "request-key", "", "Retry key (generated when omitted; reuse it after an uncertain response)")
 	return cmd
