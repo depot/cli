@@ -2,6 +2,7 @@ package api
 
 import (
 	"crypto/tls"
+	"errors"
 	"net"
 	"net/http"
 	"os"
@@ -111,6 +112,27 @@ func NewGitRepositoryClient() gitv1connect.RepositoryServiceClient {
 
 func NewMergeRequestClient() codev1beta2connect.MergeRequestServiceClient {
 	return codev1beta2connect.NewMergeRequestServiceClient(getHTTPClient(getBaseURL()), getBaseURL(), WithUserAgent())
+}
+
+func NewMergeRequestReviewClient() codev1beta2connect.MergeRequestReviewServiceClient {
+	return codev1beta2connect.NewMergeRequestReviewServiceClient(getHTTPClient(getBaseURL()), getBaseURL(), WithUserAgent())
+}
+
+func NewRulesetClient() codev1beta2connect.RulesetServiceClient {
+	return codev1beta2connect.NewRulesetServiceClient(getHTTPClient(getBaseURL()), getBaseURL(), WithUserAgent())
+}
+
+// Unserved reports whether the API does not serve the method called: the organization does not have the feature, or
+// the API predates the service. An API that predates a whole service answers 404 "Route ... not found", which
+// arrives as an unknown error.
+func Unserved(err error) bool {
+	var failure *connect.Error
+	if !errors.As(err, &failure) {
+		return false
+	}
+	message := failure.Message()
+	missingRoute := failure.Code() == connect.CodeUnknown && strings.HasPrefix(message, "Route ") && strings.HasSuffix(message, " not found")
+	return failure.Code() == connect.CodeUnimplemented || missingRoute
 }
 
 func WithAuthentication[T any](req *connect.Request[T], token string) *connect.Request[T] {

@@ -12,6 +12,6 @@ func NewCmdCode() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
 	repo.AddCommand(newCreate(), newView(), newList())
-	cmd.AddCommand(repo)
+	cmd.AddCommand(repo, newRuleset())
 	return cmd
 }

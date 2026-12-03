@@ -1,0 +1,350 @@
+syntax = "proto3";
+
+package depot.code.v1beta2;
+
+import "google/protobuf/timestamp.proto";
+
+// Rulesets on Depot Code repositories: named sets of rules that decide whether a change may reach a branch.
+// Field and rule names follow GitHub's repository rulesets. Reading requires read access to the repository.
+// Creating, changing and deleting a ruleset require organization owner access.
+service RulesetService {
+  // Lists every ruleset of a repository, oldest first.
+  rpc ListRepositoryRulesets(ListRepositoryRulesetsRequest) returns (ListRepositoryRulesetsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // Reads one ruleset.
+  rpc GetRepositoryRuleset(GetRepositoryRulesetRequest) returns (GetRepositoryRulesetResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // Creates a ruleset. Requires organization owner access.
+  rpc CreateRepositoryRuleset(CreateRepositoryRulesetRequest) returns (CreateRepositoryRulesetResponse) {}
+  // Replaces a ruleset's name, enforcement, conditions, bypass actors and rules with the ones sent.
+  // Requires organization owner access.
+  rpc UpdateRepositoryRuleset(UpdateRepositoryRulesetRequest) returns (UpdateRepositoryRulesetResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+  // Deletes a ruleset. Requires organization owner access.
+  rpc DeleteRepositoryRuleset(DeleteRepositoryRulesetRequest) returns (DeleteRepositoryRulesetResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+  // Lists the checks the repository ran in the last four weeks, to choose required checks from.
+  rpc ListRepositoryCheckNames(ListRepositoryCheckNamesRequest) returns (ListRepositoryCheckNamesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // Lists the branches of the repository that a ruleset's conditions select now. Use it to check a pattern before
+  // saving a ruleset with it: nothing is stored.
+  rpc ListRulesetMatchingBranches(ListRulesetMatchingBranchesRequest) returns (ListRulesetMatchingBranchesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+}
+
+// A named set of rules for the branches its conditions select.
+message Ruleset {
+  enum Target {
+    TARGET_UNSPECIFIED = 0;
+    // The ruleset applies to branches.
+    TARGET_BRANCH = 1;
+  }
+  enum Enforcement {
+    ENFORCEMENT_UNSPECIFIED = 0;
+    // The ruleset is stored and refuses nothing.
+    ENFORCEMENT_DISABLED = 1;
+    // The ruleset's rules are enforced.
+    ENFORCEMENT_ACTIVE = 2;
+  }
+
+  // Unique identifier for the ruleset. Leave empty when creating.
+  string id = 1;
+  // Unique identifier for the repository the ruleset belongs to.
+  string repository_id = 2;
+  // Ruleset name, shown wherever a rule refuses a change. Maximum: 255 characters.
+  string name = 3;
+  // Kind of ref the ruleset applies to. Default: branch.
+  Target target = 4;
+  // Whether the rules are enforced. Default: disabled.
+  Enforcement enforcement = 5;
+  // Branches the ruleset applies to.
+  RulesetConditions conditions = 6;
+  // Who may go past the rules. Each use is recorded.
+  repeated RulesetBypassActor bypass_actors = 7;
+  // Rules of the ruleset. At most one rule of each type.
+  repeated RulesetRule rules = 8;
+  // Creation time. Set by the server.
+  google.protobuf.Timestamp created_at = 9;
+  // Time of the last change. Set by the server.
+  google.protobuf.Timestamp updated_at = 10;
+}
+
+message RulesetConditions {
+  message RefName {
+    // An array of branches the ruleset applies to. Each entry is a full ref name, a pattern over full ref names,
+    // "~DEFAULT_BRANCH" for the repository's default branch, or "~ALL" for every branch. For example,
+    // "refs/heads/main" or "refs/heads/release/*". Patterns follow GitHub's rulesets: "*" and "?" match within one
+    // path segment and never match "/", "[abc]" matches one of the characters listed, and "**/" matches any number
+    // of path segments, none included, so "refs/heads/qa/**/*" matches "refs/heads/qa/a" and "refs/heads/qa/a/b".
+    // A set cannot be complemented ("[^abc]"), and "\" and "{a,b}" have no special meaning.
+    // A branch created later that matches is covered without changing the ruleset. Leave empty to apply the ruleset
+    // to the default branch. Maximum: 100 entries.
+    repeated string include = 1;
+    // An array of branches left out, in the same form as `include`. A branch in both is left out.
+    // Maximum: 100 entries.
+    repeated string exclude = 2;
+  }
+  // Selection by branch name.
+  RefName ref_name = 1;
+}
+
+message RulesetBypassActor {
+  enum ActorType {
+    ACTOR_TYPE_UNSPECIFIED = 0;
+    // Organization owners.
+    ACTOR_TYPE_ORGANIZATION_ADMIN = 1;
+  }
+  enum BypassMode {
+    BYPASS_MODE_UNSPECIFIED = 0;
+    // The actor may go past the rules on every kind of change.
+    BYPASS_MODE_ALWAYS = 1;
+  }
+  // Kind of actor that may go past the rules.
+  ActorType actor_type = 1;
+  // When the actor may go past the rules. Default: always.
+  BypassMode bypass_mode = 2;
+}
+
+// One rule. The set field is the rule's type.
+message RulesetRule {
+  oneof rule {
+    // Named checks must have passed on the commit that would reach the branch.
+    RequiredStatusChecksRule required_status_checks = 1;
+    // The branch changes only through a merge request that meets these requirements.
+    PullRequestRule pull_request = 2;
+    // The branch cannot be force pushed.
+    NonFastForwardRule non_fast_forward = 3;
+    // The branch cannot be deleted.
+    DeletionRule deletion = 4;
+    // A branch the conditions select cannot be created.
+    CreationRule creation = 5;
+    // The branch cannot be changed by a push.
+    UpdateRule update = 6;
+    // Merges reach the branch through the merge queue.
+    MergeQueueRule merge_queue = 7;
+  }
+}
+
+message RequiredStatusChecksRule {
+  message StatusCheck {
+    enum Source {
+      SOURCE_UNSPECIFIED = 0;
+      // A Depot CI workflow, named by its workflow name.
+      SOURCE_WORKFLOW = 1;
+      // One job of a Depot CI workflow, named "<workflow name> / <job name>".
+      SOURCE_JOB = 2;
+      // An agent check, named by its agent's name.
+      SOURCE_AGENT_CHECK = 3;
+      // A check reported to Depot from outside, by an installed app or an organization token, named as it was
+      // reported. Reporters that share a name are one check: each one's latest result must have passed.
+      SOURCE_REPORTED = 4;
+    }
+    // Name of the check that must pass. For example, "CI" or "CI / Test".
+    string context = 1;
+    // What kind of check `context` names. Default: workflow.
+    Source source = 2;
+  }
+  // Checks that must have passed. A check that failed, is still running or never ran on the commit is unmet.
+  repeated StatusCheck required_status_checks = 1;
+  // Whether the commit must also contain the tip of the branch it would reach. Not enforced yet.
+  bool strict_required_status_checks_policy = 2;
+  // Whether creating a branch is allowed without the checks. Not enforced yet.
+  bool do_not_enforce_on_create = 3;
+}
+
+message PullRequestRule {
+  enum MergeMethod {
+    MERGE_METHOD_UNSPECIFIED = 0;
+    // A two-parent merge commit.
+    MERGE_METHOD_MERGE = 1;
+    // One commit holding every change of the source branch.
+    MERGE_METHOD_SQUASH = 2;
+  }
+  // Number of approvals the merge request needs. The author's own approval does not count.
+  uint32 required_approving_review_count = 1;
+  // Whether a person's approval stops counting when the source branch gets a new commit.
+  bool dismiss_stale_reviews_on_push = 2;
+  // Whether the newest push must be approved by someone other than the person who pushed it.
+  bool require_last_push_approval = 3;
+  // Whether every review thread must be resolved.
+  bool required_review_thread_resolution = 4;
+  // Merge methods allowed. Leave empty to allow every method.
+  repeated MergeMethod allowed_merge_methods = 5;
+}
+
+message NonFastForwardRule {}
+
+message DeletionRule {}
+
+message CreationRule {}
+
+message UpdateRule {}
+
+message MergeQueueRule {}
+
+// What the active rulesets say about one change to one branch. The merge request page, the command line and the
+// refusal of a merge all read this same answer.
+message RuleResults {
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    // No active rule is unmet, or no active ruleset covers the branch.
+    OUTCOME_ALLOWED = 1;
+    // At least one rule is unmet and the caller may not go past it.
+    OUTCOME_REFUSED = 2;
+    // At least one rule is unmet and the caller may go past it, on the record.
+    OUTCOME_BYPASS = 3;
+  }
+  // Overall answer for the caller.
+  Outcome outcome = 1;
+  // True when an active ruleset covers the branch.
+  bool rules_applied = 2;
+  // One entry for each rule of each active ruleset that covers the branch, met or not.
+  repeated RuleResult results = 3;
+}
+
+message RuleResult {
+  // Unique identifier for the ruleset the rule belongs to.
+  string ruleset_id = 1;
+  // Name of the ruleset the rule belongs to.
+  string ruleset_name = 2;
+  // Rule type. Can be "required_status_checks", "pull_request", "non_fast_forward", "deletion", "creation",
+  // "update", or "merge_queue".
+  string rule_type = 3;
+  // True when nothing of the rule is unmet.
+  bool met = 4;
+  // What is in the way. Empty when `met` is true.
+  repeated UnmetRequirement unmet = 5;
+  // The rule as stored, with its parameters, such as the checks it requires. Unset for a rule type this server
+  // cannot evaluate.
+  RulesetRule rule = 6;
+}
+
+// The rules a change went past, as recorded when it reached the branch.
+message RuleBypass {
+  message Rule {
+    // Unique identifier for the ruleset the rule belonged to.
+    string ruleset_id = 1;
+    // Name the ruleset had when the change was made.
+    string ruleset_name = 2;
+    // Rule type. For example, "required_status_checks".
+    string rule_type = 3;
+  }
+  // Rules that were unmet when the change was made.
+  repeated Rule rules = 1;
+}
+
+message UnmetRequirement {
+  // Why the requirement is unmet. For example, "check_failed", "check_running", "check_missing",
+  // "source_unreadable", "approvals_short", "changes_requested", "threads_unresolved", "merge_method",
+  // or "merge_request_required".
+  string reason = 1;
+  // One sentence that names the ruleset and what is missing.
+  string message = 2;
+  // Name of the check the requirement is about. Empty for requirements that are not about a check.
+  string context = 3;
+  // Number the rule requires, such as approvals. Zero for requirements that count nothing.
+  uint32 required = 4;
+  // Number present, such as approvals that count or threads still open.
+  uint32 actual = 5;
+}
+
+message ListRepositoryRulesetsRequest {
+  // Unique identifier for the repository.
+  string repository_id = 1;
+}
+
+message ListRepositoryRulesetsResponse {
+  // Rulesets of the repository, oldest first.
+  repeated Ruleset rulesets = 1;
+}
+
+message GetRepositoryRulesetRequest {
+  // Unique identifier for the repository.
+  string repository_id = 1;
+  // Unique identifier for the ruleset. Returned by `ListRepositoryRulesets` and `CreateRepositoryRuleset`.
+  string ruleset_id = 2;
+}
+
+message GetRepositoryRulesetResponse {
+  Ruleset ruleset = 1;
+}
+
+message CreateRepositoryRulesetRequest {
+  // Unique identifier for the repository.
+  string repository_id = 1;
+  // The ruleset to create. `id`, `repositoryId`, `createdAt` and `updatedAt` are ignored.
+  Ruleset ruleset = 2;
+}
+
+message CreateRepositoryRulesetResponse {
+  Ruleset ruleset = 1;
+  // Things to know about the ruleset that was saved, such as a required check the repository has not run.
+  repeated RulesetWarning warnings = 2;
+}
+
+// Something to know about a ruleset that was saved anyway.
+message RulesetWarning {
+  // Kind of warning. Can be "check_never_ran".
+  string reason = 1;
+  // One sentence that says what to expect.
+  string message = 2;
+  // Name of the check the warning is about. Empty for warnings that are not about a check.
+  string context = 3;
+}
+
+message ListRepositoryCheckNamesRequest {
+  // Unique identifier for the repository.
+  string repository_id = 1;
+}
+
+message ListRepositoryCheckNamesResponse {
+  // Checks the repository ran in the last four weeks, most recently run first within each source.
+  repeated RequiredStatusChecksRule.StatusCheck checks = 1;
+  // True when the repository ran more checks than were read, so `checks` may miss some.
+  bool incomplete = 2;
+}
+
+message UpdateRepositoryRulesetRequest {
+  // Unique identifier for the repository.
+  string repository_id = 1;
+  // Unique identifier for the ruleset. Returned by `ListRepositoryRulesets` and `CreateRepositoryRuleset`.
+  string ruleset_id = 2;
+  // The whole ruleset as it should be stored. Rules left out are removed.
+  Ruleset ruleset = 3;
+}
+
+message UpdateRepositoryRulesetResponse {
+  Ruleset ruleset = 1;
+  // Things to know about the ruleset that was saved, such as a required check the repository has not run.
+  repeated RulesetWarning warnings = 2;
+}
+
+message DeleteRepositoryRulesetRequest {
+  // Unique identifier for the repository.
+  string repository_id = 1;
+  // Unique identifier for the ruleset. Returned by `ListRepositoryRulesets` and `CreateRepositoryRuleset`.
+  string ruleset_id = 2;
+}
+
+message DeleteRepositoryRulesetResponse {}
+
+message ListRulesetMatchingBranchesRequest {
+  // Unique identifier for the repository.
+  string repository_id = 1;
+  // Conditions to try, in the form a ruleset stores them. They do not have to belong to a saved ruleset.
+  RulesetConditions conditions = 2;
+}
+
+message ListRulesetMatchingBranchesResponse {
+  // An array of full ref names of the branches the conditions select, in name order. For example,
+  // "refs/heads/release/1". Holds at most 100 names; `total` counts them all.
+  repeated string branches = 1;
+  // Number of branches the conditions select.
+  uint32 total = 2;
+}

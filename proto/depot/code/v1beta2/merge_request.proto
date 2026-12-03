@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package depot.code.v1beta2;
 
+import "depot/code/v1beta2/ruleset.proto";
 import "google/protobuf/timestamp.proto";
 
 // Merge requests on Depot Code repositories: a source branch proposed for merging into a base branch.
@@ -79,11 +80,19 @@ message MergeRequestActor {
     KIND_USER = 1;
     KIND_AGENT = 2;
     KIND_SYSTEM = 3;
+    // A CI job. `id` is the workflow file of its run.
+    KIND_CI_JOB = 4;
+    KIND_ORGANIZATION_TOKEN = 5;
+    // An installed app. `id` is its installation.
+    KIND_APP = 6;
   }
   Kind kind = 1;
   string id = 2;
-  // The user's current display name. Empty when no profile was resolved for this actor.
+  // The user's current display name, or the fixed name of a non-human actor. Empty when none was resolved.
   string display_name = 3;
+  // The member an agent acted for: set when `kind` is KIND_AGENT and the agent is a member's, with `id`
+  // "member:<user id>". Unset for an agent that reviews on its own, such as an Agent Check's reviewer.
+  MergeRequestActor on_behalf_of = 4;
 }
 
 message MergeRequest {
@@ -149,6 +158,10 @@ message MergeRequestComment {
   MergeRequestActor resolved_by = 62;
   // Whether the caller can edit this comment. Unset when not evaluated.
   optional bool can_edit = 63;
+  // Unique identifier for the review this line comment was sent with. Empty for a comment made on its own.
+  string review_id = 64;
+  // Whether the comment's review is not submitted yet. Only its author receives a pending comment.
+  bool pending = 65;
 }
 
 // Lines of one file in the diff. Outdated once a commit differs from the merge request's `headOid` or `baseOid`.
@@ -162,6 +175,7 @@ message MergeRequestCommentAnchor {
   string head_oid = 2;
   string path = 3;
   Side side = 4;
+  // The range is 1-based and inclusive, counted in the file before the change for SIDE_OLD, after it for SIDE_NEW.
   uint32 start_line = 5;
   uint32 end_line = 6;
 }
@@ -280,6 +294,13 @@ message GetMergeRequestResponse {
   // Actions this credential can perform on this merge request. Older servers leave this unset.
   // Permissions can change; mutations recheck authorization and the current revision.
   MergeRequestViewerPermissions viewer_permissions = 9;
+  // What the repository's active rulesets say about merging the current head, for this credential. `MergeMergeRequest`
+  // refuses with the same answer. Unset unless `includeReadiness` is set, the merge request is open and rulesets are
+  // available to the organization.
+  RuleResults rule_results = 10;
+  // The rules this merge request was merged past. Unset unless the merge request is merged, its merge was recorded
+  // as a bypass and rulesets are available to the organization.
+  RuleBypass rule_bypass = 11;
 }
 
 // Current state of a Depot CI workflow or an agent check on a commit.
@@ -468,11 +489,19 @@ message MergeMergeRequestWithMethodRequest {
   // Expected destination branch name. For example, "main". A mismatch with the merge request's destination
   // branch returns Aborted without merging. Leave unset to merge into the merge request's current destination.
   optional string expected_base_ref = 6;
+  // Whether to merge past unmet rules. Only honored when `ruleResults.outcome` is bypass for this credential, and
+  // the merge is recorded as a bypass. Default: false.
+  bool bypass_rules = 7;
+  // Message of the commit the merge creates. Maximum: 12288 bytes; a longer one returns InvalidArgument. Leave unset for the default: for a merge commit,
+  // "Merge <source> into <destination>" then the title; for a squash, the title then the description.
+  optional string commit_message = 8;
 }
 
 message MergeMergeRequestWithMethodResponse {
   // The merged request, including its merge commit and merging user.
   MergeRequest merge_request = 1;
+  // True when the merge went past unmet rules and was recorded as a bypass.
+  bool rules_bypassed = 2;
 }
 
 message UpdateMergeRequestRequest {
@@ -501,6 +530,8 @@ message CreateMergeRequestCommentRequest {
   MergeRequestCommentAnchor anchor = 3;
   // Replies in the review thread that this comment, any comment of it, belongs to. Cannot be combined with `anchor`.
   string in_reply_to_id = 60;
+  // A comment for a pending review is added with `MergeRequestReviewService.AddPendingReviewComment`, never here.
+  reserved 61;
 }
 
 message CreateMergeRequestCommentResponse {

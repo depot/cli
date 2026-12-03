@@ -2,6 +2,7 @@ package helpers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"connectrpc.com/connect"
 	"github.com/depot/cli/pkg/runtoken"
 	"github.com/spf13/viper"
 )
@@ -165,5 +167,17 @@ func TestAPITokenURL(t *testing.T) {
 	printed, _ := io.ReadAll(read)
 	if got != "" || turn || !strings.Contains(string(printed), "error: could not fetch a token from DEPOT_API_TOKEN_URL") {
 		t.Fatalf("got token %q and stderr %q", got, printed)
+	}
+}
+
+// A refused turn call says why a turn can be refused; anything else, and any call outside a turn, is unchanged.
+func TestTurnRefusedAddsTheHintOnlyForARefusedTurn(t *testing.T) {
+	denied := connect.NewError(connect.CodePermissionDenied, errors.New("no"))
+	missing := connect.NewError(connect.CodeNotFound, errors.New("gone"))
+	if got := TurnRefused(denied, true); !strings.Contains(got.Error(), "agent turn's token") || connect.CodeOf(got) != connect.CodePermissionDenied {
+		t.Fatalf("refused turn = %v", got)
+	}
+	if TurnRefused(denied, false) != error(denied) || TurnRefused(missing, true) != error(missing) || TurnRefused(nil, true) != nil {
+		t.Fatal("only a refused turn call gets the hint")
 	}
 }

@@ -36,10 +36,14 @@ func NewCmdMR() *cobra.Command {
 	cmd.PersistentFlags().StringVar(&o.token, "token", "", "Depot user token (or DEPOT_TOKEN)")
 	cmd.PersistentFlags().BoolVar(&o.json, "json", false, "Print the API response as JSON")
 	cmd.AddCommand(newCreate(o), newView(o), newMerge(o), newApprove(o), newComment(o), newList(o))
-	cmd.AddCommand(newViewer(o))
+	cmd.AddCommand(newViewer(o), newReview(o), newReviews(o), newDismissReview(o), newDiscardReview(o))
 	cmd.AddCommand(newDiff(o), newCommits(o), newFile(o), newCheckout(o))
 	cmd.AddCommand(newEdit(o), newClose(o), newReopen(o))
 	cmd.AddCommand(newEditComment(o), newDeleteComment(o), newThreads(o), newReply(o), newResolve(o, true), newResolve(o, false))
+	for _, sub := range cmd.Commands() {
+		run := sub.RunE
+		sub.RunE = func(c *cobra.Command, args []string) error { return helpers.TurnRefused(run(c, args), o.turn) }
+	}
 	return cmd
 }
 
@@ -82,12 +86,9 @@ func (o *options) login(cmd *cobra.Command) error {
 	if o.org == "" {
 		o.org = config.GetCurrentOrganization()
 	}
-	// A Dispatch turn can read its member's identity and merge requests, but cannot mutate them.
+	// A Dispatch turn acts with the permissions of the person it works for; the API decides what that allows (DEP-9399).
 	resolve := helpers.ResolveOrgAuth
 	if o.turn = helpers.OnlyATurnToken(o.token); o.turn {
-		if name := cmd.Name(); name != "view" && name != "list" && name != "threads" && name != "viewer" {
-			return fmt.Errorf("depot mr %s cannot be made as an agent turn. `depot mr view`, `list`, `threads` and `viewer` work here. To comment on or change a merge request, use the session's Depot Code tools or ask the person", name)
-		}
 		resolve = helpers.ResolveTurnReadAuth
 	}
 	var err error
@@ -387,7 +388,7 @@ func newView(o *options) *cobra.Command {
 			if o.json {
 				return o.writeJSON(cmd, response)
 			}
-			return writeView(cmd, response)
+			return writeView(cmd, response, o.standings(cmd, response.MergeRequest.Id))
 		},
 	}
 	t.register(cmd)
