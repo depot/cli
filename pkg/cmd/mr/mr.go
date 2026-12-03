@@ -3,7 +3,6 @@ package mr
 import (
 	"fmt"
 	"os/exec"
-	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -75,8 +74,6 @@ func (o *options) authenticateFor(cmd *cobra.Command, branch string) error {
 	return o.authenticate(cmd)
 }
 
-var turnRefused = []string{"diff", "commits", "file", "checkout"}
-
 func (o *options) authenticateUser(cmd *cobra.Command) error {
 	if cmd.Flags().Changed("repo") && strings.TrimSpace(o.repo) == "" {
 		return fmt.Errorf("--repo must not be blank; provide the Depot repository ID")
@@ -92,9 +89,6 @@ func (o *options) login(cmd *cobra.Command) error {
 	// A Dispatch turn acts with the permissions of the person it works for; the API decides what that allows (DEP-9399).
 	resolve := helpers.ResolveOrgAuth
 	if o.turn = helpers.OnlyATurnToken(o.token); o.turn {
-		if name := cmd.Name(); slices.Contains(turnRefused, name) {
-			return fmt.Errorf("depot mr %s cannot be made as an agent turn: the API does not take a turn's credential for `depot mr %s`. Use the session's Depot Code tools for those; every other `depot mr` command works here", name, strings.Join(turnRefused, "`, `"))
-		}
 		resolve = helpers.ResolveTurnReadAuth
 	}
 	var err error

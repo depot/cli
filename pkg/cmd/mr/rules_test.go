@@ -129,6 +129,7 @@ func TestViewShowsWhatTheRulesSay(t *testing.T) {
 		{nil, ""},
 		{&code.MergeRequestActor{Kind: code.MergeRequestActor_KIND_USER, Id: "user_1", DisplayName: "Ada"}, ", by Ada (user user_1)"},
 		{&code.MergeRequestActor{Kind: code.MergeRequestActor_KIND_AGENT, Id: "agent_1"}, ", by agent agent_1"},
+		{&code.MergeRequestActor{Kind: code.MergeRequestActor_KIND_AGENT, Id: "member:user_1", OnBehalfOf: &code.MergeRequestActor{Kind: code.MergeRequestActor_KIND_USER, Id: "user_1"}}, ", by agent member:user_1, for user user_1"},
 		{&code.MergeRequestActor{Kind: code.MergeRequestActor_KIND_ORGANIZATION_TOKEN, Id: "token_1"}, ", by organization token token_1"},
 	} {
 		if text := bypassText(bypass, c.by); text != "Rules: merged past unmet rules"+c.want+"\n  Protect main / pull_request\n" {

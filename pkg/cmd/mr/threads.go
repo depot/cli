@@ -157,7 +157,11 @@ func actorName(a *code.MergeRequestActor) string {
 	if a == nil {
 		return "unknown"
 	}
-	return label(a.Kind, "KIND_") + " " + printable(a.Id)
+	name := label(a.Kind, "KIND_") + " " + printable(a.Id)
+	if by := a.OnBehalfOf; by.GetId() != "" {
+		name += ", for " + label(by.Kind, "KIND_") + " " + printable(by.Id)
+	}
+	return name
 }
 
 func newThreads(o *options) *cobra.Command {
