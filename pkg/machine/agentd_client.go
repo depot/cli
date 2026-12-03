@@ -46,7 +46,11 @@ func allowBuilderIP(ctx context.Context, endpoint string, servers []string) erro
 		return fmt.Errorf("failed to marshal request: %w", err)
 	}
 
-	client := &http.Client{Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}}
+	client := &http.Client{Transport: &http.Transport{
+		Proxy:             nil,
+		DialContext:       (&net.Dialer{Timeout: 2 * time.Second}).DialContext,
+		DisableKeepAlives: true,
+	}}
 	for _, server := range servers {
 		resp, err := postAllowRequest(ctx, client, server, reqJSON)
 		if err != nil {
