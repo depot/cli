@@ -50,7 +50,7 @@ func repositoryCommands(o *options) *cobra.Command {
 					}
 				}
 			} else {
-				if err := validateUpstreamURL(upstreamURL); err != nil {
+				if err := validateUpstreamURL(upstreamURL, "upstream-"); err != nil {
 					return err
 				}
 				if !strings.Contains(upstreamURL, "://") {

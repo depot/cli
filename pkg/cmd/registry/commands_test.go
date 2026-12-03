@@ -143,6 +143,19 @@ func TestRegistryValidationBeforeNetwork(t *testing.T) {
 		{"token", "create", "test", "--permission", "pull", "--scope", "**", "--expires-at", "2020-01-01T00:00:00Z"}, {"token", "revoke", "id"},
 		{"retention", "set", "team/app", "--keep-count", "1"}, {"retention", "set", "team/app", "--keep-count", "0", "--yes"}, {"retention", "set", "team/app", "--keep-count", "1", "--keep-days", "1", "--yes"}, {"retention", "set", "team/app", "--yes"}, {"retention", "delete", "**"},
 
+		{"upstream", "create", "hub"},
+		{"upstream", "create", "hub", "--url", ""},
+		{"upstream", "create", "hub", "--url", "https://user:secret@example.com"},
+		{"upstream", "create", "hub", "--url", "user:secret@example.com"},
+		{"upstream", "create", "hub", "--url", "registry.example", "--auth-type", "invalid"},
+		{"upstream", "create", "hub", "--url", "registry.example", "--auth-type", "ecr"},
+		{"upstream", "create", "hub", "--url", "registry.example", "--role-arn", "arn:aws:iam::123456789012:role/test"},
+		{"upstream", "create", "hub", "--url", "registry.example", "--auth-type", "ecr", "--role-arn", "arn:aws:iam::123456789012:role/test", "--username", "user"},
+		{"upstream", "create", "hub", "--url", "registry.example", "--password", "secret"},
+		{"upstream", "create", "hub", "--url", "registry.example", "--repository", "team/app"},
+		{"upstream", "update", "up-1"},
+		{"upstream", "update", "up-1", "--url", "https://user:secret@example.com"},
+		{"upstream", "delete", "up-1"},
 		{"repository", "list", "--organization", "other-org"}, {"repository", "create", " "},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
@@ -203,7 +216,7 @@ func TestRegistryAlwaysShowsPublicHelp(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(out, "repository") || strings.Contains(out, "upstream") {
+		if !strings.Contains(out, "repository") || !strings.Contains(out, "upstream") {
 			t.Fatalf("missing public help: %q", out)
 		}
 	}
@@ -221,11 +234,16 @@ func TestRegistryPasswordLimitAndTokenFlag(t *testing.T) {
 	}
 }
 
-func TestRegistryUpstreamCommandsRemoved(t *testing.T) {
+func TestRegistrySharedUpstreamHelp(t *testing.T) {
 	for _, name := range []string{"upstream", "upstreams"} {
-		out, err := execute([]string{name, "list"}, "")
-		if err == nil || !strings.Contains(err.Error(), "unknown command") || out != "" {
-			t.Fatalf("out=%q err=%v", out, err)
+		out, err := execute([]string{name, "--help"}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, action := range []string{"list", "create", "update", "delete"} {
+			if !strings.Contains(out, action) {
+				t.Fatalf("missing shared upstream command %s", action)
+			}
 		}
 	}
 }
