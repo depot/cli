@@ -27,6 +27,8 @@ type rulesetAPI struct {
 	older    bool
 	total    uint32
 	tried    *code.RulesetConditions_RefName
+	// noReported is an organization without reported checks: a save naming one is refused as the API words it.
+	noReported bool
 }
 
 func handle[Req, Resp any](t *testing.T, mux *http.ServeMux, s *rulesetAPI, path string, fn func(*Req) (*Resp, error)) {
@@ -44,6 +46,15 @@ func handle[Req, Resp any](t *testing.T, mux *http.ServeMux, s *rulesetAPI, path
 		}
 		return connect.NewResponse(res), nil
 	}))
+}
+
+func (s *rulesetAPI) refuseReported(r *code.Ruleset) error {
+	for _, check := range findRule(r.Rules, "required_status_checks").GetRequiredStatusChecks().GetRequiredStatusChecks() {
+		if s.noReported && check.Source == code.RequiredStatusChecksRule_StatusCheck_SOURCE_REPORTED {
+			return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("Required check %q has an unsupported source", check.Context))
+		}
+	}
+	return nil
 }
 
 func newRulesetAPI(t *testing.T) *rulesetAPI {
@@ -69,6 +80,9 @@ func newRulesetAPI(t *testing.T) *rulesetAPI {
 		return &code.GetRepositoryRulesetResponse{Ruleset: s.rulesets[i]}, nil
 	})
 	handle(t, mux, s, codev1beta2connect.RulesetServiceCreateRepositoryRulesetProcedure, func(req *code.CreateRepositoryRulesetRequest) (*code.CreateRepositoryRulesetResponse, error) {
+		if err := s.refuseReported(req.Ruleset); err != nil {
+			return nil, err
+		}
 		s.writes++
 		stored := proto.Clone(req.Ruleset).(*code.Ruleset)
 		stored.Id, stored.RepositoryId = fmt.Sprintf("rs_%d", len(s.rulesets)+1), req.RepositoryId
@@ -78,6 +92,9 @@ func newRulesetAPI(t *testing.T) *rulesetAPI {
 	handle(t, mux, s, codev1beta2connect.RulesetServiceUpdateRepositoryRulesetProcedure, func(req *code.UpdateRepositoryRulesetRequest) (*code.UpdateRepositoryRulesetResponse, error) {
 		i, err := find(req.RepositoryId, req.RulesetId)
 		if err != nil {
+			return nil, err
+		}
+		if err := s.refuseReported(req.Ruleset); err != nil {
 			return nil, err
 		}
 		s.writes++
@@ -380,5 +397,46 @@ func TestRulesetBranchesAsksTheAPIAndSavesNothing(t *testing.T) {
 	s.older = true
 	if _, err := ruleset("branches", "--include", "refs/heads/*"); err == nil || !strings.Contains(err.Error(), "cannot list the branches") {
 		t.Fatalf("older API: %v", err)
+	}
+}
+
+// A reported check is its own source: it sits beside a workflow of the same name, and an edit of one source leaves the other.
+func TestRulesetRequiresAReportedCheck(t *testing.T) {
+	s := newRulesetAPI(t)
+	out, err := ruleset(t, "create", "--name", "Main", "--require-check", "lint", "--require-reported-check", "lint", "--require-reported-check", "vendor/scan")
+	if err != nil || !strings.Contains(out, "required_status_checks: lint (workflow), lint (reported check), vendor/scan (reported check)\n") {
+		t.Fatalf("create: %q %v", out, err)
+	}
+	checks := s.rulesets[0].Rules[0].GetRequiredStatusChecks().RequiredStatusChecks
+	if len(checks) != 3 || checks[1].Context != "lint" || checks[1].Source != code.RequiredStatusChecksRule_StatusCheck_SOURCE_REPORTED {
+		t.Fatalf("stored %v", checks)
+	}
+	if out, err = ruleset(t, "edit", "rs_1", "--require-reported-check", "deploy-preview"); err != nil || !strings.Contains(out, "required_status_checks: lint (workflow), deploy-preview (reported check)\n") {
+		t.Fatalf("edit: %q %v", out, err)
+	}
+	if _, err = ruleset(t, "edit", "rs_1", "--require-reported-check", " "); err == nil {
+		t.Fatal("a blank name was taken")
+	}
+	for _, command := range []string{"create", "edit"} {
+		if help, err := execute(t, "ruleset", command, "--help"); err != nil || strings.Contains(help, "reported") {
+			t.Fatalf("%s --help lists the hidden flag: %v\n%s", command, err, help)
+		}
+	}
+	// Where reported checks are off the API refuses the source; the CLI says why and nothing is saved.
+	s.noReported = true
+	writes := s.writes
+	for _, args := range [][]string{{"create", "--name", "Other", "--require-reported-check", "scan"}, {"edit", "rs_1", "--name", "Renamed"}} {
+		out, err := ruleset(t, args...)
+		if err == nil || out != "" || !strings.Contains(err.Error(), "reported checks are not enabled for this organization") || !strings.Contains(err.Error(), "has an unsupported source") {
+			t.Fatalf("%v: %q %v", args, out, err)
+		}
+	}
+	// A refusal that names another check is not put down to reported checks being off.
+	s.noReported, s.refusal = false, connect.CodeInvalidArgument
+	if _, err := ruleset(t, "edit", "rs_1", "--name", "Renamed"); err == nil || strings.Contains(err.Error(), "reported checks are not enabled") {
+		t.Fatalf("other refusal: %v", err)
+	}
+	if s.writes != writes {
+		t.Fatal("a refused save was stored")
 	}
 }
