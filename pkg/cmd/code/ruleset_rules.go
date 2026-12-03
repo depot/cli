@@ -11,10 +11,14 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// ruleTypes are the rule type names of the API, which are GitHub's.
-var ruleTypes = []string{"required_status_checks", "pull_request", "non_fast_forward", "deletion", "creation", "update", "merge_queue"}
+// ruleTypes are the rule type names of the API: GitHub's, except merge_request, which GitHub calls pull_request.
+var ruleTypes = []string{"required_status_checks", "merge_request", "non_fast_forward", "deletion", "creation", "update", "merge_queue"}
 
+// ruleTypeOf is the rule type a typed name means; GitHub's name for the review rule is taken as ours.
 func ruleTypeOf(name string) string {
+	if name == "pull_request" {
+		name = "merge_request"
+	}
 	for _, t := range ruleTypes {
 		if name == t {
 			return t
@@ -27,8 +31,8 @@ func ruleType(r *code.RulesetRule) string {
 	switch r.GetRule().(type) {
 	case *code.RulesetRule_RequiredStatusChecks:
 		return "required_status_checks"
-	case *code.RulesetRule_PullRequest:
-		return "pull_request"
+	case *code.RulesetRule_PullRequest, *code.RulesetRule_MergeRequest:
+		return "merge_request"
 	case *code.RulesetRule_NonFastForward:
 		return "non_fast_forward"
 	case *code.RulesetRule_Deletion:
@@ -41,6 +45,16 @@ func ruleType(r *code.RulesetRule) string {
 		return "merge_queue"
 	}
 	return ""
+}
+
+// asSent moves a review rule read from a file under GitHub's name, pull_request, into the merge_request field. Every
+// API reads that field and an older one drops the other (DEP-9590).
+func asSent(r *code.Ruleset) {
+	for _, rule := range r.GetRules() {
+		if named, ok := rule.Rule.(*code.RulesetRule_PullRequest); ok {
+			rule.Rule = &code.RulesetRule_MergeRequest{MergeRequest: named.PullRequest}
+		}
+	}
 }
 
 func withoutRule(rules []*code.RulesetRule, name string) []*code.RulesetRule {
@@ -191,6 +205,7 @@ func (f *rulesetFlags) build(cmd *cobra.Command, base *code.Ruleset) (*code.Rule
 		}
 		r = fromFile
 	}
+	asSent(r)
 	if cmd.Flags().Changed("name") {
 		r.Name = f.name
 	}
@@ -236,11 +251,11 @@ func (f *rulesetFlags) build(cmd *cobra.Command, base *code.Ruleset) (*code.Rule
 		r.Rules = setRule(r.Rules, &code.RulesetRule{Rule: &code.RulesetRule_RequiredStatusChecks{RequiredStatusChecks: rule}})
 	}
 	if anyChanged(cmd, pullRequestFlags...) {
-		rule, err := f.pullRequest(cmd, findRule(r.Rules, "pull_request").GetPullRequest())
+		rule, err := f.pullRequest(cmd, findRule(r.Rules, "merge_request").GetMergeRequest())
 		if err != nil {
 			return nil, err
 		}
-		r.Rules = setRule(r.Rules, &code.RulesetRule{Rule: &code.RulesetRule_PullRequest{PullRequest: rule}})
+		r.Rules = setRule(r.Rules, &code.RulesetRule{Rule: &code.RulesetRule_MergeRequest{MergeRequest: rule}})
 	}
 	for _, p := range presenceRules {
 		if !cmd.Flags().Changed(p.flag) {
@@ -311,10 +326,10 @@ func (f *rulesetFlags) statusChecks(cmd *cobra.Command, current *code.RequiredSt
 	return rule, nil
 }
 
-func (f *rulesetFlags) pullRequest(cmd *cobra.Command, current *code.PullRequestRule) (*code.PullRequestRule, error) {
-	rule := &code.PullRequestRule{}
+func (f *rulesetFlags) pullRequest(cmd *cobra.Command, current *code.MergeRequestRule) (*code.MergeRequestRule, error) {
+	rule := &code.MergeRequestRule{}
 	if current != nil {
-		rule = proto.Clone(current).(*code.PullRequestRule)
+		rule = proto.Clone(current).(*code.MergeRequestRule)
 	}
 	flags := cmd.Flags()
 	if flags.Changed("required-approvals") {
@@ -334,9 +349,9 @@ func (f *rulesetFlags) pullRequest(cmd *cobra.Command, current *code.PullRequest
 		for _, method := range f.methods {
 			switch method {
 			case "merge":
-				rule.AllowedMergeMethods = append(rule.AllowedMergeMethods, code.PullRequestRule_MERGE_METHOD_MERGE)
+				rule.AllowedMergeMethods = append(rule.AllowedMergeMethods, code.MergeRequestRule_MERGE_METHOD_MERGE)
 			case "squash":
-				rule.AllowedMergeMethods = append(rule.AllowedMergeMethods, code.PullRequestRule_MERGE_METHOD_SQUASH)
+				rule.AllowedMergeMethods = append(rule.AllowedMergeMethods, code.MergeRequestRule_MERGE_METHOD_SQUASH)
 			default:
 				return nil, fmt.Errorf("--allow-merge-method must be merge or squash")
 			}
@@ -405,7 +420,7 @@ func ruleDetail(rule *code.RulesetRule) string {
 			parts = append(parts, fmt.Sprintf("%s (%s)", clean(check.Context), kind))
 		}
 	}
-	if pr := rule.GetPullRequest(); pr != nil {
+	if pr := rule.GetMergeRequest(); pr != nil {
 		approvals := fmt.Sprintf("%d approvals", pr.RequiredApprovingReviewCount)
 		if pr.RequiredApprovingReviewCount == 1 {
 			approvals = "1 approval"

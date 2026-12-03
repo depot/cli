@@ -132,7 +132,7 @@ func TestRulesetCreateEditDisableAndDelete(t *testing.T) {
 	out, err := ruleset(t, "create", "--name", "Protect main", "--require-check", "CI", "--require-job", "CI / Test", "--require-agent-check", "Security",
 		"--required-approvals", "1", "--dismiss-stale-reviews", "--allow-merge-method", "squash", "--block-force-push", "--block-deletion")
 	want := "Created ruleset rs_1\nProtect main (rs_1)\nEnforcement: disabled\nBranches: ~DEFAULT_BRANCH\nBypass: organization owners, on the record\nRules:\n" +
-		"  required_status_checks: CI (workflow), CI / Test (job), Security (agent check)\n  pull_request: 1 approval, dismiss stale reviews on push, allows squash\n  non_fast_forward\n  deletion\n"
+		"  required_status_checks: CI (workflow), CI / Test (job), Security (agent check)\n  merge_request: 1 approval, dismiss stale reviews on push, allows squash\n  non_fast_forward\n  deletion\n"
 	if err != nil || out != want {
 		t.Fatalf("create:\n%s\n%v\nwant:\n%s", out, err, want)
 	}
@@ -144,7 +144,7 @@ func TestRulesetCreateEditDisableAndDelete(t *testing.T) {
 	// An edit keeps everything it does not name: one flag of a rule changes that setting only.
 	out, err = ruleset(t, "edit", "rs_1", "--enforcement", "active", "--required-approvals", "2", "--require-check", "Build", "--remove-rule", "deletion", "--exclude", "refs/heads/wip")
 	if err != nil || !strings.Contains(out, "Enforcement: active\nBranches: ~DEFAULT_BRANCH (except refs/heads/wip)\n") ||
-		!strings.Contains(out, "required_status_checks: CI / Test (job), Security (agent check), Build (workflow)\n  pull_request: 2 approvals, dismiss stale reviews on push, allows squash\n  non_fast_forward\n") ||
+		!strings.Contains(out, "required_status_checks: CI / Test (job), Security (agent check), Build (workflow)\n  merge_request: 2 approvals, dismiss stale reviews on push, allows squash\n  non_fast_forward\n") ||
 		strings.Contains(out, "deletion") {
 		t.Fatalf("edit: %q %v", out, err)
 	}
@@ -438,5 +438,54 @@ func TestRulesetRequiresAReportedCheck(t *testing.T) {
 	}
 	if s.writes != writes {
 		t.Fatal("a refused save was stored")
+	}
+}
+
+// The review rule is named merge_request. GitHub's name, pull_request, is read wherever a type is typed or a file
+// names it, and is never sent: an API from before DEP-9590 drops the field that carries it.
+func TestRulesetReviewRuleUnderEitherName(t *testing.T) {
+	s := newRulesetAPI(t)
+	review := func() *code.RulesetRule {
+		return &code.RulesetRule{Rule: &code.RulesetRule_MergeRequest{MergeRequest: &code.MergeRequestRule{RequiredApprovingReviewCount: 2, DismissStaleReviewsOnPush: true}}}
+	}
+	s.rulesets = []*code.Ruleset{{Id: "rs_1", RepositoryId: "repo1", Name: "Protect main"}}
+	for _, typed := range []string{"pull_request", "merge_request"} {
+		s.rulesets[0].Rules = []*code.RulesetRule{review(), {Rule: &code.RulesetRule_Deletion{}}}
+		out, err := ruleset(t, "view", "rs_1")
+		if err != nil || !strings.Contains(out, "  merge_request: 2 approvals, dismiss stale reviews on push\n") || strings.Contains(out, "pull_request") {
+			t.Fatalf("view: %q %v", out, err)
+		}
+		if out, err = ruleset(t, "view", "rs_1", "--output", "json"); err != nil || !strings.Contains(out, `"mergeRequest"`) || strings.Contains(out, `"pullRequest"`) {
+			t.Fatalf("view as JSON: %q %v", out, err)
+		}
+		if out, err = ruleset(t, "edit", "rs_1", "--remove-rule", typed); err != nil || strings.Contains(out, "merge_request") || len(s.rulesets[0].Rules) != 1 {
+			t.Fatalf("--remove-rule %s: %q %v", typed, out, err)
+		}
+	}
+	for i, field := range []string{"pullRequest", "mergeRequest", "pull_request", "merge_request"} {
+		file := filepath.Join(t.TempDir(), "ruleset.json")
+		if err := os.WriteFile(file, []byte(`{"name":"From a file","rules":[{"`+field+`":{"requiredApprovingReviewCount":2,"dismissStaleReviewsOnPush":true}}]}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out, err := ruleset(t, "create", "--file", file)
+		stored := s.rulesets[i+1].Rules
+		if err != nil || !strings.Contains(out, "  merge_request: 2 approvals, dismiss stale reviews on push\n") || len(stored) != 1 || stored[0].GetMergeRequest().GetRequiredApprovingReviewCount() != 2 {
+			t.Fatalf("file naming %s: %q %v %v", field, out, err, stored)
+		}
+		// A flag of the rule changes that setting of the rule the file named, and leaves one rule.
+		out, err = ruleset(t, "create", "--file", file, "--required-approvals", "3")
+		stored = s.rulesets[len(s.rulesets)-1].Rules
+		if err != nil || len(stored) != 1 || stored[0].GetMergeRequest().GetRequiredApprovingReviewCount() != 3 || !stored[0].GetMergeRequest().GetDismissStaleReviewsOnPush() {
+			t.Fatalf("file naming %s with a flag: %q %v %v", field, out, err, stored)
+		}
+		s.rulesets = s.rulesets[:len(s.rulesets)-1]
+	}
+	both := filepath.Join(t.TempDir(), "both.json")
+	if err := os.WriteFile(both, []byte(`{"name":"Both","rules":[{"pullRequest":{}},{"mergeRequest":{}}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writes := s.writes
+	if out, err := ruleset(t, "create", "--file", both); err == nil || !strings.Contains(err.Error(), "keep one") || s.writes != writes {
+		t.Fatalf("a file naming the review rule both ways was saved: %q %v", out, err)
 	}
 }

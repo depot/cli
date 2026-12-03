@@ -23,7 +23,7 @@ func unmetRules(outcome code.RuleResults_Outcome) *code.RuleResults {
 
 const unmetLines = "  Protect  main / required_status_checks: Ruleset \"Protect main\" requires check \"CI\", which failed\n" +
 	"  Protect  main / required_status_checks: check missing: Build\n" +
-	"  Protect main / pull_request: 1 of 2 approvals\n"
+	"  Protect main / merge_request: 1 of 2 approvals\n"
 
 // rulesServer refuses every merge with the rule results in outcome, unless the request asks to bypass a bypassable one.
 func rulesServer(t *testing.T, head string, outcome *code.RuleResults_Outcome) *[]*code.MergeMergeRequestWithMethodRequest {
@@ -132,7 +132,7 @@ func TestViewShowsWhatTheRulesSay(t *testing.T) {
 		{&code.MergeRequestActor{Kind: code.MergeRequestActor_KIND_AGENT, Id: "member:user_1", OnBehalfOf: &code.MergeRequestActor{Kind: code.MergeRequestActor_KIND_USER, Id: "user_1"}}, ", by agent member:user_1, for user user_1"},
 		{&code.MergeRequestActor{Kind: code.MergeRequestActor_KIND_ORGANIZATION_TOKEN, Id: "token_1"}, ", by organization token token_1"},
 	} {
-		if text := bypassText(bypass, c.by); text != "Rules: merged past unmet rules"+c.want+"\n  Protect main / pull_request\n" {
+		if text := bypassText(bypass, c.by); text != "Rules: merged past unmet rules"+c.want+"\n  Protect main / merge_request\n" {
 			t.Fatalf("%q", text)
 		}
 	}
@@ -145,5 +145,18 @@ func TestViewShowsWhatTheRulesSay(t *testing.T) {
 	}
 	if text := rulesText(&code.RuleResults{Outcome: code.RuleResults_OUTCOME_ALLOWED}); text != "" {
 		t.Fatalf("a branch no ruleset covers printed %q", text)
+	}
+}
+
+// The API names the review rule pull_request before DEP-9590 and merge_request after; both print as merge_request.
+func TestRuleTypePrintsTheReviewRuleUnderOneName(t *testing.T) {
+	for typed, want := range map[string]string{"pull_request": "merge_request", "merge_request": "merge_request", "deletion": "deletion", "a\x1bb": "a b"} {
+		if got := ruleTypeName(typed); got != want {
+			t.Fatalf("%q printed as %q, want %q", typed, got, want)
+		}
+		results := &code.RuleResults{Outcome: code.RuleResults_OUTCOME_REFUSED, RulesApplied: true, Results: []*code.RuleResult{{RulesetName: "Protect main", RuleType: typed, Unmet: []*code.UnmetRequirement{{Message: "short"}}}}}
+		if text := unmetText(results); !strings.Contains(text, "  Protect main / "+want+": short\n") {
+			t.Fatalf("%q: %q", typed, text)
+		}
 	}
 }

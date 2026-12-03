@@ -460,10 +460,17 @@ func readRulesetFile(cmd *cobra.Command, path string) (*code.Ruleset, error) {
 		return nil, fmt.Errorf("--file %q is not a ruleset as `depot code ruleset view --output json` prints it: %w", path, err)
 	}
 	// A rule of a type this build does not know prints as {} and would be dropped by the save.
+	names := map[bool]bool{}
 	for i, rule := range ruleset.Rules {
 		if ruleType(rule) == "" {
 			return nil, fmt.Errorf("--file %q: rule %d has no type this version of the CLI knows; upgrade the CLI before saving this ruleset from a file", path, i+1)
 		}
+		if ruleType(rule) == "merge_request" {
+			names[rule.GetPullRequest() != nil] = true
+		}
+	}
+	if len(names) == 2 {
+		return nil, fmt.Errorf("--file %q names the review rule as both mergeRequest and pullRequest; keep one", path)
 	}
 	return ruleset, nil
 }
