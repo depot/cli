@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -16,16 +15,7 @@ import (
 )
 
 // noReviews reports whether the API does not serve reviews: the organization has them off, or the API predates them.
-// An API that predates the review service answers 404 "Route ... not found", which arrives as an unknown error.
-func noReviews(err error) bool {
-	var failure *connect.Error
-	if !errors.As(err, &failure) {
-		return false
-	}
-	message := failure.Message()
-	missingRoute := failure.Code() == connect.CodeUnknown && strings.HasPrefix(message, "Route ") && strings.HasSuffix(message, " not found")
-	return failure.Code() == connect.CodeUnimplemented || missingRoute
-}
+func noReviews(err error) bool { return api.Unserved(err) }
 
 // reviewsUnavailable says so when err is noReviews; nothing names what the command did not do.
 func reviewsUnavailable(err error, nothing string) error {
