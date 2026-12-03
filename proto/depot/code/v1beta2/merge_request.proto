@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package depot.code.v1beta2;
 
+import "depot/code/v1beta2/ruleset.proto";
 import "google/protobuf/timestamp.proto";
 
 // Merge requests on Depot Code repositories: a source branch proposed for merging into a base branch.
@@ -280,6 +281,13 @@ message GetMergeRequestResponse {
   // Actions this credential can perform on this merge request. Older servers leave this unset.
   // Permissions can change; mutations recheck authorization and the current revision.
   MergeRequestViewerPermissions viewer_permissions = 9;
+  // What the repository's active rulesets say about merging the current head, for this credential. `MergeMergeRequest`
+  // refuses with the same answer. Unset unless `includeReadiness` is set, the merge request is open and rulesets are
+  // available to the organization.
+  RuleResults rule_results = 10;
+  // The rules this merge request was merged past. Unset unless the merge request is merged, its merge was recorded
+  // as a bypass and rulesets are available to the organization.
+  RuleBypass rule_bypass = 11;
 }
 
 // Current state of a Depot CI workflow or an agent check on a commit.
@@ -468,11 +476,19 @@ message MergeMergeRequestWithMethodRequest {
   // Expected destination branch name. For example, "main". A mismatch with the merge request's destination
   // branch returns Aborted without merging. Leave unset to merge into the merge request's current destination.
   optional string expected_base_ref = 6;
+  // Whether to merge past unmet rules. Only honored when `ruleResults.outcome` is bypass for this credential, and
+  // the merge is recorded as a bypass. Default: false.
+  bool bypass_rules = 7;
+  // Message of the commit the merge creates. Maximum: 12288 bytes; a longer one returns InvalidArgument. Leave unset for the default: for a merge commit,
+  // "Merge <source> into <destination>" then the title; for a squash, the title then the description.
+  optional string commit_message = 8;
 }
 
 message MergeMergeRequestWithMethodResponse {
   // The merged request, including its merge commit and merging user.
   MergeRequest merge_request = 1;
+  // True when the merge went past unmet rules and was recorded as a bypass.
+  bool rules_bypassed = 2;
 }
 
 message UpdateMergeRequestRequest {

@@ -35,6 +35,9 @@ func writeView(cmd *cobra.Command, response *code.GetMergeRequestResponse, revie
 	if err := writeReadiness(out, response.Readiness, org); err != nil {
 		return err
 	}
+	if _, err := io.WriteString(out, rulesText(response.RuleResults)+bypassText(response.RuleBypass)); err != nil {
+		return err
+	}
 	if _, err := io.WriteString(out, standingText(reviews, response.MergeRequest.HeadOid)); err != nil {
 		return err
 	}
