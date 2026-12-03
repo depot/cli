@@ -117,7 +117,7 @@ message RulesetRule {
     // Named checks must have passed on the commit that would reach the branch.
     RequiredStatusChecksRule required_status_checks = 1;
     // The branch changes only through a merge request that meets these requirements.
-    PullRequestRule pull_request = 2;
+    MergeRequestRule merge_request = 2;
     // The branch cannot be force pushed.
     NonFastForwardRule non_fast_forward = 3;
     // The branch cannot be deleted.
@@ -128,6 +128,8 @@ message RulesetRule {
     UpdateRule update = 6;
     // Merges reach the branch through the merge queue.
     MergeQueueRule merge_queue = 7;
+    // GitHub's name for `merge_request`: accepted when a ruleset is created or updated, never returned.
+    MergeRequestRule pull_request = 8;
   }
 }
 
@@ -158,7 +160,7 @@ message RequiredStatusChecksRule {
   bool do_not_enforce_on_create = 3;
 }
 
-message PullRequestRule {
+message MergeRequestRule {
   enum MergeMethod {
     MERGE_METHOD_UNSPECIFIED = 0;
     // A two-parent merge commit.
@@ -213,7 +215,7 @@ message RuleResult {
   string ruleset_id = 1;
   // Name of the ruleset the rule belongs to.
   string ruleset_name = 2;
-  // Rule type. Can be "required_status_checks", "pull_request", "non_fast_forward", "deletion", "creation",
+  // Rule type. Can be "required_status_checks", "merge_request", "non_fast_forward", "deletion", "creation",
   // "update", or "merge_queue".
   string rule_type = 3;
   // True when nothing of the rule is unmet.

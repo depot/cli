@@ -47,7 +47,7 @@ func unmetText(results *code.RuleResults) string {
 		if result.Met {
 			continue
 		}
-		where := fmt.Sprintf("  %s / %s", printable(result.RulesetName), printable(result.RuleType))
+		where := fmt.Sprintf("  %s / %s", printable(result.RulesetName), ruleTypeName(result.RuleType))
 		if len(result.Unmet) == 0 {
 			fmt.Fprintf(&b, "%s: unmet\n", where)
 		}
@@ -99,7 +99,15 @@ func bypassText(bypass *code.RuleBypass, by *code.MergeRequestActor) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Rules: merged past unmet rules%s\n", bypassedBy(by))
 	for _, rule := range bypass.Rules {
-		fmt.Fprintf(&b, "  %s / %s\n", printable(rule.RulesetName), printable(rule.RuleType))
+		fmt.Fprintf(&b, "  %s / %s\n", printable(rule.RulesetName), ruleTypeName(rule.RuleType))
 	}
 	return b.String()
+}
+
+// ruleTypeName prints a rule type. An API from before DEP-9590 names the review rule pull_request; this CLI says merge_request.
+func ruleTypeName(name string) string {
+	if name == "pull_request" {
+		name = "merge_request"
+	}
+	return printable(name)
 }
