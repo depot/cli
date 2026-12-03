@@ -152,8 +152,9 @@ func newReview(o *options) *cobra.Command {
 			if !mergeOID.MatchString(head) {
 				return fmt.Errorf("API returned no valid merge request head")
 			}
-			if base != "" && base != mr.BaseOid {
-				return fmt.Errorf("the merge request base is no longer %s; nothing was submitted. Read the diff again and review it", base)
+			// The API compares the base the reviewer read with the current one, and still answers a repeat of a stored review.
+			if base == "" {
+				base = mr.BaseOid
 			}
 			if key == "" {
 				var random [16]byte
@@ -182,7 +183,7 @@ func newReview(o *options) *cobra.Command {
 			if pending {
 				retry = fmt.Sprintf("--pending-review-id %s --request-key %s --expected-head-oid %s", pendingID, key, head)
 			}
-			submit := &code.SubmitReviewRequest{MergeRequestId: mr.Id, Verdict: verdict, Body: text, ExpectedHeadOid: head, RequestKey: key, PendingReviewId: pendingID, LineComments: reviewLineComments(lines, head, mr.BaseOid)}
+			submit := &code.SubmitReviewRequest{MergeRequestId: mr.Id, Verdict: verdict, Body: text, ExpectedHeadOid: head, RequestKey: key, PendingReviewId: pendingID, LineComments: reviewLineComments(lines, head, base)}
 			response, err := api.NewMergeRequestReviewClient().SubmitReview(cmd.Context(), request(o, submit))
 			switch {
 			case noReviews(err):
@@ -236,7 +237,7 @@ func newReview(o *options) *cobra.Command {
 	cmd.Flags().StringVar(&linesFile, "line-comments", "", `JSON file of comments on lines of the diff, written with the review ("-" reads standard input)`)
 	cmd.MarkFlagsMutuallyExclusive("line-comments", "pending")
 	cmd.MarkFlagsMutuallyExclusive("line-comments", "pending-review-id")
-	cmd.Flags().StringVar(&base, "expected-base-oid", "", "With --line-comments, the stored baseOid of the diff you read; a moved base is refused")
+	cmd.Flags().StringVar(&base, "expected-base-oid", "", "With --line-comments, the stored baseOid of the diff you read (defaults to the current one); the API refuses a moved base")
 	cmd.Flags().StringVar(&head, "expected-head-oid", "", "Review only this source commit; a moved head is refused")
 	cmd.Flags().StringVar(&key, "request-key", "", "Retry key (generated when omitted; reuse it after an uncertain response)")
 	return cmd
