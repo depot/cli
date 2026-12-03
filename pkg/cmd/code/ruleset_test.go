@@ -426,6 +426,11 @@ func TestRulesetRequiresAReportedCheck(t *testing.T) {
 			t.Fatalf("%v: %q %v", args, out, err)
 		}
 	}
+	// A refusal that names another check is not put down to reported checks being off.
+	s.noReported, s.refusal = false, connect.CodeInvalidArgument
+	if _, err := ruleset(t, "edit", "rs_1", "--name", "Renamed"); err == nil || strings.Contains(err.Error(), "reported checks are not enabled") {
+		t.Fatalf("other refusal: %v", err)
+	}
 	if s.writes != writes {
 		t.Fatal("a refused save was stored")
 	}

@@ -1,11 +1,11 @@
 package code
 
 import (
-	"connectrpc.com/connect"
 	"fmt"
 	"strings"
 	"unicode"
 
+	"connectrpc.com/connect"
 	code "github.com/depot/cli/pkg/proto/depot/code/v1beta2"
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/proto"
@@ -266,7 +266,7 @@ func reportedUnavailable(err error, r *code.Ruleset) error {
 		return err
 	}
 	for _, check := range findRule(r.Rules, "required_status_checks").GetRequiredStatusChecks().GetRequiredStatusChecks() {
-		if check.Source == code.RequiredStatusChecksRule_StatusCheck_SOURCE_REPORTED {
+		if check.Source == code.RequiredStatusChecksRule_StatusCheck_SOURCE_REPORTED && strings.Contains(err.Error(), fmt.Sprintf(`"%s" has an unsupported source`, check.Context)) {
 			return fmt.Errorf("reported checks are not enabled for this organization, so a ruleset cannot require one; nothing was saved: %w", err)
 		}
 	}
