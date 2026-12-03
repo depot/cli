@@ -17,6 +17,8 @@ type reviewServer struct {
 	current *code.MergeRequest
 	seen    []*code.SubmitReviewRequest
 	refusal connect.Code
+	// older is an API from before line comments: it stores the review and drops them.
+	older bool
 }
 
 func newReviewServer(t *testing.T, head string) *reviewServer {
@@ -32,7 +34,11 @@ func newReviewServer(t *testing.T, head string) *reviewServer {
 		if s.refusal != 0 {
 			return nil, connect.NewError(s.refusal, fmt.Errorf("refused"))
 		}
-		return &code.SubmitReviewResponse{Review: &code.Review{Id: "rev_1", MergeRequestId: req.MergeRequestId, HeadOid: req.ExpectedHeadOid, Verdict: req.Verdict, Body: req.Body, State: code.Review_STATE_SUBMITTED}}, nil
+		review := &code.Review{Id: "rev_1", MergeRequestId: req.MergeRequestId, HeadOid: req.ExpectedHeadOid, Verdict: req.Verdict, Body: req.Body, State: code.Review_STATE_SUBMITTED}
+		if !s.older {
+			review.LineCommentCount = int32(len(req.LineComments))
+		}
+		return &code.SubmitReviewResponse{Review: review}, nil
 	})
 	return s
 }
