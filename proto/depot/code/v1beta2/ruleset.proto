@@ -141,6 +141,9 @@ message RequiredStatusChecksRule {
       SOURCE_JOB = 2;
       // An agent check, named by its agent's name.
       SOURCE_AGENT_CHECK = 3;
+      // A check reported to Depot from outside, by an installed app or an organization token, named as it was
+      // reported. Reporters that share a name are one check: each one's latest result must have passed.
+      SOURCE_REPORTED = 4;
     }
     // Name of the check that must pass. For example, "CI" or "CI / Test".
     string context = 1;

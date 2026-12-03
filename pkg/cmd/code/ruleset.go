@@ -314,7 +314,7 @@ A required check that has never run on a commit blocks every merge into the bran
 			}
 			res, err := api.NewRulesetClient().CreateRepositoryRuleset(cmd.Context(), rulesetRequest(o, &code.CreateRepositoryRulesetRequest{RepositoryId: o.repo, Ruleset: ruleset}))
 			if err != nil {
-				return rulesetsUnavailable(err, "nothing was created")
+				return rulesetsUnavailable(reportedUnavailable(err, ruleset), "nothing was created")
 			}
 			if res.Msg.Ruleset == nil || res.Msg.Ruleset.Id == "" {
 				return fmt.Errorf("API did not confirm the ruleset; run `depot code ruleset list` before retrying")
@@ -386,7 +386,7 @@ Disable a ruleset with --enforcement disabled: it stays stored and refuses nothi
 			}
 			res, err := api.NewRulesetClient().UpdateRepositoryRuleset(cmd.Context(), rulesetRequest(o, &code.UpdateRepositoryRulesetRequest{RepositoryId: o.repo, RulesetId: id, Ruleset: ruleset}))
 			if err != nil {
-				return rulesetsUnavailable(err, "nothing was changed")
+				return rulesetsUnavailable(reportedUnavailable(err, ruleset), "nothing was changed")
 			}
 			if res.Msg.Ruleset == nil || res.Msg.Ruleset.Id != id {
 				return fmt.Errorf("API did not confirm the change; run `depot code ruleset view %s` before retrying", id)

@@ -1,6 +1,7 @@
 package code
 
 import (
+	"connectrpc.com/connect"
 	"fmt"
 	"strings"
 	"unicode"
@@ -80,7 +81,7 @@ func ownerBypass() *code.RulesetBypassActor {
 type rulesetFlags struct {
 	file, name, enforcement               string
 	include, exclude                      []string
-	checks, jobs, agentChecks             []string
+	checks, jobs, agentChecks, reported   []string
 	approvals                             uint32
 	dismissStale, lastPush, threads       bool
 	methods                               []string
@@ -110,7 +111,7 @@ var presenceRules = []struct {
 }
 
 var (
-	checkFlags       = []string{"require-check", "require-job", "require-agent-check"}
+	checkFlags       = []string{"require-check", "require-job", "require-agent-check", "require-reported-check"}
 	pullRequestFlags = []string{"required-approvals", "dismiss-stale-reviews", "require-last-push-approval", "require-thread-resolution", "allow-merge-method"}
 )
 
@@ -125,6 +126,7 @@ func (f *rulesetFlags) register(cmd *cobra.Command) {
 	flags.StringArrayVar(&f.checks, "require-check", nil, "Depot CI workflow that must pass, by workflow name (repeatable)")
 	flags.StringArrayVar(&f.jobs, "require-job", nil, `Depot CI job that must pass, as "<workflow name> / <job name>" (repeatable)`)
 	flags.StringArrayVar(&f.agentChecks, "require-agent-check", nil, "Agent check that must pass, by agent name (repeatable)")
+	flags.StringArrayVar(&f.reported, "require-reported-check", nil, "Check reported to Depot from outside that must pass, by the name it is reported under (repeatable)")
 	flags.Uint32Var(&f.approvals, "required-approvals", 0, "Approvals a merge request needs; the author's own does not count")
 	flags.BoolVar(&f.dismissStale, "dismiss-stale-reviews", false, "Stop counting an approval when the source branch gets a new commit")
 	flags.BoolVar(&f.lastPush, "require-last-push-approval", false, "Require the newest push to be approved by someone other than its pusher")
@@ -258,6 +260,19 @@ func checkSource(check *code.RequiredStatusChecksRule_StatusCheck) code.Required
 	return check.Source
 }
 
+// reportedUnavailable names the cause when the API refuses a reported check: it takes that source only where reported checks are on.
+func reportedUnavailable(err error, r *code.Ruleset) error {
+	if connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "has an unsupported source") {
+		return err
+	}
+	for _, check := range findRule(r.Rules, "required_status_checks").GetRequiredStatusChecks().GetRequiredStatusChecks() {
+		if check.Source == code.RequiredStatusChecksRule_StatusCheck_SOURCE_REPORTED {
+			return fmt.Errorf("reported checks are not enabled for this organization, so a ruleset cannot require one; nothing was saved: %w", err)
+		}
+	}
+	return err
+}
+
 // statusChecks replaces the checks of each source whose flag was passed and keeps the others.
 func (f *rulesetFlags) statusChecks(cmd *cobra.Command, current *code.RequiredStatusChecksRule) (*code.RequiredStatusChecksRule, error) {
 	rule := &code.RequiredStatusChecksRule{}
@@ -272,6 +287,7 @@ func (f *rulesetFlags) statusChecks(cmd *cobra.Command, current *code.RequiredSt
 		{"require-check", f.checks, code.RequiredStatusChecksRule_StatusCheck_SOURCE_WORKFLOW},
 		{"require-job", f.jobs, code.RequiredStatusChecksRule_StatusCheck_SOURCE_JOB},
 		{"require-agent-check", f.agentChecks, code.RequiredStatusChecksRule_StatusCheck_SOURCE_AGENT_CHECK},
+		{"require-reported-check", f.reported, code.RequiredStatusChecksRule_StatusCheck_SOURCE_REPORTED},
 	} {
 		if !cmd.Flags().Changed(source.flag) {
 			continue
@@ -381,6 +397,8 @@ func ruleDetail(rule *code.RulesetRule) string {
 				kind = "job"
 			case code.RequiredStatusChecksRule_StatusCheck_SOURCE_AGENT_CHECK:
 				kind = "agent check"
+			case code.RequiredStatusChecksRule_StatusCheck_SOURCE_REPORTED:
+				kind = "reported check"
 			}
 			parts = append(parts, fmt.Sprintf("%s (%s)", clean(check.Context), kind))
 		}
