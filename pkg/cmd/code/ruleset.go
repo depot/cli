@@ -1,6 +1,7 @@
 package code
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -18,6 +19,14 @@ import (
 
 const defaultBranchRef = "~DEFAULT_BRANCH"
 
+// branchPatternHelp is how --include and --exclude name branches, as GitHub's rulesets do.
+const branchPatternHelp = `--include and --exclude take full ref names (refs/heads/main), patterns, "~DEFAULT_BRANCH" or "~ALL".
+A pattern is matched against the whole ref name, so it starts with refs/heads/. In it, * and ? match within one
+part of the name and stop at a slash, [abc] matches one of the characters listed, and **/ stands for any number of
+parts, none included. refs/heads/release/* covers release/1.0 and not release/1.0/hotfix; refs/heads/release/**/*
+covers both. Quote patterns so the shell leaves them alone. A branch a ruleset both includes and excludes is left out.
+` + "`depot code ruleset branches`" + ` lists the branches a pattern selects now, before anything is saved.`
+
 func newRuleset() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "ruleset", Aliases: []string{"rulesets", "rs"}, Short: "Manage repository rulesets",
@@ -28,7 +37,7 @@ The repository is inferred from local Git remotes; pass --repo to name a Depot r
 Reading needs read access to the repository. Creating, editing and deleting need organization owner access.`,
 		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
-	cmd.AddCommand(newRulesetList(), newRulesetView(), newRulesetCreate(), newRulesetEdit(), newRulesetDelete())
+	cmd.AddCommand(newRulesetList(), newRulesetView(), newRulesetCreate(), newRulesetEdit(), newRulesetDelete(), newRulesetBranches())
 	for _, sub := range cmd.Commands() {
 		run := sub.RunE
 		sub.RunE = func(c *cobra.Command, args []string) error {
@@ -161,6 +170,80 @@ func newRulesetView() *cobra.Command {
 	return cmd
 }
 
+func newRulesetBranches() *cobra.Command {
+	o := &rulesetOptions{}
+	var include, exclude []string
+	cmd := &cobra.Command{Use: "branches [<ruleset-id>]", Short: "List the branches a ruleset or a pattern selects now", Args: cobra.MaximumNArgs(1),
+		Long: `List the branches of a repository that a ruleset's conditions select now. Nothing is saved.
+Name a ruleset to see what it covers, pass --include and --exclude to try patterns before saving them, or do both
+to try a change to that ruleset: each flag given replaces that list of the ruleset.
+At most 100 branches are listed; the count is of all of them.
+
+` + branchPatternHelp,
+		Example: `  # Which branches would this pattern cover?
+  depot code ruleset branches --include "refs/heads/release/**/*" --exclude "refs/heads/release/next"
+
+  # Which branches does a saved ruleset cover?
+  depot code ruleset branches <ruleset-id>`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 0 && !anyChanged(cmd, "include", "exclude") {
+				return fmt.Errorf("name a ruleset or pass --include or --exclude")
+			}
+			if err := errors.Join(nonBlank("include", include), nonBlank("exclude", exclude)); err != nil {
+				return err
+			}
+			if err := o.authenticate(cmd); err != nil {
+				return err
+			}
+			refs := &code.RulesetConditions_RefName{}
+			if len(args) == 1 {
+				id, err := rulesetID(args)
+				if err != nil {
+					return err
+				}
+				saved, err := o.get(cmd, id)
+				if err != nil {
+					return rulesetsUnavailable(err, "there is no ruleset to read")
+				}
+				if saved.GetConditions().GetRefName() != nil {
+					refs = proto.Clone(saved.Conditions.RefName).(*code.RulesetConditions_RefName)
+				}
+			}
+			if cmd.Flags().Changed("include") {
+				refs.Include = include
+			}
+			if cmd.Flags().Changed("exclude") {
+				refs.Exclude = exclude
+			}
+			res, err := api.NewRulesetClient().ListRulesetMatchingBranches(cmd.Context(), rulesetRequest(o, &code.ListRulesetMatchingBranchesRequest{
+				RepositoryId: o.repo, Conditions: &code.RulesetConditions{RefName: refs},
+			}))
+			if err != nil {
+				if api.Unserved(err) {
+					return fmt.Errorf("this API cannot list the branches a ruleset selects, or rulesets are not enabled for this organization; nothing was listed: %w", err)
+				}
+				return err
+			}
+			var b strings.Builder
+			for _, branch := range res.Msg.Branches {
+				fmt.Fprintln(&b, clean(branch))
+			}
+			if o.output != "json" {
+				note := fmt.Sprintf("%d branches selected", res.Msg.Total)
+				if shown := len(res.Msg.Branches); int(res.Msg.Total) > shown {
+					note += fmt.Sprintf(", the first %d shown", shown)
+				}
+				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), note)
+			}
+			return o.write(cmd, res.Msg, b.String())
+		},
+	}
+	o.flags(cmd)
+	cmd.Flags().StringArrayVar(&include, "include", nil, `Branch or pattern to select (repeatable), in the form "depot code ruleset create --include" takes`)
+	cmd.Flags().StringArrayVar(&exclude, "exclude", nil, "Branch or pattern to leave out (repeatable)")
+	return cmd
+}
+
 func (o *rulesetOptions) get(cmd *cobra.Command, id string) (*code.Ruleset, error) {
 	res, err := api.NewRulesetClient().GetRepositoryRuleset(cmd.Context(), rulesetRequest(o, &code.GetRepositoryRulesetRequest{RepositoryId: o.repo, RulesetId: id}))
 	if err != nil {
@@ -184,12 +267,17 @@ A ruleset from --file is stored disabled too, whatever the file says, and keeps 
 Store it disabled first, check the required check names against recent runs, then enable it with
 ` + "`depot code ruleset edit <ruleset-id> --enforcement active`" + `.
 
-A required check that has never run on a commit blocks every merge into the branch until it runs.`,
+A required check that has never run on a commit blocks every merge into the branch until it runs.
+
+` + branchPatternHelp,
 		Example: `  # Require the CI workflow and one approval on the default branch, enforced now
   depot code ruleset create --name "Protect main" --require-check CI --required-approvals 1 --enforcement active
 
-  # Block force pushes and deletion of release branches
+  # Block force pushes and deletion of release branches, one level deep: release/1.0 but not release/1.0/hotfix
   depot code ruleset create --name Releases --include "refs/heads/release/*" --block-force-push --block-deletion
+
+  # Every branch under release/ at any depth, except the ones under release/next/
+  depot code ruleset create --name Releases --include "refs/heads/release/**/*" --exclude "refs/heads/release/next/**/*" --block-push
 
   # Create a ruleset from a file written by ` + "`depot code ruleset view --output json`" + `
   depot code ruleset create --file ruleset.json`,
@@ -248,7 +336,9 @@ func newRulesetEdit() *cobra.Command {
 A flag for a rule replaces that rule's setting, and --remove-rule drops a whole rule.
 With --file the file is the whole ruleset as it should be stored, and flags apply on top of it.
 
-Disable a ruleset with --enforcement disabled: it stays stored and refuses nothing.`,
+Disable a ruleset with --enforcement disabled: it stays stored and refuses nothing.
+
+` + branchPatternHelp,
 		Example: `  # Enforce a ruleset that was stored disabled
   depot code ruleset edit <ruleset-id> --enforcement active
 

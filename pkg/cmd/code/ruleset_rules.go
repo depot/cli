@@ -101,7 +101,7 @@ var presenceRules = []struct {
 	{"block-creation", "creation", "Refuse creating a branch the ruleset applies to", func() *code.RulesetRule {
 		return &code.RulesetRule{Rule: &code.RulesetRule_Creation{Creation: &code.CreationRule{}}}
 	}},
-	{"block-push", "update", "Refuse changing the branch by a push", func() *code.RulesetRule {
+	{"block-push", "update", "Refuse changing an existing branch, by push or merge, except by those who can bypass", func() *code.RulesetRule {
 		return &code.RulesetRule{Rule: &code.RulesetRule_Update{Update: &code.UpdateRule{}}}
 	}},
 	{"require-merge-queue", "merge_queue", "Require merges to reach the branch through the merge queue", func() *code.RulesetRule {
@@ -119,8 +119,8 @@ func (f *rulesetFlags) register(cmd *cobra.Command) {
 	flags.StringVar(&f.file, "file", "", `Read the ruleset from a JSON file, as "view --output json" prints it ("-" reads standard input)`)
 	flags.StringVar(&f.name, "name", "", "Ruleset name, shown wherever a rule refuses a change")
 	flags.StringVar(&f.enforcement, "enforcement", "", "Whether the rules are enforced (active, disabled)")
-	flags.StringArrayVar(&f.include, "include", nil, `Branch the ruleset applies to (repeatable: a full ref name such as refs/heads/main, "~DEFAULT_BRANCH" or "~ALL")`)
-	flags.StringArrayVar(&f.exclude, "exclude", nil, "Branch left out of the ruleset, in the form --include takes (repeatable)")
+	flags.StringArrayVar(&f.include, "include", nil, `Branch the ruleset applies to (repeatable: a full ref name such as refs/heads/main, a pattern such as "refs/heads/release/*", "~DEFAULT_BRANCH" or "~ALL")`)
+	flags.StringArrayVar(&f.exclude, "exclude", nil, "Branch or pattern left out of the ruleset, in the form --include takes (repeatable)")
 	flags.BoolVar(&f.ownerBypass, "owner-bypass", true, "Let organization owners go past the rules, on the record")
 	flags.StringArrayVar(&f.checks, "require-check", nil, "Depot CI workflow that must pass, by workflow name (repeatable)")
 	flags.StringArrayVar(&f.jobs, "require-job", nil, `Depot CI job that must pass, as "<workflow name> / <job name>" (repeatable)`)
