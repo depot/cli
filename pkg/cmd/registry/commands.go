@@ -21,17 +21,18 @@ type options struct{ token, output string }
 func NewCmdRegistry() *cobra.Command {
 	o := &options{}
 	cmd := &cobra.Command{
-		Use: "registry", Short: "Manage container registry repositories, images, and policies", Args: cobra.NoArgs,
+		Use: "registry", Short: "Manage container registry repositories, images, policies, and shared upstreams", Args: cobra.NoArgs,
 		Long: `Manage the organization container registry. Requires an organization API token
 via --token or DEPOT_TOKEN. The token selects the organization. Commands return
-JSON; list commands return one page with pagination metadata.`,
+JSON. Repository, image, and token lists return one page with pagination metadata;
+shared upstream lists are unpaginated.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmd.Help()
 		},
 	}
 	cmd.PersistentFlags().StringVar(&o.token, "token", "", "Organization API token (or DEPOT_TOKEN)")
 	cmd.PersistentFlags().StringVarP(&o.output, "output", "o", "json", "Output format (json)")
-	cmd.AddCommand(repositoryCommands(o), imageCommands(o), tagCommands(o), tokenCommands(o), retentionCommands(o))
+	cmd.AddCommand(repositoryCommands(o), imageCommands(o), tagCommands(o), tokenCommands(o), retentionCommands(o), upstreamCommands(o))
 	return cmd
 }
 
@@ -148,9 +149,10 @@ func password(cmd *cobra.Command) (string, error) {
 
 // Keep credentials out of URL arguments and response metadata. The API decides
 // which upstream destinations are supported.
-func validateUpstreamURL(value string) error {
+func validateUpstreamURL(value, flagPrefix string) error {
+	urlFlag := "--" + flagPrefix + "url"
 	if strings.TrimSpace(value) == "" {
-		return fmt.Errorf("--upstream-url must not be empty")
+		return fmt.Errorf("%s must not be empty", urlFlag)
 	}
 	candidate := value
 	if !strings.Contains(candidate, "://") {
@@ -158,10 +160,10 @@ func validateUpstreamURL(value string) error {
 	}
 	parsed, err := url.Parse(candidate)
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
-		return fmt.Errorf("--upstream-url must be an HTTP(S) registry URL or hostname")
+		return fmt.Errorf("%s must be an HTTP(S) registry URL or hostname", urlFlag)
 	}
 	if parsed.User != nil {
-		return fmt.Errorf("do not include credentials in --upstream-url; use --upstream-username and --upstream-password-stdin")
+		return fmt.Errorf("do not include credentials in %s; use --%susername and --%spassword-stdin", urlFlag, flagPrefix, flagPrefix)
 	}
 	return nil
 }

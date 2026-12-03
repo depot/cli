@@ -1055,13 +1055,15 @@ depot pull-token --project <PROJECT_ID>
 
 ### `depot registry`
 
-Manage Depot Registry repositories, images, registry access tokens, and retention policies. Pass an **organization API token** with `--token` or
+Manage Depot Registry repositories, images, registry access tokens, retention policies,
+and shared upstream registries. Pass an **organization API token** with `--token` or
 `DEPOT_TOKEN`. The token selects the organization; project tokens, registry
 pull/push tokens, and interactive login credentials cannot authorize these operations.
 
 All commands return JSON. List commands return one page; use `--page` (starting
 at 1), `--page-size` (1–100), and `--query` to filter. Repository and image lists
-include `hasMore`; token lists include `totalCount`. Protobuf JSON represents 64-bit sizes as strings and image manifests as base64.
+include `hasMore`; token lists include `totalCount`. Shared upstream lists are unpaginated.
+Protobuf JSON represents 64-bit sizes as strings and image manifests as base64.
 
 ```bash
 depot registry repository list --query team/
@@ -1102,6 +1104,34 @@ Set exactly one positive `--keep-count` or `--keep-days`. Retention can delete
 older images. `get` returns the explicit policy, or `policy: null` when absent;
 it does not resolve inheritance. Deleting a policy removes that override, so an
 inherited policy may still apply. Quote `**` to address the organization default.
+
+Configure a shared upstream once, then reuse it for multiple repositories:
+
+```bash
+depot registry upstream list
+depot registry upstream create dockerhub --url https://registry-1.docker.io --username <username> --password-stdin
+depot registry repository create team/alpine --upstream-id <upstream-id> --upstream-repository library/alpine
+depot registry repository create team/alpine-mirror --upstream-id <upstream-id> --upstream-repository library/alpine
+```
+
+Supply the Docker Hub password or access token through stdin. The create response
+includes `upstreamRegistry.id`; use that value for `--upstream-id`. An agent can
+list connections, create one with credentials supplied through stdin, and create
+repositories using the returned ID without the Depot dashboard. Passwords are never
+returned in command output.
+
+```bash
+depot registry upstream update <upstream-id> --password-stdin
+depot registry upstream delete <upstream-id> --yes
+```
+
+Updates affect every repository that uses the shared connection. Omitted fields
+are preserved; an explicitly empty username or password clears that field.
+Deleting a shared upstream removes its repository mappings. The repositories remain.
+These commands manage shared registry connections; repository creation configures
+which upstream and remote repository a local repository uses.
+
+You can also create the upstream and repository together:
 
 ```bash
 depot registry repository create team/mirror --upstream-url https://ghcr.io --upstream-repository owner/image --keep-count 12
