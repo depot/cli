@@ -61,6 +61,7 @@ type MergeRequestReviewServiceClient interface {
 	// returns, and requesting changes withdraws it. The author of a merge request can only submit a comment review;
 	// an author's `ApproveMergeRequest` still records an approval and writes no review.
 	// Retry with the same `requestKey`: the review already stored is returned and nothing is written twice.
+	// Send `lineComments` to write the review and its comments on lines of the diff together.
 	SubmitReview(context.Context, *connect.Request[v1beta2.SubmitReviewRequest]) (*connect.Response[v1beta2.SubmitReviewResponse], error)
 	// Lists every review of a merge request, oldest first, with where each reviewer stands now.
 	ListReviews(context.Context, *connect.Request[v1beta2.ListReviewsRequest]) (*connect.Response[v1beta2.ListReviewsResponse], error)
@@ -178,6 +179,7 @@ type MergeRequestReviewServiceHandler interface {
 	// returns, and requesting changes withdraws it. The author of a merge request can only submit a comment review;
 	// an author's `ApproveMergeRequest` still records an approval and writes no review.
 	// Retry with the same `requestKey`: the review already stored is returned and nothing is written twice.
+	// Send `lineComments` to write the review and its comments on lines of the diff together.
 	SubmitReview(context.Context, *connect.Request[v1beta2.SubmitReviewRequest]) (*connect.Response[v1beta2.SubmitReviewResponse], error)
 	// Lists every review of a merge request, oldest first, with where each reviewer stands now.
 	ListReviews(context.Context, *connect.Request[v1beta2.ListReviewsRequest]) (*connect.Response[v1beta2.ListReviewsResponse], error)
