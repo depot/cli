@@ -1055,15 +1055,13 @@ depot pull-token --project <PROJECT_ID>
 
 ### `depot registry`
 
-Manage organization repositories, images, registry access tokens, retention policies,
-and upstream registries. Pass an **organization API token** with `--token` or
+Manage Depot Registry repositories, images, registry access tokens, and retention policies. Pass an **organization API token** with `--token` or
 `DEPOT_TOKEN`. The token selects the organization; project tokens, registry
 pull/push tokens, and interactive login credentials cannot authorize these operations.
 
 All commands return JSON. List commands return one page; use `--page` (starting
 at 1), `--page-size` (1–100), and `--query` to filter. Repository and image lists
-include `hasMore`; token lists include `totalCount`. Upstream lists are unpaginated.
-Protobuf JSON represents 64-bit sizes as strings and image manifests as base64.
+include `hasMore`; token lists include `totalCount`. Protobuf JSON represents 64-bit sizes as strings and image manifests as base64.
 
 ```bash
 depot registry repository list --query team/
@@ -1106,18 +1104,21 @@ it does not resolve inheritance. Deleting a policy removes that override, so an
 inherited policy may still apply. Quote `**` to address the organization default.
 
 ```bash
-depot registry upstream list
-depot registry upstream create public-images --url https://ghcr.io
-depot registry repository create team/mirror --upstream-id <id> --upstream-repository owner/image
-depot registry upstream update <id> --username robot --password-stdin < password.txt
-depot registry upstream delete <id> --yes
+depot registry repository create team/mirror --upstream-url https://ghcr.io --upstream-repository owner/image --keep-count 12
+depot registry repository create team/private --upstream-url https://ghcr.io --upstream-repository owner/private --upstream-username robot --upstream-password-stdin < password.txt
+depot registry repository create team/existing --upstream-id <upstream-id> --upstream-repository owner/image
 ```
 
-Use `--auth-type ecr --role-arn <arn>` when creating an ECR upstream. Passwords
-are accepted only through `--password-stdin`; responses report `hasPassword` and
-never return passwords. Updates preserve omitted fields. An explicit empty
-`--username=` or empty password input clears that field. Deletion and token
-revocation require `--yes`; retention updates require it too.
+Repository creation saves upstream configuration and optional retention settings in
+one operation. Use either `--upstream-url` to create an upstream or `--upstream-id`
+to select an existing one, together with `--upstream-repository`. A new upstream's
+display name defaults to the local repository name; override it with `--upstream-name`.
+
+Use `--upstream-auth-type ecr --upstream-role-arn <arn>` for ECR. Passwords are
+accepted only through `--upstream-password-stdin` and are never returned.
+Set one positive `--keep-count` or `--keep-days` to configure tagged-image retention
+at creation. Deletion, token revocation, and changes to existing retention policies
+require `--yes`.
 
 ### `depot version`
 

@@ -3,11 +3,10 @@ package registry
 import (
 	"fmt"
 	"regexp"
-	"strings"
 	"time"
 
-	v1 "buf.build/gen/go/depot/api/protocolbuffers/go/depot/registry/v1beta1"
 	"github.com/depot/cli/pkg/api"
+	v1 "github.com/depot/cli/pkg/proto/depot/registry/v1beta1"
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -139,113 +138,5 @@ func retentionCommands(o *options) *cobra.Command {
 		return write(cmd, resp)
 	}))
 	group.AddCommand(get, set, remove)
-	return group
-}
-
-func upstreamCommands(o *options) *cobra.Command {
-	group := &cobra.Command{Use: "upstream", Aliases: []string{"upstreams"}, Short: "Manage upstream registries"}
-	list := command("list", "List upstream registries (passwords are never returned)", 0, func(cmd *cobra.Command, args []string) error {
-		resp, err := call(cmd, o, &v1.ListUpstreamRegistriesRequest{}, api.NewSDKRegistryClient().ListUpstreamRegistries)
-		if err != nil {
-			return err
-		}
-		return write(cmd, resp)
-	})
-	var url, username, authType, role string
-	var fromStdin bool
-	create := command("create <name>", "Create an upstream registry", 1, func(cmd *cobra.Command, args []string) error {
-		if err := validateUpstreamURL(url); err != nil {
-			return err
-		}
-		req := &v1.CreateUpstreamRegistryRequest{Name: args[0], UpstreamUrl: url, Username: username}
-		switch authType {
-		case "basic":
-			req.AuthType = v1.UpstreamRegistryAuthType_UPSTREAM_REGISTRY_AUTH_TYPE_BASIC
-			if cmd.Flags().Changed("role-arn") {
-				return fmt.Errorf("--role-arn requires --auth-type ecr")
-			}
-		case "ecr":
-			req.AuthType = v1.UpstreamRegistryAuthType_UPSTREAM_REGISTRY_AUTH_TYPE_ECR
-			if strings.TrimSpace(role) == "" {
-				return fmt.Errorf("--role-arn is required for ECR")
-			}
-			if fromStdin || cmd.Flags().Changed("username") {
-				return fmt.Errorf("ECR uses a role, not username/password")
-			}
-			req.RoleArn = &role
-		default:
-			return fmt.Errorf("--auth-type must be basic or ecr")
-		}
-		if _, err := o.auth(); err != nil {
-			return err
-		}
-		if fromStdin {
-			var err error
-			req.Password, err = password(cmd)
-			if err != nil {
-				return err
-			}
-		}
-		resp, err := call(cmd, o, req, api.NewSDKRegistryClient().CreateUpstreamRegistry)
-		if err != nil {
-			return err
-		}
-		return write(cmd, resp)
-	})
-	create.Flags().StringVar(&url, "url", "", "Upstream registry URL (required)")
-	create.Flags().StringVar(&username, "username", "", "Basic-auth username")
-	create.Flags().StringVar(&authType, "auth-type", "basic", "Authentication type: basic or ecr")
-	create.Flags().StringVar(&role, "role-arn", "", "AWS role ARN for ECR")
-	create.Flags().BoolVar(&fromStdin, "password-stdin", false, "Read the password from stdin")
-	var updateURL, updateUsername, updateRole string
-	var updatePassword bool
-	update := command("update <upstream-id>", "Update only the specified upstream fields", 1, func(cmd *cobra.Command, args []string) error {
-		req := &v1.UpdateUpstreamRegistryRequest{UpstreamRegistryId: args[0]}
-		if cmd.Flags().Changed("url") {
-			if err := validateUpstreamURL(updateURL); err != nil {
-				return err
-			}
-			req.UpstreamUrl = &updateURL
-		}
-		if cmd.Flags().Changed("username") {
-			req.Username = &updateUsername
-		}
-		if cmd.Flags().Changed("role-arn") {
-			req.RoleArn = &updateRole
-		}
-		if req.UpstreamUrl == nil && req.Username == nil && req.RoleArn == nil && !updatePassword {
-			return fmt.Errorf("specify at least one field to update")
-		}
-		if _, err := o.auth(); err != nil {
-			return err
-		}
-		if updatePassword {
-			value, err := password(cmd)
-			if err != nil {
-				return err
-			}
-			req.Password = &value
-		}
-		resp, err := call(cmd, o, req, api.NewSDKRegistryClient().UpdateUpstreamRegistry)
-		if err != nil {
-			return err
-		}
-		return write(cmd, resp)
-	})
-	update.Flags().StringVar(&updateURL, "url", "", "New upstream URL")
-	update.Flags().StringVar(&updateUsername, "username", "", "New username (empty clears it)")
-	update.Flags().StringVar(&updateRole, "role-arn", "", "New AWS role ARN")
-	update.Flags().BoolVar(&updatePassword, "password-stdin", false, "Read a new password from stdin (empty clears it)")
-	remove := destructive(command("delete <upstream-id>", "Delete an upstream registry", 1, func(cmd *cobra.Command, args []string) error {
-		if err := confirm(cmd); err != nil {
-			return err
-		}
-		resp, err := call(cmd, o, &v1.DeleteUpstreamRegistryRequest{UpstreamRegistryId: args[0]}, api.NewSDKRegistryClient().DeleteUpstreamRegistry)
-		if err != nil {
-			return err
-		}
-		return write(cmd, resp)
-	}))
-	group.AddCommand(list, create, update, remove)
 	return group
 }

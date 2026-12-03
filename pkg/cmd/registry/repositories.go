@@ -2,9 +2,10 @@ package registry
 
 import (
 	"fmt"
+	"strings"
 
-	v1 "buf.build/gen/go/depot/api/protocolbuffers/go/depot/registry/v1beta1"
 	"github.com/depot/cli/pkg/api"
+	v1 "github.com/depot/cli/pkg/proto/depot/registry/v1beta1"
 	"github.com/spf13/cobra"
 )
 
@@ -22,20 +23,89 @@ func repositoryCommands(o *options) *cobra.Command {
 		return write(cmd, resp)
 	})
 	p.flags(list)
-	var upstreamID, upstreamRepository string
+	var upstreamID, upstreamRepository, upstreamURL, upstreamName, username, authType, roleARN string
+	var passwordStdin bool
+	var keepCount, keepDays int32
 	create := command("create <repository>", "Create a repository", 1, func(cmd *cobra.Command, args []string) error {
 		if err := validateRepository(args[0], false); err != nil {
 			return err
 		}
 		req := &v1.CreateRepositoryRequest{Repository: args[0]}
-		if cmd.Flags().Changed("upstream-id") || cmd.Flags().Changed("upstream-repository") {
-			if upstreamID == "" || upstreamRepository == "" {
-				return fmt.Errorf("--upstream-id and --upstream-repository must both be nonempty")
+		hasUpstream := false
+		for _, name := range []string{"upstream-id", "upstream-repository", "upstream-url", "upstream-name", "upstream-username", "upstream-auth-type", "upstream-role-arn", "upstream-password-stdin"} {
+			hasUpstream = hasUpstream || cmd.Flags().Changed(name)
+		}
+		if hasUpstream {
+			if upstreamID == "" && upstreamURL == "" {
+				return fmt.Errorf("--upstream-id or --upstream-url is required with upstream settings")
 			}
 			if err := validateRepository(upstreamRepository, false); err != nil {
-				return err
+				return fmt.Errorf("--upstream-repository: %w", err)
 			}
 			req.Upstream = &v1.RepositoryUpstream{UpstreamRegistryId: upstreamID, UpstreamRepository: upstreamRepository}
+			if upstreamID != "" {
+				for _, name := range []string{"upstream-name", "upstream-username", "upstream-auth-type", "upstream-role-arn", "upstream-password-stdin"} {
+					if cmd.Flags().Changed(name) {
+						return fmt.Errorf("--%s requires --upstream-url", name)
+					}
+				}
+			} else {
+				if err := validateUpstreamURL(upstreamURL); err != nil {
+					return err
+				}
+				if !strings.Contains(upstreamURL, "://") {
+					upstreamURL = "https://" + upstreamURL
+				}
+				name := upstreamName
+				if !cmd.Flags().Changed("upstream-name") {
+					name = args[0]
+				}
+				if strings.TrimSpace(name) == "" {
+					return fmt.Errorf("--upstream-name must not be empty")
+				}
+				registry := &v1.CreateUpstreamRegistryRequest{Name: name, UpstreamUrl: upstreamURL, Username: username}
+				switch authType {
+				case "basic":
+					registry.AuthType = v1.UpstreamRegistryAuthType_UPSTREAM_REGISTRY_AUTH_TYPE_BASIC
+					if cmd.Flags().Changed("upstream-role-arn") {
+						return fmt.Errorf("--upstream-role-arn requires --upstream-auth-type ecr")
+					}
+				case "ecr":
+					registry.AuthType = v1.UpstreamRegistryAuthType_UPSTREAM_REGISTRY_AUTH_TYPE_ECR
+					if strings.TrimSpace(roleARN) == "" {
+						return fmt.Errorf("--upstream-role-arn is required for ECR")
+					}
+					if passwordStdin || cmd.Flags().Changed("upstream-username") {
+						return fmt.Errorf("--upstream-username and --upstream-password-stdin cannot be used with --upstream-auth-type ecr")
+					}
+					registry.RoleArn = &roleARN
+				default:
+					return fmt.Errorf("--upstream-auth-type must be basic or ecr")
+				}
+				req.Upstream.Registry = registry
+			}
+		}
+		if cmd.Flags().Changed("keep-count") {
+			if keepCount < 1 {
+				return fmt.Errorf("--keep-count must be positive")
+			}
+			req.Retention = &v1.RepositoryRetentionSettings{KeepCount: &keepCount}
+		}
+		if cmd.Flags().Changed("keep-days") {
+			if keepDays < 1 {
+				return fmt.Errorf("--keep-days must be positive")
+			}
+			req.Retention = &v1.RepositoryRetentionSettings{KeepDays: &keepDays}
+		}
+		if _, err := o.auth(); err != nil {
+			return err
+		}
+		if passwordStdin {
+			value, err := password(cmd)
+			if err != nil {
+				return err
+			}
+			req.Upstream.Registry.Password = value
 		}
 		resp, err := call(cmd, o, req, api.NewSDKRegistryClient().CreateRepository)
 		if err != nil {
@@ -44,7 +114,23 @@ func repositoryCommands(o *options) *cobra.Command {
 		return write(cmd, resp)
 	})
 	create.Flags().StringVar(&upstreamID, "upstream-id", "", "Upstream registry ID for a pull-through repository")
-	create.Flags().StringVar(&upstreamRepository, "upstream-repository", "", "Repository path at the upstream registry")
+	create.Flags().StringVar(&upstreamRepository, "upstream-repository", "", "Repository path at the upstream registry (required with --upstream-id or --upstream-url)")
+	create.Long = "Create a repository with optional pull-through cache and retention settings in one operation."
+	create.Example = `  # Create a repository with retention
+  depot registry repository create team/app --keep-count 12
+
+  # Create a pull-through repository with credentials from stdin
+  depot registry repository create team/app --upstream-url registry.example.com --upstream-repository team/app --upstream-username <username> --upstream-password-stdin`
+	create.Flags().StringVar(&upstreamURL, "upstream-url", "", "Registry URL or hostname for a new upstream")
+	create.Flags().StringVar(&upstreamName, "upstream-name", "", "New upstream display name (defaults to repository)")
+	create.Flags().StringVar(&username, "upstream-username", "", "Basic-auth username for a new upstream")
+	create.Flags().StringVar(&authType, "upstream-auth-type", "basic", "Upstream authentication type (basic, ecr)")
+	create.Flags().StringVar(&roleARN, "upstream-role-arn", "", "AWS role ARN (required when --upstream-auth-type is ecr)")
+	create.Flags().BoolVar(&passwordStdin, "upstream-password-stdin", false, "Read the upstream password from stdin")
+	create.Flags().Int32Var(&keepCount, "keep-count", 0, "Number of tagged images to keep")
+	create.Flags().Int32Var(&keepDays, "keep-days", 0, "Maximum tagged-image age in days")
+	create.MarkFlagsMutuallyExclusive("keep-count", "keep-days")
+	create.MarkFlagsMutuallyExclusive("upstream-id", "upstream-url")
 	remove := destructive(command("delete <repository>", "Delete a repository and its images", 1, func(cmd *cobra.Command, args []string) error {
 		if err := validateRepository(args[0], false); err != nil {
 			return err

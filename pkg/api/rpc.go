@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"buf.build/gen/go/depot/api/connectrpc/go/depot/core/v1/corev1connect"
-	"buf.build/gen/go/depot/api/connectrpc/go/depot/registry/v1beta1/registryv1beta1connect"
 	"connectrpc.com/connect"
 	"github.com/depot/cli/pkg/proto/depot/agent/v1/agentv1connect"
 	"github.com/depot/cli/pkg/proto/depot/build/v1/buildv1connect"
@@ -20,6 +19,7 @@ import (
 	"github.com/depot/cli/pkg/proto/depot/cli/v1beta1/cliv1beta1connect"
 	"github.com/depot/cli/pkg/proto/depot/code/v1beta2/codev1beta2connect"
 	"github.com/depot/cli/pkg/proto/depot/git/v1/gitv1connect"
+	"github.com/depot/cli/pkg/proto/depot/registry/v1beta1/registryv1beta1connect"
 	"github.com/depot/cli/pkg/runtoken"
 	"golang.org/x/net/http2"
 )
