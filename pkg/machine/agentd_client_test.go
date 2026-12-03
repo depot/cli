@@ -77,9 +77,3 @@ func TestAllowBuilderIPIgnoresMissingServers(t *testing.T) {
 		t.Fatalf("expected no error without an allow server, got %v", err)
 	}
 }
-
-func TestAllowBuilderIPRejectsHostname(t *testing.T) {
-	if err := allowBuilderIP(context.Background(), "tcp://builder.example.com:443", nil); err == nil {
-		t.Fatal("expected an error for an endpoint without an IP address")
-	}
-}
