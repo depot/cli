@@ -13,32 +13,33 @@ type checkJSON struct {
 }
 
 type attemptJSON struct {
-	CheckID            string               `json:"check_id"`
-	AttemptID          string               `json:"attempt_id"`
-	AgentID            string               `json:"agent_id"`
-	AgentName          string               `json:"agent_name"`
-	Repo               *checksv1.Repository `json:"repo"`
-	Branch             string               `json:"branch"`
-	HeadSHA            string               `json:"head_sha"`
-	BaseSHA            string               `json:"base_sha"`
-	Status             string               `json:"status"`
-	Outcome            string               `json:"outcome"`
-	IsCurrent          bool                 `json:"is_current"`
-	CreatedAt          string               `json:"created_at"`
-	StartedAt          string               `json:"started_at"`
-	FinishedAt         string               `json:"finished_at"`
-	Result             json.RawMessage      `json:"result,omitempty"`
-	ResultJSON         string               `json:"result_json,omitempty"`
-	FailureCode        string               `json:"failure_code"`
-	FailureMessage     string               `json:"failure_message"`
-	ExecutionID        string               `json:"execution_id"`
-	SandboxID          string               `json:"sandbox_id"`
-	RuntimeSnapshotRef string               `json:"runtime_snapshot_ref"`
-	ModelID            string               `json:"model_id"`
-	HasSession         bool                 `json:"has_session"`
-	TranscriptStatus   string               `json:"transcript_status"`
-	Resolutions        []resolutionJSON     `json:"resolutions"`
-	PreviousReview     *previousReviewJSON  `json:"previous_review,omitempty"`
+	CheckID            string                  `json:"check_id"`
+	AttemptID          string                  `json:"attempt_id"`
+	AgentID            string                  `json:"agent_id"`
+	AgentName          string                  `json:"agent_name"`
+	Repo               *checksv1.Repository    `json:"repo"`
+	Branch             string                  `json:"branch"`
+	HeadSHA            string                  `json:"head_sha"`
+	BaseSHA            string                  `json:"base_sha"`
+	Status             string                  `json:"status"`
+	Outcome            string                  `json:"outcome"`
+	IsCurrent          bool                    `json:"is_current"`
+	CreatedAt          string                  `json:"created_at"`
+	StartedAt          string                  `json:"started_at"`
+	FinishedAt         string                  `json:"finished_at"`
+	Result             json.RawMessage         `json:"result,omitempty"`
+	ResultJSON         string                  `json:"result_json,omitempty"`
+	FailureCode        string                  `json:"failure_code"`
+	FailureMessage     string                  `json:"failure_message"`
+	ExecutionID        string                  `json:"execution_id"`
+	SandboxID          string                  `json:"sandbox_id"`
+	RuntimeSnapshotRef string                  `json:"runtime_snapshot_ref"`
+	ModelID            string                  `json:"model_id"`
+	HasSession         bool                    `json:"has_session"`
+	TranscriptStatus   string                  `json:"transcript_status"`
+	Resolutions        []resolutionJSON        `json:"resolutions"`
+	PreviousReview     *previousReviewJSON     `json:"previous_review,omitempty"`
+	People             []*checksv1.CheckPerson `json:"people"`
 }
 
 type resolutionJSON struct {
@@ -74,7 +75,7 @@ func attemptToJSON(a *checksv1.CheckAttempt) *attemptJSON {
 		CreatedAt: a.CreatedAt, StartedAt: a.StartedAt, FinishedAt: a.FinishedAt, ResultJSON: a.ResultJson,
 		FailureCode: a.FailureCode, FailureMessage: a.FailureMessage, ExecutionID: a.ExecutionId, SandboxID: a.SandboxId,
 		RuntimeSnapshotRef: a.RuntimeSnapshotRef, ModelID: a.ModelId, HasSession: a.HasSession, TranscriptStatus: a.TranscriptStatus,
-		Resolutions: make([]resolutionJSON, 0, len(a.Resolutions)),
+		Resolutions: make([]resolutionJSON, 0, len(a.Resolutions)), People: append([]*checksv1.CheckPerson{}, a.People...),
 	}
 	if json.Valid([]byte(a.ResultJson)) {
 		out.Result = json.RawMessage(a.ResultJson)
