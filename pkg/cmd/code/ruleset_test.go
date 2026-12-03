@@ -381,7 +381,7 @@ func TestRulesetBranchesAsksTheAPIAndSavesNothing(t *testing.T) {
 	if out, err := ruleset("branches", "rs_1"); err != nil || !strings.Contains(out, "240 branches selected, the first 2 shown\n") {
 		t.Fatalf("truncated: %q %v", out, err)
 	}
-	if out, err := ruleset("branches", "rs_1", "--output", "json"); err != nil || !strings.Contains(out, `"total": 240`) || strings.Contains(out, "selected") {
+	if out, err := ruleset("branches", "rs_1", "--output", "json"); err != nil || !strings.Contains(strings.ReplaceAll(out, " ", ""), `"total":240`) || strings.Contains(out, "selected") {
 		t.Fatalf("json: %q %v", out, err)
 	}
 	stored := s.rulesets[0].Conditions.RefName
