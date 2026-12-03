@@ -319,7 +319,7 @@ func TestRulesetBranchPatternsAreSentAsTyped(t *testing.T) {
 	}
 	for _, command := range []string{"create", "edit"} {
 		help, err := execute(t, "ruleset", command, "--help")
-		if err != nil || !strings.Contains(help, "**/ stands for any number of") || !strings.Contains(help, "existing branch, by push or merge") {
+		if err != nil || !strings.Contains(help, "**/ stands for any number of") || strings.Contains(help, `/**"`) || !strings.Contains(help, "existing branch, by push or merge") {
 			t.Fatalf("%s --help: %v\n%s", command, err, help)
 		}
 	}

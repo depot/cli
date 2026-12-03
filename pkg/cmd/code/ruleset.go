@@ -277,7 +277,7 @@ A required check that has never run on a commit blocks every merge into the bran
   depot code ruleset create --name Releases --include "refs/heads/release/*" --block-force-push --block-deletion
 
   # Every branch under release/ at any depth, except the ones under release/next/
-  depot code ruleset create --name Releases --include "refs/heads/release/**" --exclude "refs/heads/release/next/**" --block-push
+  depot code ruleset create --name Releases --include "refs/heads/release/**/*" --exclude "refs/heads/release/next/**/*" --block-push
 
   # Create a ruleset from a file written by ` + "`depot code ruleset view --output json`" + `
   depot code ruleset create --file ruleset.json`,
