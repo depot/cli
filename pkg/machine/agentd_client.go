@@ -11,11 +11,28 @@ import (
 	"time"
 )
 
+const (
+	agentdAllowServer = "http://127.0.0.1:912/"
+	// Depot CI also serves allow requests on the metadata address, which a job container
+	// with its own network namespace can reach when the loopback address is not shared.
+	depotCIMetadataAllowServer = "http://169.254.169.253:912/"
+)
+
 type AllowIPRequest struct {
 	AllowIPs []string `json:"allowIPs"`
 }
 
-func AllowBuilderIPViaHTTP(ctx context.Context, endpoint string) error {
+func AllowBuilderIPViaHTTP(ctx context.Context, endpoint string, depotCI bool) error {
+	servers := []string{agentdAllowServer}
+	if depotCI {
+		servers = append(servers, depotCIMetadataAllowServer)
+	}
+	return allowBuilderIP(ctx, endpoint, servers)
+}
+
+// allowBuilderIP sends the builder IP to the first server that accepts a connection.
+// When no server accepts a connection, the host has no egress filter, so it returns nil.
+func allowBuilderIP(ctx context.Context, endpoint string, servers []string) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
@@ -24,30 +41,36 @@ func AllowBuilderIPViaHTTP(ctx context.Context, endpoint string) error {
 		return fmt.Errorf("failed to extract IP from endpoint: %w", err)
 	}
 
-	req := AllowIPRequest{
-		AllowIPs: []string{ip},
-	}
-
-	reqJSON, err := json.Marshal(req)
+	reqJSON, err := json.Marshal(AllowIPRequest{AllowIPs: []string{ip}})
 	if err != nil {
 		return fmt.Errorf("failed to marshal request: %w", err)
 	}
 
-	client := &http.Client{
-		Timeout: 30 * time.Second,
+	client := &http.Client{Transport: &http.Transport{
+		Proxy:             nil,
+		DialContext:       (&net.Dialer{Timeout: 2 * time.Second}).DialContext,
+		DisableKeepAlives: true,
+	}}
+	for _, server := range servers {
+		resp, err := postAllowRequest(ctx, client, server, reqJSON)
+		if err != nil {
+			continue
+		}
+		return readAllowResponse(resp)
 	}
+	return nil
+}
 
-	httpReq, err := http.NewRequestWithContext(ctx, "POST", "http://127.0.0.1:912/", bytes.NewBuffer(reqJSON))
+func postAllowRequest(ctx context.Context, client *http.Client, server string, body []byte) (*http.Response, error) {
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, server, bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("failed to create HTTP request: %w", err)
+		return nil, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
+	return client.Do(httpReq)
+}
 
-	resp, err := client.Do(httpReq)
-	if err != nil {
-		// The HTTP server only runs if the egress filter is enabled, so don't worry about not being able to connect
-		return nil
-	}
+func readAllowResponse(resp *http.Response) error {
 	defer resp.Body.Close()
 
 	var response map[string]any
