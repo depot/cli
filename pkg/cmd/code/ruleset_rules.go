@@ -127,6 +127,8 @@ func (f *rulesetFlags) register(cmd *cobra.Command) {
 	flags.StringArrayVar(&f.jobs, "require-job", nil, `Depot CI job that must pass, as "<workflow name> / <job name>" (repeatable)`)
 	flags.StringArrayVar(&f.agentChecks, "require-agent-check", nil, "Agent check that must pass, by agent name (repeatable)")
 	flags.StringArrayVar(&f.reported, "require-reported-check", nil, "Check reported to Depot from outside that must pass, by the name it is reported under (repeatable)")
+	// Hidden until reported checks are open to customers (DEP-9546): until then every save naming one is refused.
+	_ = flags.MarkHidden("require-reported-check")
 	flags.Uint32Var(&f.approvals, "required-approvals", 0, "Approvals a merge request needs; the author's own does not count")
 	flags.BoolVar(&f.dismissStale, "dismiss-stale-reviews", false, "Stop counting an approval when the source branch gets a new commit")
 	flags.BoolVar(&f.lastPush, "require-last-push-approval", false, "Require the newest push to be approved by someone other than its pusher")
