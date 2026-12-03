@@ -56,8 +56,8 @@ func serveSandbox(t *testing.T) func() []string {
 	}
 }
 
-// In a sandbox the CI, Agent Checks and merge request read, comment and review commands call as the turn, and any other
-// merge request change is refused before anything is sent. Every other command sends what it did before.
+// In a sandbox the CI, Agent Checks and merge request and ruleset commands call as the turn; the few commands
+// whose API methods take no turn are refused before anything is sent. Every other command sends what it did before.
 func TestSandboxCredentialByCommand(t *testing.T) {
 	seen := serveSandbox(t)
 	for _, tc := range []struct{ command, want string }{
@@ -104,15 +104,24 @@ func TestSandboxCredentialByCommand(t *testing.T) {
 		{"mr discard-review --id mr-1", "turn-token"},
 		{"mr dismiss-review review-1 --id mr-1 --reason r", "turn-token"},
 
-		{"mr create --repo repo-1 --head feature --title t", ""},
-		{"mr edit feature --repo repo-1 --title t", ""},
-		{"mr close feature --repo repo-1", ""},
-		{"mr reopen feature --repo repo-1", ""},
-		{"mr reply comment-1 --body b", ""},
-		{"mr resolve comment-1", ""},
-		{"mr unresolve comment-1", ""},
-		{"mr approve feature --repo repo-1", ""},
-		{"mr merge --id mr-1 --expected-head-oid 1111111111111111111111111111111111111111 --expected-base-ref main", ""},
+		{"mr create --repo repo-1 --head feature --title t", "turn-token"},
+		{"mr edit feature --repo repo-1 --title t", "turn-token"},
+		{"mr close feature --repo repo-1", "turn-token"},
+		{"mr reopen feature --repo repo-1", "turn-token"},
+		{"mr reply comment-1 --body b", "turn-token"},
+		{"mr resolve comment-1", "turn-token"},
+		{"mr unresolve comment-1", "turn-token"},
+		{"mr approve feature --repo repo-1", "turn-token"},
+		{"mr merge --id mr-1 --expected-head-oid 1111111111111111111111111111111111111111 --expected-base-ref main --bypass-rules", "turn-token"},
+		{"code ruleset list --repo repo-1", "turn-token"},
+		{"code ruleset view rs-1 --repo repo-1", "turn-token"},
+		{"code ruleset create --repo repo-1 --name n --require-check ci", "turn-token"},
+		{"code ruleset delete rs-1 --repo repo-1", "turn-token"},
+
+		{"mr diff --id mr-1", ""},
+		{"mr commits --id mr-1", ""},
+		{"mr file --id mr-1 --path a.go", ""},
+		{"mr checkout --id mr-1", ""},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			cmd := NewCmdRoot("test-version", "test-date")
@@ -172,6 +181,10 @@ func TestMergeRequestCommandsOutsideAnAgentTurn(t *testing.T) {
 	if got := seen(); err == nil || !strings.Contains(err.Error(), "--repo is required in an agent session") || len(got) != 0 {
 		t.Fatalf("err = %v after sending %v, want --repo asked for and nothing sent", err, got)
 	}
+	err = run(t, "code ruleset list")
+	if got := seen(); err == nil || !strings.Contains(err.Error(), "--repo is required in an agent session") || len(got) != 0 {
+		t.Fatalf("err = %v after sending %v, want --repo asked for and nothing sent", err, got)
+	}
 }
 
 // Only these files may name a turn token resolver, this many times each. A new use fails here until it is listed.
@@ -191,6 +204,7 @@ func TestOnlyListedCommandsResolveATurnToken(t *testing.T) {
 		"ci/steps.go":          1,
 		"ci/summary.go":        1,
 		"ci/workflow.go":       2,
+		"code/read.go":         1,
 		"mr/mr.go":             1,
 	}
 	turnCalls := []string{"ResolveTurnReadAuth", "ResolveAgentAuth", "authenticateRead", "Turn"}

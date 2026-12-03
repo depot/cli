@@ -82,11 +82,11 @@ func TestMergeAnOwnerBypassesRulesOnlyWhenAsked(t *testing.T) {
 	outcome := code.RuleResults_OUTCOME_BYPASS
 	calls := rulesServer(t, head, &outcome)
 	out, err := execute(t, "merge")
-	if out != "" || err == nil || !strings.HasSuffix(err.Error(), unmetLines+"As an organization owner you can merge past these rules with --bypass-rules; the bypass is recorded") {
+	if out != "" || err == nil || !strings.HasSuffix(err.Error(), unmetLines+"You can merge past these rules with --bypass-rules; the bypass is recorded") {
 		t.Fatalf("%q %v", out, err)
 	}
 	out, err = execute(t, "merge", "--bypass-rules")
-	want := "Merged mr_1: " + strings.Repeat("c", 40) + "\nMerged past unmet rules as an organization owner; the bypass is recorded. `depot mr view --id mr_1` lists the rules\n"
+	want := "Merged mr_1: " + strings.Repeat("c", 40) + "\nMerged past unmet rules; the bypass is recorded. `depot mr view --id mr_1` lists the rules\n"
 	if err != nil || out != want || len(*calls) != 1 || !(*calls)[0].BypassRules || (*calls)[0].GetExpectedHeadOid() != head {
 		t.Fatalf("%q %v %v", out, err, *calls)
 	}
@@ -121,8 +121,22 @@ func TestViewShowsWhatTheRulesSay(t *testing.T) {
 		}
 	}
 	bypass := &code.RuleBypass{Rules: []*code.RuleBypass_Rule{{RulesetId: "rs_1", RulesetName: "Protect main", RuleType: "pull_request"}}}
-	if text := bypassText(bypass); text != "Rules: merged past unmet rules, by an organization owner\n  Protect main / pull_request\n" || bypassText(nil) != "" {
-		t.Fatalf("%q", text)
+	// The line names whoever the API says merged: a person, an agent or a token, and nobody when it names nobody.
+	for _, c := range []struct {
+		by   *code.MergeRequestActor
+		want string
+	}{
+		{nil, ""},
+		{&code.MergeRequestActor{Kind: code.MergeRequestActor_KIND_USER, Id: "user_1", DisplayName: "Ada"}, ", by Ada (user user_1)"},
+		{&code.MergeRequestActor{Kind: code.MergeRequestActor_KIND_AGENT, Id: "agent_1"}, ", by agent agent_1"},
+		{&code.MergeRequestActor{Kind: code.MergeRequestActor_KIND_ORGANIZATION_TOKEN, Id: "token_1"}, ", by organization token token_1"},
+	} {
+		if text := bypassText(bypass, c.by); text != "Rules: merged past unmet rules"+c.want+"\n  Protect main / pull_request\n" {
+			t.Fatalf("%q", text)
+		}
+	}
+	if bypassText(nil, nil) != "" {
+		t.Fatal("a merge request merged without a bypass prints no bypass")
 	}
 	later := unmetRules(code.RuleResults_Outcome(9))
 	if text := rulesText(later); text != "Rules: the API gave no answer this version of the CLI can read\n"+unmetLines {

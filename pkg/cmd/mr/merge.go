@@ -122,7 +122,7 @@ func newMerge(o *options) *cobra.Command {
 				return err
 			}
 			if bypassed {
-				_, err = fmt.Fprintf(cmd.OutOrStdout(), "Merged past unmet rules as an organization owner; the bypass is recorded. `depot mr view --id %s` lists the rules\n", mr.Id)
+				_, err = fmt.Fprintf(cmd.OutOrStdout(), "Merged past unmet rules%s; the bypass is recorded. `depot mr view --id %s` lists the rules\n", bypassedBy(mr.MergedBy), mr.Id)
 			}
 			return err
 		},

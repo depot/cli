@@ -14,7 +14,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
-type readOptions struct{ org, token, output string }
+type readOptions struct {
+	org, token, output string
+	// turnOK marks commands whose API methods take a Dispatch turn's token; turn reports that one is in use.
+	turnOK, turn bool
+}
 
 func (o *readOptions) flags(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&o.org, "org", "", "Organization ID (defaults to the current organization)")
@@ -28,13 +32,19 @@ func (o *readOptions) authenticate(cmd *cobra.Command) error {
 	if !cmd.Flags().Changed("org") {
 		o.org = config.GetCurrentOrganization()
 	}
-	if strings.TrimSpace(o.org) == "" {
-		return fmt.Errorf("organization is required: use --org or `depot org switch`")
-	}
-	if helpers.OnlyATurnToken(o.token) {
+	o.turn = helpers.OnlyATurnToken(o.token)
+	if o.turn && !o.turnOK {
 		return fmt.Errorf("repository commands require a user credential; use the session's Depot Code tools")
 	}
-	token, err := helpers.ResolveOrgAuth(cmd.Context(), o.token)
+	// A turn's token carries its organization.
+	if strings.TrimSpace(o.org) == "" && !o.turn {
+		return fmt.Errorf("organization is required: use --org or `depot org switch`")
+	}
+	resolve := helpers.ResolveOrgAuth
+	if o.turn {
+		resolve = helpers.ResolveTurnReadAuth
+	}
+	token, err := resolve(cmd.Context(), o.token)
 	if err != nil {
 		return err
 	}

@@ -71,8 +71,7 @@ func (o *options) authenticateFor(cmd *cobra.Command, branch string) error {
 	return o.authenticate(cmd)
 }
 
-// turnCommands are the commands whose API methods take a Dispatch turn's token.
-var turnCommands = []string{"view", "list", "threads", "viewer", "reviews", "comment", "edit-comment", "delete-comment", "review", "discard-review", "dismiss-review"}
+var turnRefused = []string{"diff", "commits", "file", "checkout"}
 
 func (o *options) authenticateUser(cmd *cobra.Command) error {
 	if cmd.Flags().Changed("repo") && strings.TrimSpace(o.repo) == "" {
@@ -86,11 +85,11 @@ func (o *options) login(cmd *cobra.Command) error {
 	if o.org == "" {
 		o.org = config.GetCurrentOrganization()
 	}
-	// A Dispatch turn reads, comments and reviews as its agent; the API takes no other change from one (DEP-9399).
+	// A Dispatch turn acts with the permissions of the person it works for; the API decides what that allows (DEP-9399).
 	resolve := helpers.ResolveOrgAuth
 	if o.turn = helpers.OnlyATurnToken(o.token); o.turn {
-		if name := cmd.Name(); !slices.Contains(turnCommands, name) {
-			return fmt.Errorf("depot mr %s cannot be made as an agent turn. These work here: `depot mr %s`. For anything else, use the session's Depot Code tools", name, strings.Join(turnCommands, "`, `"))
+		if name := cmd.Name(); slices.Contains(turnRefused, name) {
+			return fmt.Errorf("depot mr %s cannot be made as an agent turn: the API does not take a turn's credential for `depot mr %s`. Use the session's Depot Code tools for those; every other `depot mr` command works here", name, strings.Join(turnRefused, "`, `"))
 		}
 		resolve = helpers.ResolveTurnReadAuth
 	}

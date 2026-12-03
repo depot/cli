@@ -46,11 +46,15 @@ func (o *rulesetOptions) authenticate(cmd *cobra.Command) error {
 	if cmd.Flags().Changed("repo") && strings.TrimSpace(o.repo) == "" {
 		return fmt.Errorf("--repo must not be blank; provide the Depot repository ID")
 	}
+	o.turnOK = true
 	if err := o.readOptions.authenticate(cmd); err != nil {
 		return err
 	}
 	if o.repo != "" {
 		return nil
+	}
+	if o.turn {
+		return fmt.Errorf("--repo is required in an agent session: pass the Depot repository ID from the repository list this session's Depot Code tools give")
 	}
 	repo, err := coderepo.Infer(cmd, o.org, o.token, "")
 	o.repo = repo
