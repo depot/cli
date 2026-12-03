@@ -387,7 +387,7 @@ func newView(o *options) *cobra.Command {
 			if o.json {
 				return o.writeJSON(cmd, response)
 			}
-			return writeView(cmd, response)
+			return writeView(cmd, response, o.standings(cmd, response.MergeRequest.Id))
 		},
 	}
 	t.register(cmd)
