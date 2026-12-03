@@ -18,6 +18,13 @@ import (
 
 const defaultBranchRef = "~DEFAULT_BRANCH"
 
+// branchPatternHelp is how --include and --exclude name branches, as GitHub's rulesets do.
+const branchPatternHelp = `--include and --exclude take full ref names (refs/heads/main), patterns, "~DEFAULT_BRANCH" or "~ALL".
+A pattern is matched against the whole ref name, so it starts with refs/heads/. In it, * matches any characters
+within one part of the name and stops at a slash; ** also crosses slashes. refs/heads/release/* covers release/1.0
+and not release/1.0/hotfix; refs/heads/release/** covers both. Quote patterns so the shell leaves them alone.
+A branch a ruleset both includes and excludes is left out.`
+
 func newRuleset() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "ruleset", Aliases: []string{"rulesets", "rs"}, Short: "Manage repository rulesets",
@@ -184,12 +191,17 @@ A ruleset from --file is stored disabled too, whatever the file says, and keeps 
 Store it disabled first, check the required check names against recent runs, then enable it with
 ` + "`depot code ruleset edit <ruleset-id> --enforcement active`" + `.
 
-A required check that has never run on a commit blocks every merge into the branch until it runs.`,
+A required check that has never run on a commit blocks every merge into the branch until it runs.
+
+` + branchPatternHelp,
 		Example: `  # Require the CI workflow and one approval on the default branch, enforced now
   depot code ruleset create --name "Protect main" --require-check CI --required-approvals 1 --enforcement active
 
-  # Block force pushes and deletion of release branches
+  # Block force pushes and deletion of release branches, one level deep: release/1.0 but not release/1.0/hotfix
   depot code ruleset create --name Releases --include "refs/heads/release/*" --block-force-push --block-deletion
+
+  # Every branch under release/ at any depth, except the ones under release/next/
+  depot code ruleset create --name Releases --include "refs/heads/release/**" --exclude "refs/heads/release/next/**" --block-push
 
   # Create a ruleset from a file written by ` + "`depot code ruleset view --output json`" + `
   depot code ruleset create --file ruleset.json`,
@@ -248,7 +260,9 @@ func newRulesetEdit() *cobra.Command {
 A flag for a rule replaces that rule's setting, and --remove-rule drops a whole rule.
 With --file the file is the whole ruleset as it should be stored, and flags apply on top of it.
 
-Disable a ruleset with --enforcement disabled: it stays stored and refuses nothing.`,
+Disable a ruleset with --enforcement disabled: it stays stored and refuses nothing.
+
+` + branchPatternHelp,
 		Example: `  # Enforce a ruleset that was stored disabled
   depot code ruleset edit <ruleset-id> --enforcement active
 

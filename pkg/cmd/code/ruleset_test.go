@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -288,5 +289,28 @@ func TestRulesetSavePrintsTheWarningsOfTheAPI(t *testing.T) {
 	s.warnings = nil
 	if _, notes := run("edit", "rs_1", "--enforcement", "active"); notes != "" {
 		t.Fatalf("a save without warnings printed %q", notes)
+	}
+}
+
+// Patterns reach the API as typed: the API owns the matching, so the CLI neither expands nor rewrites them.
+func TestRulesetBranchPatternsAreSentAsTyped(t *testing.T) {
+	s := newRulesetAPI(t)
+	include, exclude := []string{"refs/heads/release/*", "refs/heads/hotfix/**"}, []string{"refs/heads/release/next/**"}
+	out, err := ruleset(t, "create", "--name", "Releases", "--include", include[0], "--include", include[1], "--exclude", exclude[0], "--block-push")
+	if err != nil || !strings.Contains(out, "Branches: refs/heads/release/*, refs/heads/hotfix/** (except refs/heads/release/next/**)\n") {
+		t.Fatalf("create: %q %v", out, err)
+	}
+	refs := s.rulesets[0].Conditions.RefName
+	if !slices.Equal(refs.Include, include) || !slices.Equal(refs.Exclude, exclude) || ruleType(s.rulesets[0].Rules[0]) != "update" {
+		t.Fatalf("stored %v", s.rulesets[0])
+	}
+	if out, err = ruleset(t, "edit", "rs_1", "--include", "refs/heads/**"); err != nil || !slices.Equal(s.rulesets[0].Conditions.RefName.Include, []string{"refs/heads/**"}) {
+		t.Fatalf("edit: %q %v", out, err)
+	}
+	for _, command := range []string{"create", "edit"} {
+		help, err := execute(t, "ruleset", command, "--help")
+		if err != nil || !strings.Contains(help, "** also crosses slashes") || !strings.Contains(help, "existing branch, by push or merge") {
+			t.Fatalf("%s --help: %v\n%s", command, err, help)
+		}
 	}
 }
