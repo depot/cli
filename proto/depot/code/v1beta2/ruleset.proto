@@ -31,6 +31,11 @@ service RulesetService {
   rpc ListRepositoryCheckNames(ListRepositoryCheckNamesRequest) returns (ListRepositoryCheckNamesResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
+  // Lists the branches of the repository that a ruleset's conditions select now. Use it to check a pattern before
+  // saving a ruleset with it: nothing is stored.
+  rpc ListRulesetMatchingBranches(ListRulesetMatchingBranchesRequest) returns (ListRulesetMatchingBranchesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
 }
 
 // A named set of rules for the branches its conditions select.
@@ -72,10 +77,17 @@ message Ruleset {
 
 message RulesetConditions {
   message RefName {
-    // An array of branches the ruleset applies to. Each entry is a full ref name, "~DEFAULT_BRANCH" for the
-    // repository's default branch, or "~ALL" for every branch. For example, "refs/heads/main".
+    // An array of branches the ruleset applies to. Each entry is a full ref name, a pattern over full ref names,
+    // "~DEFAULT_BRANCH" for the repository's default branch, or "~ALL" for every branch. For example,
+    // "refs/heads/main" or "refs/heads/release/*". Patterns follow GitHub's rulesets: "*" and "?" match within one
+    // path segment and never match "/", "[abc]" matches one of the characters listed, and "**/" matches any number
+    // of path segments, none included, so "refs/heads/qa/**/*" matches "refs/heads/qa/a" and "refs/heads/qa/a/b".
+    // A set cannot be complemented ("[^abc]"), and "\" and "{a,b}" have no special meaning.
+    // A branch created later that matches is covered without changing the ruleset. Leave empty to apply the ruleset
+    // to the default branch. Maximum: 100 entries.
     repeated string include = 1;
     // An array of branches left out, in the same form as `include`. A branch in both is left out.
+    // Maximum: 100 entries.
     repeated string exclude = 2;
   }
   // Selection by branch name.
@@ -318,3 +330,18 @@ message DeleteRepositoryRulesetRequest {
 }
 
 message DeleteRepositoryRulesetResponse {}
+
+message ListRulesetMatchingBranchesRequest {
+  // Unique identifier for the repository.
+  string repository_id = 1;
+  // Conditions to try, in the form a ruleset stores them. They do not have to belong to a saved ruleset.
+  RulesetConditions conditions = 2;
+}
+
+message ListRulesetMatchingBranchesResponse {
+  // An array of full ref names of the branches the conditions select, in name order. For example,
+  // "refs/heads/release/1". Holds at most 100 names; `total` counts them all.
+  repeated string branches = 1;
+  // Number of branches the conditions select.
+  uint32 total = 2;
+}

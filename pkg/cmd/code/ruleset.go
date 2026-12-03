@@ -1,6 +1,7 @@
 package code
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -20,10 +21,11 @@ const defaultBranchRef = "~DEFAULT_BRANCH"
 
 // branchPatternHelp is how --include and --exclude name branches, as GitHub's rulesets do.
 const branchPatternHelp = `--include and --exclude take full ref names (refs/heads/main), patterns, "~DEFAULT_BRANCH" or "~ALL".
-A pattern is matched against the whole ref name, so it starts with refs/heads/. In it, * matches any characters
-within one part of the name and stops at a slash; ** also crosses slashes. refs/heads/release/* covers release/1.0
-and not release/1.0/hotfix; refs/heads/release/** covers both. Quote patterns so the shell leaves them alone.
-A branch a ruleset both includes and excludes is left out.`
+A pattern is matched against the whole ref name, so it starts with refs/heads/. In it, * and ? match within one
+part of the name and stop at a slash, [abc] matches one of the characters listed, and **/ stands for any number of
+parts, none included. refs/heads/release/* covers release/1.0 and not release/1.0/hotfix; refs/heads/release/**/*
+covers both. Quote patterns so the shell leaves them alone. A branch a ruleset both includes and excludes is left out.
+` + "`depot code ruleset branches`" + ` lists the branches a pattern selects now, before anything is saved.`
 
 func newRuleset() *cobra.Command {
 	cmd := &cobra.Command{
@@ -35,7 +37,7 @@ The repository is inferred from local Git remotes; pass --repo to name a Depot r
 Reading needs read access to the repository. Creating, editing and deleting need organization owner access.`,
 		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
-	cmd.AddCommand(newRulesetList(), newRulesetView(), newRulesetCreate(), newRulesetEdit(), newRulesetDelete())
+	cmd.AddCommand(newRulesetList(), newRulesetView(), newRulesetCreate(), newRulesetEdit(), newRulesetDelete(), newRulesetBranches())
 	for _, sub := range cmd.Commands() {
 		run := sub.RunE
 		sub.RunE = func(c *cobra.Command, args []string) error {
@@ -165,6 +167,80 @@ func newRulesetView() *cobra.Command {
 		},
 	}
 	o.flags(cmd)
+	return cmd
+}
+
+func newRulesetBranches() *cobra.Command {
+	o := &rulesetOptions{}
+	var include, exclude []string
+	cmd := &cobra.Command{Use: "branches [<ruleset-id>]", Short: "List the branches a ruleset or a pattern selects now", Args: cobra.MaximumNArgs(1),
+		Long: `List the branches of a repository that a ruleset's conditions select now. Nothing is saved.
+Name a ruleset to see what it covers, pass --include and --exclude to try patterns before saving them, or do both
+to try a change to that ruleset: each flag given replaces that list of the ruleset.
+At most 100 branches are listed; the count is of all of them.
+
+` + branchPatternHelp,
+		Example: `  # Which branches would this pattern cover?
+  depot code ruleset branches --include "refs/heads/release/**/*" --exclude "refs/heads/release/next"
+
+  # Which branches does a saved ruleset cover?
+  depot code ruleset branches <ruleset-id>`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 0 && !anyChanged(cmd, "include", "exclude") {
+				return fmt.Errorf("name a ruleset or pass --include or --exclude")
+			}
+			if err := errors.Join(nonBlank("include", include), nonBlank("exclude", exclude)); err != nil {
+				return err
+			}
+			if err := o.authenticate(cmd); err != nil {
+				return err
+			}
+			refs := &code.RulesetConditions_RefName{}
+			if len(args) == 1 {
+				id, err := rulesetID(args)
+				if err != nil {
+					return err
+				}
+				saved, err := o.get(cmd, id)
+				if err != nil {
+					return rulesetsUnavailable(err, "there is no ruleset to read")
+				}
+				if saved.GetConditions().GetRefName() != nil {
+					refs = proto.Clone(saved.Conditions.RefName).(*code.RulesetConditions_RefName)
+				}
+			}
+			if cmd.Flags().Changed("include") {
+				refs.Include = include
+			}
+			if cmd.Flags().Changed("exclude") {
+				refs.Exclude = exclude
+			}
+			res, err := api.NewRulesetClient().ListRulesetMatchingBranches(cmd.Context(), rulesetRequest(o, &code.ListRulesetMatchingBranchesRequest{
+				RepositoryId: o.repo, Conditions: &code.RulesetConditions{RefName: refs},
+			}))
+			if err != nil {
+				if api.Unserved(err) {
+					return fmt.Errorf("this API cannot list the branches a ruleset selects, or rulesets are not enabled for this organization; nothing was listed: %w", err)
+				}
+				return err
+			}
+			var b strings.Builder
+			for _, branch := range res.Msg.Branches {
+				fmt.Fprintln(&b, clean(branch))
+			}
+			if o.output != "json" {
+				note := fmt.Sprintf("%d branches selected", res.Msg.Total)
+				if shown := len(res.Msg.Branches); int(res.Msg.Total) > shown {
+					note += fmt.Sprintf(", the first %d shown", shown)
+				}
+				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), note)
+			}
+			return o.write(cmd, res.Msg, b.String())
+		},
+	}
+	o.flags(cmd)
+	cmd.Flags().StringArrayVar(&include, "include", nil, `Branch or pattern to select (repeatable), in the form "depot code ruleset create --include" takes`)
+	cmd.Flags().StringArrayVar(&exclude, "exclude", nil, "Branch or pattern to leave out (repeatable)")
 	return cmd
 }
 

@@ -24,6 +24,9 @@ type rulesetAPI struct {
 	rulesets []*code.Ruleset
 	writes   int
 	refusal  connect.Code
+	older    bool
+	total    uint32
+	tried    *code.RulesetConditions_RefName
 }
 
 func handle[Req, Resp any](t *testing.T, mux *http.ServeMux, s *rulesetAPI, path string, fn func(*Req) (*Resp, error)) {
@@ -91,6 +94,13 @@ func newRulesetAPI(t *testing.T) *rulesetAPI {
 		s.writes++
 		s.rulesets = append(s.rulesets[:i], s.rulesets[i+1:]...)
 		return &code.DeleteRepositoryRulesetResponse{}, nil
+	})
+	handle(t, mux, s, codev1beta2connect.RulesetServiceListRulesetMatchingBranchesProcedure, func(req *code.ListRulesetMatchingBranchesRequest) (*code.ListRulesetMatchingBranchesResponse, error) {
+		if s.older {
+			return nil, connect.NewError(connect.CodeUnimplemented, fmt.Errorf("unimplemented"))
+		}
+		s.tried = req.Conditions.GetRefName()
+		return &code.ListRulesetMatchingBranchesResponse{Branches: []string{"refs/heads/release/1", "refs/heads/release/2"}, Total: s.total}, nil
 	})
 	return s
 }
@@ -295,22 +305,80 @@ func TestRulesetSavePrintsTheWarningsOfTheAPI(t *testing.T) {
 // Patterns reach the API as typed: the API owns the matching, so the CLI neither expands nor rewrites them.
 func TestRulesetBranchPatternsAreSentAsTyped(t *testing.T) {
 	s := newRulesetAPI(t)
-	include, exclude := []string{"refs/heads/release/*", "refs/heads/hotfix/**"}, []string{"refs/heads/release/next/**"}
+	include, exclude := []string{"refs/heads/release/*", "refs/heads/hotfix/**/*"}, []string{"refs/heads/release/next/[0-9]?"}
 	out, err := ruleset(t, "create", "--name", "Releases", "--include", include[0], "--include", include[1], "--exclude", exclude[0], "--block-push")
-	if err != nil || !strings.Contains(out, "Branches: refs/heads/release/*, refs/heads/hotfix/** (except refs/heads/release/next/**)\n") {
+	if err != nil || !strings.Contains(out, "Branches: refs/heads/release/*, refs/heads/hotfix/**/* (except refs/heads/release/next/[0-9]?)\n") {
 		t.Fatalf("create: %q %v", out, err)
 	}
 	refs := s.rulesets[0].Conditions.RefName
 	if !slices.Equal(refs.Include, include) || !slices.Equal(refs.Exclude, exclude) || ruleType(s.rulesets[0].Rules[0]) != "update" {
 		t.Fatalf("stored %v", s.rulesets[0])
 	}
-	if out, err = ruleset(t, "edit", "rs_1", "--include", "refs/heads/**"); err != nil || !slices.Equal(s.rulesets[0].Conditions.RefName.Include, []string{"refs/heads/**"}) {
+	if out, err = ruleset(t, "edit", "rs_1", "--include", "refs/heads/**/*"); err != nil || !slices.Equal(s.rulesets[0].Conditions.RefName.Include, []string{"refs/heads/**/*"}) {
 		t.Fatalf("edit: %q %v", out, err)
 	}
 	for _, command := range []string{"create", "edit"} {
 		help, err := execute(t, "ruleset", command, "--help")
-		if err != nil || !strings.Contains(help, "** also crosses slashes") || !strings.Contains(help, "existing branch, by push or merge") {
+		if err != nil || !strings.Contains(help, "**/ stands for any number of") || !strings.Contains(help, "existing branch, by push or merge") {
 			t.Fatalf("%s --help: %v\n%s", command, err, help)
 		}
+	}
+}
+
+// `branches` asks the API which branches conditions select: typed ones, a saved ruleset's, or a saved ruleset's with one list replaced.
+func TestRulesetBranchesAsksTheAPIAndSavesNothing(t *testing.T) {
+	s := newRulesetAPI(t)
+	s.total = 2
+	if _, err := ruleset(t, "create", "--name", "Releases", "--include", "refs/heads/release/*", "--exclude", "refs/heads/release/next", "--block-push"); err != nil {
+		t.Fatal(err)
+	}
+	writes := s.writes
+	// The count goes to standard error, so this reads both streams.
+	ruleset := func(args ...string) (string, error) {
+		cmd := NewCmdCode()
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(&out)
+		cmd.SetArgs(append(append([]string{"ruleset"}, args...), "--repo", "repo1", "--org", "test-org", "--token", "test-token"))
+		err := cmd.Execute()
+		return out.String(), err
+	}
+	for _, c := range []struct {
+		args             []string
+		include, exclude []string
+	}{
+		{[]string{"--include", "refs/heads/qa/**/*"}, []string{"refs/heads/qa/**/*"}, nil},
+		{[]string{"rs_1"}, []string{"refs/heads/release/*"}, []string{"refs/heads/release/next"}},
+		{[]string{"rs_1", "--exclude", "refs/heads/release/[0-9]"}, []string{"refs/heads/release/*"}, []string{"refs/heads/release/[0-9]"}},
+	} {
+		out, err := ruleset(append([]string{"branches"}, c.args...)...)
+		if err != nil || !strings.Contains(out, "refs/heads/release/1\nrefs/heads/release/2\n") || !strings.Contains(out, "2 branches selected\n") {
+			t.Fatalf("%v: %q %v", c.args, out, err)
+		}
+		if !slices.Equal(s.tried.Include, c.include) || !slices.Equal(s.tried.Exclude, c.exclude) {
+			t.Fatalf("%v sent %v", c.args, s.tried)
+		}
+	}
+	s.total = 240
+	if out, err := ruleset("branches", "rs_1"); err != nil || !strings.Contains(out, "240 branches selected, the first 2 shown\n") {
+		t.Fatalf("truncated: %q %v", out, err)
+	}
+	if out, err := ruleset("branches", "rs_1", "--output", "json"); err != nil || !strings.Contains(out, `"total": 240`) || strings.Contains(out, "selected") {
+		t.Fatalf("json: %q %v", out, err)
+	}
+	stored := s.rulesets[0].Conditions.RefName
+	if s.writes != writes || !slices.Equal(stored.Exclude, []string{"refs/heads/release/next"}) {
+		t.Fatalf("branches wrote: %d writes, stored %v", s.writes-writes, stored)
+	}
+	s.tried = nil
+	for _, args := range [][]string{{"branches"}, {"branches", "--include", " "}, {"branches", "rs_9"}} {
+		if out, err := ruleset(args...); err == nil || s.tried != nil {
+			t.Fatalf("%v: %q, asked %v", args, out, s.tried)
+		}
+	}
+	s.older = true
+	if _, err := ruleset("branches", "--include", "refs/heads/*"); err == nil || !strings.Contains(err.Error(), "cannot list the branches") {
+		t.Fatalf("older API: %v", err)
 	}
 }
