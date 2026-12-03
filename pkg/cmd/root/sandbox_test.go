@@ -56,8 +56,8 @@ func serveSandbox(t *testing.T) func() []string {
 	}
 }
 
-// In a sandbox the CI, Agent Checks and merge request read commands call as the turn, and a merge request change is
-// refused before anything is sent. Every other command sends what it did before.
+// In a sandbox the CI, Agent Checks and merge request read, comment and review commands call as the turn, and any other
+// merge request change is refused before anything is sent. Every other command sends what it did before.
 func TestSandboxCredentialByCommand(t *testing.T) {
 	seen := serveSandbox(t)
 	for _, tc := range []struct{ command, want string }{
@@ -95,16 +95,24 @@ func TestSandboxCredentialByCommand(t *testing.T) {
 		{"mr reviews --id mr-1", "turn-token"},
 		{"mr list --repo repo-1", "turn-token"},
 		{"mr threads feature --repo repo-1", "turn-token"},
+		{"mr comment feature --repo repo-1 --body b", "turn-token"},
+		{"mr comment --id mr-1 --pending --body b --path a.go --side new --line 1 --head-oid 1111111111111111111111111111111111111111 --base-oid 2222222222222222222222222222222222222222", "turn-token"},
+		{"mr edit-comment comment-1 --body b", "turn-token"},
+		{"mr delete-comment comment-1", "turn-token"},
+		{"mr review --id mr-1 --approve", "turn-token"},
+		{"mr review --id mr-1 --pending --comment", "turn-token"},
+		{"mr discard-review --id mr-1", "turn-token"},
+		{"mr dismiss-review review-1 --id mr-1 --reason r", "turn-token"},
 
 		{"mr create --repo repo-1 --head feature --title t", ""},
 		{"mr edit feature --repo repo-1 --title t", ""},
 		{"mr close feature --repo repo-1", ""},
 		{"mr reopen feature --repo repo-1", ""},
-		{"mr comment feature --repo repo-1 --body b", ""},
 		{"mr reply comment-1 --body b", ""},
 		{"mr resolve comment-1", ""},
 		{"mr unresolve comment-1", ""},
 		{"mr approve feature --repo repo-1", ""},
+		{"mr merge --id mr-1 --expected-head-oid 1111111111111111111111111111111111111111 --expected-base-ref main", ""},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			cmd := NewCmdRoot("test-version", "test-date")

@@ -3,6 +3,7 @@ package mr
 import (
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -70,6 +71,9 @@ func (o *options) authenticateFor(cmd *cobra.Command, branch string) error {
 	return o.authenticate(cmd)
 }
 
+// turnCommands are the commands whose API methods take a Dispatch turn's token.
+var turnCommands = []string{"view", "list", "threads", "viewer", "reviews", "comment", "edit-comment", "delete-comment", "review", "discard-review", "dismiss-review"}
+
 func (o *options) authenticateUser(cmd *cobra.Command) error {
 	if cmd.Flags().Changed("repo") && strings.TrimSpace(o.repo) == "" {
 		return fmt.Errorf("--repo must not be blank; provide the Depot repository ID")
@@ -82,11 +86,11 @@ func (o *options) login(cmd *cobra.Command) error {
 	if o.org == "" {
 		o.org = config.GetCurrentOrganization()
 	}
-	// A Dispatch turn can read its member's identity and merge requests, but cannot mutate them.
+	// A Dispatch turn reads, comments and reviews as its agent; the API takes no other change from one (DEP-9399).
 	resolve := helpers.ResolveOrgAuth
 	if o.turn = helpers.OnlyATurnToken(o.token); o.turn {
-		if name := cmd.Name(); name != "view" && name != "list" && name != "threads" && name != "viewer" && name != "reviews" {
-			return fmt.Errorf("depot mr %s cannot be made as an agent turn. `depot mr view`, `list`, `threads`, `viewer` and `reviews` work here. To comment on or change a merge request, use the session's Depot Code tools or ask the person", name)
+		if name := cmd.Name(); !slices.Contains(turnCommands, name) {
+			return fmt.Errorf("depot mr %s cannot be made as an agent turn. These work here: `depot mr %s`. For anything else, use the session's Depot Code tools", name, strings.Join(turnCommands, "`, `"))
 		}
 		resolve = helpers.ResolveTurnReadAuth
 	}
