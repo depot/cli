@@ -107,6 +107,9 @@ func (l *threadList) writeText(out io.Writer) error {
 		if t.Outdated {
 			state += ", outdated"
 		}
+		if t.pending() {
+			state += ", in your pending review"
+		}
 		fmt.Fprintf(&b, "Thread %s  %s  %s\n", t.ID, t.where(), state)
 		writeComments(&b, t.comments)
 	}
@@ -119,6 +122,11 @@ func (l *threadList) writeText(out io.Writer) error {
 	}
 	_, err := io.WriteString(out, b.String())
 	return err
+}
+
+// pending reports whether the thread is a line comment of the caller's review that is not submitted yet.
+func (t *thread) pending() bool {
+	return len(t.comments) > 0 && t.comments[0].Pending
 }
 
 func (t *thread) where() string {
@@ -154,7 +162,7 @@ func actorName(a *code.MergeRequestActor) string {
 
 func newThreads(o *options) *cobra.Command {
 	var t target
-	var unresolved bool
+	var unresolved, pending bool
 	cmd := &cobra.Command{Use: "threads [branch]", Short: "List a merge request's review threads and comments", Args: cobra.MaximumNArgs(1),
 		Long: "List the review threads on a merge request's diff, then its conversation comments.\nEach thread shows its file and lines, whether it is resolved, and whether the diff has moved on since (outdated).\nA thread's ID is the ID of its first comment; `depot mr reply`, `resolve` and `unresolve` take any comment ID of the thread.\nWith --json the output is {mergeRequestId, threads: [{id, path, side, startLine, endLine, resolved, outdated, comments}], comments}, where each comment is the API's comment.",
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -184,6 +192,15 @@ func newThreads(o *options) *cobra.Command {
 				}
 				list.Threads, list.conversation = open, nil
 			}
+			if pending {
+				mine := list.Threads[:0]
+				for _, t := range list.Threads {
+					if t.pending() {
+						mine = append(mine, t)
+					}
+				}
+				list.Threads, list.conversation = mine, nil
+			}
 			if o.json {
 				return list.writeJSON(cmd.OutOrStdout())
 			}
@@ -192,6 +209,7 @@ func newThreads(o *options) *cobra.Command {
 	}
 	t.register(cmd)
 	cmd.Flags().BoolVar(&unresolved, "unresolved", false, "Only review threads that are not resolved, without the conversation")
+	cmd.Flags().BoolVar(&pending, "pending", false, "Only the line comments of your pending review, which nobody else sees yet")
 	return cmd
 }
 

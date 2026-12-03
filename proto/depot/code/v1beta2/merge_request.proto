@@ -80,6 +80,11 @@ message MergeRequestActor {
     KIND_USER = 1;
     KIND_AGENT = 2;
     KIND_SYSTEM = 3;
+    // A CI job. `id` is the workflow file of its run.
+    KIND_CI_JOB = 4;
+    KIND_ORGANIZATION_TOKEN = 5;
+    // An installed app. `id` is its installation.
+    KIND_APP = 6;
   }
   Kind kind = 1;
   string id = 2;
@@ -150,6 +155,10 @@ message MergeRequestComment {
   MergeRequestActor resolved_by = 62;
   // Whether the caller can edit this comment. Unset when not evaluated.
   optional bool can_edit = 63;
+  // Unique identifier for the review this line comment was sent with. Empty for a comment made on its own.
+  string review_id = 64;
+  // Whether the comment's review is not submitted yet. Only its author receives a pending comment.
+  bool pending = 65;
 }
 
 // Lines of one file in the diff. Outdated once a commit differs from the merge request's `headOid` or `baseOid`.
@@ -517,6 +526,8 @@ message CreateMergeRequestCommentRequest {
   MergeRequestCommentAnchor anchor = 3;
   // Replies in the review thread that this comment, any comment of it, belongs to. Cannot be combined with `anchor`.
   string in_reply_to_id = 60;
+  // A comment for a pending review is added with `MergeRequestReviewService.AddPendingReviewComment`, never here.
+  reserved 61;
 }
 
 message CreateMergeRequestCommentResponse {

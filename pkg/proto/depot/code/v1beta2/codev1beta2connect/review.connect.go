@@ -43,6 +43,15 @@ const (
 	// MergeRequestReviewServiceDismissReviewProcedure is the fully-qualified name of the
 	// MergeRequestReviewService's DismissReview RPC.
 	MergeRequestReviewServiceDismissReviewProcedure = "/depot.code.v1beta2.MergeRequestReviewService/DismissReview"
+	// MergeRequestReviewServiceBatchGetReviewStatesProcedure is the fully-qualified name of the
+	// MergeRequestReviewService's BatchGetReviewStates RPC.
+	MergeRequestReviewServiceBatchGetReviewStatesProcedure = "/depot.code.v1beta2.MergeRequestReviewService/BatchGetReviewStates"
+	// MergeRequestReviewServiceAddPendingReviewCommentProcedure is the fully-qualified name of the
+	// MergeRequestReviewService's AddPendingReviewComment RPC.
+	MergeRequestReviewServiceAddPendingReviewCommentProcedure = "/depot.code.v1beta2.MergeRequestReviewService/AddPendingReviewComment"
+	// MergeRequestReviewServiceDiscardPendingReviewProcedure is the fully-qualified name of the
+	// MergeRequestReviewService's DiscardPendingReview RPC.
+	MergeRequestReviewServiceDiscardPendingReviewProcedure = "/depot.code.v1beta2.MergeRequestReviewService/DiscardPendingReview"
 )
 
 // MergeRequestReviewServiceClient is a client for the depot.code.v1beta2.MergeRequestReviewService
@@ -59,6 +68,16 @@ type MergeRequestReviewServiceClient interface {
 	// longer counts toward its reviewer's standing. Organization owners can dismiss any review; other members can
 	// dismiss reviews on merge requests they did not open. Dismissing a dismissed review changes nothing.
 	DismissReview(context.Context, *connect.Request[v1beta2.DismissReviewRequest]) (*connect.Response[v1beta2.DismissReviewResponse], error)
+	// Returns, for several merge requests at once, whether changes are requested on each. Use it to mark a list of
+	// merge requests without calling `ListReviews` for every one.
+	BatchGetReviewStates(context.Context, *connect.Request[v1beta2.BatchGetReviewStatesRequest]) (*connect.Response[v1beta2.BatchGetReviewStatesResponse], error)
+	// Adds a line comment to the caller's pending review, starting one when they have none. Only the caller can read
+	// the comment until they submit the review with `SubmitReview`. Edit or delete it with the comment methods of
+	// `MergeRequestService`.
+	AddPendingReviewComment(context.Context, *connect.Request[v1beta2.AddPendingReviewCommentRequest]) (*connect.Response[v1beta2.AddPendingReviewCommentResponse], error)
+	// Discards the caller's pending review and deletes its line comments, which nobody else has seen. Discarding a
+	// review that is already gone changes nothing.
+	DiscardPendingReview(context.Context, *connect.Request[v1beta2.DiscardPendingReviewRequest]) (*connect.Response[v1beta2.DiscardPendingReviewResponse], error)
 }
 
 // NewMergeRequestReviewServiceClient constructs a client for the
@@ -90,14 +109,34 @@ func NewMergeRequestReviewServiceClient(httpClient connect.HTTPClient, baseURL s
 			connect.WithIdempotency(connect.IdempotencyIdempotent),
 			connect.WithClientOptions(opts...),
 		),
+		batchGetReviewStates: connect.NewClient[v1beta2.BatchGetReviewStatesRequest, v1beta2.BatchGetReviewStatesResponse](
+			httpClient,
+			baseURL+MergeRequestReviewServiceBatchGetReviewStatesProcedure,
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		addPendingReviewComment: connect.NewClient[v1beta2.AddPendingReviewCommentRequest, v1beta2.AddPendingReviewCommentResponse](
+			httpClient,
+			baseURL+MergeRequestReviewServiceAddPendingReviewCommentProcedure,
+			opts...,
+		),
+		discardPendingReview: connect.NewClient[v1beta2.DiscardPendingReviewRequest, v1beta2.DiscardPendingReviewResponse](
+			httpClient,
+			baseURL+MergeRequestReviewServiceDiscardPendingReviewProcedure,
+			connect.WithIdempotency(connect.IdempotencyIdempotent),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // mergeRequestReviewServiceClient implements MergeRequestReviewServiceClient.
 type mergeRequestReviewServiceClient struct {
-	submitReview  *connect.Client[v1beta2.SubmitReviewRequest, v1beta2.SubmitReviewResponse]
-	listReviews   *connect.Client[v1beta2.ListReviewsRequest, v1beta2.ListReviewsResponse]
-	dismissReview *connect.Client[v1beta2.DismissReviewRequest, v1beta2.DismissReviewResponse]
+	submitReview            *connect.Client[v1beta2.SubmitReviewRequest, v1beta2.SubmitReviewResponse]
+	listReviews             *connect.Client[v1beta2.ListReviewsRequest, v1beta2.ListReviewsResponse]
+	dismissReview           *connect.Client[v1beta2.DismissReviewRequest, v1beta2.DismissReviewResponse]
+	batchGetReviewStates    *connect.Client[v1beta2.BatchGetReviewStatesRequest, v1beta2.BatchGetReviewStatesResponse]
+	addPendingReviewComment *connect.Client[v1beta2.AddPendingReviewCommentRequest, v1beta2.AddPendingReviewCommentResponse]
+	discardPendingReview    *connect.Client[v1beta2.DiscardPendingReviewRequest, v1beta2.DiscardPendingReviewResponse]
 }
 
 // SubmitReview calls depot.code.v1beta2.MergeRequestReviewService.SubmitReview.
@@ -115,6 +154,22 @@ func (c *mergeRequestReviewServiceClient) DismissReview(ctx context.Context, req
 	return c.dismissReview.CallUnary(ctx, req)
 }
 
+// BatchGetReviewStates calls depot.code.v1beta2.MergeRequestReviewService.BatchGetReviewStates.
+func (c *mergeRequestReviewServiceClient) BatchGetReviewStates(ctx context.Context, req *connect.Request[v1beta2.BatchGetReviewStatesRequest]) (*connect.Response[v1beta2.BatchGetReviewStatesResponse], error) {
+	return c.batchGetReviewStates.CallUnary(ctx, req)
+}
+
+// AddPendingReviewComment calls
+// depot.code.v1beta2.MergeRequestReviewService.AddPendingReviewComment.
+func (c *mergeRequestReviewServiceClient) AddPendingReviewComment(ctx context.Context, req *connect.Request[v1beta2.AddPendingReviewCommentRequest]) (*connect.Response[v1beta2.AddPendingReviewCommentResponse], error) {
+	return c.addPendingReviewComment.CallUnary(ctx, req)
+}
+
+// DiscardPendingReview calls depot.code.v1beta2.MergeRequestReviewService.DiscardPendingReview.
+func (c *mergeRequestReviewServiceClient) DiscardPendingReview(ctx context.Context, req *connect.Request[v1beta2.DiscardPendingReviewRequest]) (*connect.Response[v1beta2.DiscardPendingReviewResponse], error) {
+	return c.discardPendingReview.CallUnary(ctx, req)
+}
+
 // MergeRequestReviewServiceHandler is an implementation of the
 // depot.code.v1beta2.MergeRequestReviewService service.
 type MergeRequestReviewServiceHandler interface {
@@ -129,6 +184,16 @@ type MergeRequestReviewServiceHandler interface {
 	// longer counts toward its reviewer's standing. Organization owners can dismiss any review; other members can
 	// dismiss reviews on merge requests they did not open. Dismissing a dismissed review changes nothing.
 	DismissReview(context.Context, *connect.Request[v1beta2.DismissReviewRequest]) (*connect.Response[v1beta2.DismissReviewResponse], error)
+	// Returns, for several merge requests at once, whether changes are requested on each. Use it to mark a list of
+	// merge requests without calling `ListReviews` for every one.
+	BatchGetReviewStates(context.Context, *connect.Request[v1beta2.BatchGetReviewStatesRequest]) (*connect.Response[v1beta2.BatchGetReviewStatesResponse], error)
+	// Adds a line comment to the caller's pending review, starting one when they have none. Only the caller can read
+	// the comment until they submit the review with `SubmitReview`. Edit or delete it with the comment methods of
+	// `MergeRequestService`.
+	AddPendingReviewComment(context.Context, *connect.Request[v1beta2.AddPendingReviewCommentRequest]) (*connect.Response[v1beta2.AddPendingReviewCommentResponse], error)
+	// Discards the caller's pending review and deletes its line comments, which nobody else has seen. Discarding a
+	// review that is already gone changes nothing.
+	DiscardPendingReview(context.Context, *connect.Request[v1beta2.DiscardPendingReviewRequest]) (*connect.Response[v1beta2.DiscardPendingReviewResponse], error)
 }
 
 // NewMergeRequestReviewServiceHandler builds an HTTP handler from the service implementation. It
@@ -155,6 +220,23 @@ func NewMergeRequestReviewServiceHandler(svc MergeRequestReviewServiceHandler, o
 		connect.WithIdempotency(connect.IdempotencyIdempotent),
 		connect.WithHandlerOptions(opts...),
 	)
+	mergeRequestReviewServiceBatchGetReviewStatesHandler := connect.NewUnaryHandler(
+		MergeRequestReviewServiceBatchGetReviewStatesProcedure,
+		svc.BatchGetReviewStates,
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	mergeRequestReviewServiceAddPendingReviewCommentHandler := connect.NewUnaryHandler(
+		MergeRequestReviewServiceAddPendingReviewCommentProcedure,
+		svc.AddPendingReviewComment,
+		opts...,
+	)
+	mergeRequestReviewServiceDiscardPendingReviewHandler := connect.NewUnaryHandler(
+		MergeRequestReviewServiceDiscardPendingReviewProcedure,
+		svc.DiscardPendingReview,
+		connect.WithIdempotency(connect.IdempotencyIdempotent),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/depot.code.v1beta2.MergeRequestReviewService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case MergeRequestReviewServiceSubmitReviewProcedure:
@@ -163,6 +245,12 @@ func NewMergeRequestReviewServiceHandler(svc MergeRequestReviewServiceHandler, o
 			mergeRequestReviewServiceListReviewsHandler.ServeHTTP(w, r)
 		case MergeRequestReviewServiceDismissReviewProcedure:
 			mergeRequestReviewServiceDismissReviewHandler.ServeHTTP(w, r)
+		case MergeRequestReviewServiceBatchGetReviewStatesProcedure:
+			mergeRequestReviewServiceBatchGetReviewStatesHandler.ServeHTTP(w, r)
+		case MergeRequestReviewServiceAddPendingReviewCommentProcedure:
+			mergeRequestReviewServiceAddPendingReviewCommentHandler.ServeHTTP(w, r)
+		case MergeRequestReviewServiceDiscardPendingReviewProcedure:
+			mergeRequestReviewServiceDiscardPendingReviewHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -182,4 +270,16 @@ func (UnimplementedMergeRequestReviewServiceHandler) ListReviews(context.Context
 
 func (UnimplementedMergeRequestReviewServiceHandler) DismissReview(context.Context, *connect.Request[v1beta2.DismissReviewRequest]) (*connect.Response[v1beta2.DismissReviewResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.code.v1beta2.MergeRequestReviewService.DismissReview is not implemented"))
+}
+
+func (UnimplementedMergeRequestReviewServiceHandler) BatchGetReviewStates(context.Context, *connect.Request[v1beta2.BatchGetReviewStatesRequest]) (*connect.Response[v1beta2.BatchGetReviewStatesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.code.v1beta2.MergeRequestReviewService.BatchGetReviewStates is not implemented"))
+}
+
+func (UnimplementedMergeRequestReviewServiceHandler) AddPendingReviewComment(context.Context, *connect.Request[v1beta2.AddPendingReviewCommentRequest]) (*connect.Response[v1beta2.AddPendingReviewCommentResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.code.v1beta2.MergeRequestReviewService.AddPendingReviewComment is not implemented"))
+}
+
+func (UnimplementedMergeRequestReviewServiceHandler) DiscardPendingReview(context.Context, *connect.Request[v1beta2.DiscardPendingReviewRequest]) (*connect.Response[v1beta2.DiscardPendingReviewResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.code.v1beta2.MergeRequestReviewService.DiscardPendingReview is not implemented"))
 }
