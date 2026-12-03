@@ -9,6 +9,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/depot/cli/pkg/api"
 	"github.com/depot/cli/pkg/coderepo"
+	"github.com/depot/cli/pkg/helpers"
 	code "github.com/depot/cli/pkg/proto/depot/code/v1beta2"
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -28,6 +29,14 @@ Reading needs read access to the repository. Creating, editing and deleting need
 		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
 	cmd.AddCommand(newRulesetList(), newRulesetView(), newRulesetCreate(), newRulesetEdit(), newRulesetDelete())
+	for _, sub := range cmd.Commands() {
+		run := sub.RunE
+		sub.RunE = func(c *cobra.Command, args []string) error {
+			token, _ := c.Flags().GetString("token")
+			turn := helpers.OnlyATurnToken(token)
+			return helpers.TurnRefused(run(c, args), turn)
+		}
+	}
 	return cmd
 }
 
@@ -46,11 +55,15 @@ func (o *rulesetOptions) authenticate(cmd *cobra.Command) error {
 	if cmd.Flags().Changed("repo") && strings.TrimSpace(o.repo) == "" {
 		return fmt.Errorf("--repo must not be blank; provide the Depot repository ID")
 	}
+	o.turnOK = true
 	if err := o.readOptions.authenticate(cmd); err != nil {
 		return err
 	}
 	if o.repo != "" {
 		return nil
+	}
+	if o.turn {
+		return fmt.Errorf("--repo is required in an agent session: pass the Depot repository ID from the repository list this session's Depot Code tools give")
 	}
 	repo, err := coderepo.Infer(cmd, o.org, o.token, "")
 	o.repo = repo

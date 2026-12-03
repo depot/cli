@@ -40,6 +40,10 @@ func NewCmdMR() *cobra.Command {
 	cmd.AddCommand(newDiff(o), newCommits(o), newFile(o), newCheckout(o))
 	cmd.AddCommand(newEdit(o), newClose(o), newReopen(o))
 	cmd.AddCommand(newEditComment(o), newDeleteComment(o), newThreads(o), newReply(o), newResolve(o, true), newResolve(o, false))
+	for _, sub := range cmd.Commands() {
+		run := sub.RunE
+		sub.RunE = func(c *cobra.Command, args []string) error { return helpers.TurnRefused(run(c, args), o.turn) }
+	}
 	return cmd
 }
 
@@ -82,12 +86,9 @@ func (o *options) login(cmd *cobra.Command) error {
 	if o.org == "" {
 		o.org = config.GetCurrentOrganization()
 	}
-	// A Dispatch turn can read its member's identity and merge requests, but cannot mutate them.
+	// A Dispatch turn acts with the permissions of the person it works for; the API decides what that allows (DEP-9399).
 	resolve := helpers.ResolveOrgAuth
 	if o.turn = helpers.OnlyATurnToken(o.token); o.turn {
-		if name := cmd.Name(); name != "view" && name != "list" && name != "threads" && name != "viewer" && name != "reviews" {
-			return fmt.Errorf("depot mr %s cannot be made as an agent turn. `depot mr view`, `list`, `threads`, `viewer` and `reviews` work here. To comment on or change a merge request, use the session's Depot Code tools or ask the person", name)
-		}
 		resolve = helpers.ResolveTurnReadAuth
 	}
 	var err error

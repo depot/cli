@@ -56,8 +56,8 @@ func serveSandbox(t *testing.T) func() []string {
 	}
 }
 
-// In a sandbox the CI, Agent Checks and merge request read commands call as the turn, and a merge request change is
-// refused before anything is sent. Every other command sends what it did before.
+// In a sandbox the CI, Agent Checks and merge request and ruleset commands call as the turn: the API decides
+// what the person behind it may do. Every other command sends what it did before.
 func TestSandboxCredentialByCommand(t *testing.T) {
 	seen := serveSandbox(t)
 	for _, tc := range []struct{ command, want string }{
@@ -95,16 +95,33 @@ func TestSandboxCredentialByCommand(t *testing.T) {
 		{"mr reviews --id mr-1", "turn-token"},
 		{"mr list --repo repo-1", "turn-token"},
 		{"mr threads feature --repo repo-1", "turn-token"},
+		{"mr comment feature --repo repo-1 --body b", "turn-token"},
+		{"mr comment --id mr-1 --pending --body b --path a.go --side new --line 1 --head-oid 1111111111111111111111111111111111111111 --base-oid 2222222222222222222222222222222222222222", "turn-token"},
+		{"mr edit-comment comment-1 --body b", "turn-token"},
+		{"mr delete-comment comment-1", "turn-token"},
+		{"mr review --id mr-1 --approve", "turn-token"},
+		{"mr review --id mr-1 --pending --comment", "turn-token"},
+		{"mr discard-review --id mr-1", "turn-token"},
+		{"mr dismiss-review review-1 --id mr-1 --reason r", "turn-token"},
 
-		{"mr create --repo repo-1 --head feature --title t", ""},
-		{"mr edit feature --repo repo-1 --title t", ""},
-		{"mr close feature --repo repo-1", ""},
-		{"mr reopen feature --repo repo-1", ""},
-		{"mr comment feature --repo repo-1 --body b", ""},
-		{"mr reply comment-1 --body b", ""},
-		{"mr resolve comment-1", ""},
-		{"mr unresolve comment-1", ""},
-		{"mr approve feature --repo repo-1", ""},
+		{"mr create --repo repo-1 --head feature --title t", "turn-token"},
+		{"mr edit feature --repo repo-1 --title t", "turn-token"},
+		{"mr close feature --repo repo-1", "turn-token"},
+		{"mr reopen feature --repo repo-1", "turn-token"},
+		{"mr reply comment-1 --body b", "turn-token"},
+		{"mr resolve comment-1", "turn-token"},
+		{"mr unresolve comment-1", "turn-token"},
+		{"mr approve feature --repo repo-1", "turn-token"},
+		{"mr merge --id mr-1 --expected-head-oid 1111111111111111111111111111111111111111 --expected-base-ref main --bypass-rules", "turn-token"},
+		{"code ruleset list --repo repo-1", "turn-token"},
+		{"code ruleset view rs-1 --repo repo-1", "turn-token"},
+		{"code ruleset create --repo repo-1 --name n --require-check ci", "turn-token"},
+		{"code ruleset delete rs-1 --repo repo-1", "turn-token"},
+
+		{"mr diff --id mr-1", "turn-token"},
+		{"mr commits --id mr-1", "turn-token"},
+		{"mr file --id mr-1 --path a.go", "turn-token"},
+		{"mr checkout --id mr-1", "turn-token"},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			cmd := NewCmdRoot("test-version", "test-date")
@@ -114,12 +131,6 @@ func TestSandboxCredentialByCommand(t *testing.T) {
 			cmd.SetErr(&out)
 			cmd.SetArgs(strings.Fields(tc.command))
 			err := cmd.Execute()
-			if tc.want == "" {
-				if got := seen(); err == nil || !strings.Contains(err.Error(), "cannot be made as an agent turn") || len(got) != 0 {
-					t.Fatalf("err = %v after sending %v, want the agent turn refusal and nothing sent", err, got)
-				}
-				return
-			}
 			if got := seen(); !slices.Equal(got, []string{tc.want}) {
 				t.Fatalf("credentials sent = %v, want only %q (err: %v)", got, tc.want, err)
 			}
@@ -164,6 +175,14 @@ func TestMergeRequestCommandsOutsideAnAgentTurn(t *testing.T) {
 	if got := seen(); err == nil || !strings.Contains(err.Error(), "--repo is required in an agent session") || len(got) != 0 {
 		t.Fatalf("err = %v after sending %v, want --repo asked for and nothing sent", err, got)
 	}
+	err = run(t, "mr checkout feature")
+	if got := seen(); err == nil || !strings.Contains(err.Error(), "--repo is required in an agent session") || len(got) != 0 {
+		t.Fatalf("err = %v after sending %v, want --repo asked for and nothing sent", err, got)
+	}
+	err = run(t, "code ruleset list")
+	if got := seen(); err == nil || !strings.Contains(err.Error(), "--repo is required in an agent session") || len(got) != 0 {
+		t.Fatalf("err = %v after sending %v, want --repo asked for and nothing sent", err, got)
+	}
 }
 
 // Only these files may name a turn token resolver, this many times each. A new use fails here until it is listed.
@@ -183,6 +202,7 @@ func TestOnlyListedCommandsResolveATurnToken(t *testing.T) {
 		"ci/steps.go":          1,
 		"ci/summary.go":        1,
 		"ci/workflow.go":       2,
+		"code/read.go":         1,
 		"mr/mr.go":             1,
 	}
 	turnCalls := []string{"ResolveTurnReadAuth", "ResolveAgentAuth", "authenticateRead", "Turn"}
@@ -210,5 +230,28 @@ func TestOnlyListedCommandsResolveATurnToken(t *testing.T) {
 	}
 	if !maps.Equal(got, want) {
 		t.Fatalf("turn token callers = %v, want %v", got, want)
+	}
+}
+
+// When the API refuses a turn, the command keeps the API's words and adds that the call was made as the turn.
+func TestARefusedTurnCallSaysItWasTheTurn(t *testing.T) {
+	serveSandbox(t)
+	denied := httptest.NewServer(h2c.NewHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		fmt.Fprint(w, `{"code":"permission_denied","message":"Permission denied"}`)
+	}), &http2.Server{}))
+	t.Cleanup(denied.Close)
+	t.Setenv("DEPOT_API_URL", denied.URL)
+	for _, command := range []string{"mr review --id mr-1 --approve", "code ruleset list --repo repo-1"} {
+		cmd := NewCmdRoot("test-version", "test-date")
+		cmd.SilenceErrors, cmd.SilenceUsage = true, true
+		cmd.SetOut(&bytes.Buffer{})
+		cmd.SetErr(&bytes.Buffer{})
+		cmd.SetArgs(strings.Fields(command))
+		err := cmd.Execute()
+		if err == nil || !strings.Contains(err.Error(), "Permission denied") || !strings.Contains(err.Error(), "agent turn's token") {
+			t.Fatalf("%s: err = %v, want the API's refusal and the turn hint", command, err)
+		}
 	}
 }

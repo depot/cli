@@ -17,7 +17,7 @@ func newMerge(o *options) *cobra.Command {
 	var t target
 	var expectedHead, expectedBase, expectedBaseRef string
 	cmd := &cobra.Command{Use: "merge [branch]", Short: "Merge an observed revision of a merge request",
-		Long: "Merge an open merge request using the local branch commit as the expected head.\nA newer remote head is refused. Update your local branch and review it before retrying.\nPass --id with --expected-head-oid and --expected-base-ref to merge an exact MR without a local checkout.\nPass --expected-base-oid to also pin the destination commit; otherwise the server guards the destination tip it observes while merging.\nCI results and approvals block merging only where a ruleset of the destination branch requires them; a refused merge lists the unmet rules.\nAn organization owner can pass --bypass-rules to merge past them, on the record.\nBy default the branch lands as a merge commit. Pass --squash to land it as one commit, with the merge request title and description as its message; your branch is not changed.", Args: cobra.MaximumNArgs(1),
+		Long: "Merge an open merge request using the local branch commit as the expected head.\nA newer remote head is refused. Update your local branch and review it before retrying.\nPass --id with --expected-head-oid and --expected-base-ref to merge an exact MR without a local checkout.\nPass --expected-base-oid to also pin the destination commit; otherwise the server guards the destination tip it observes while merging.\nCI results and approvals block merging only where a ruleset of the destination branch requires them; a refused merge lists the unmet rules.\nWhere the rulesets let you bypass (organization owners by default), pass --bypass-rules to merge past them, on the record.\nBy default the branch lands as a merge commit. Pass --squash to land it as one commit, with the merge request title and description as its message; your branch is not changed.", Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name, err := t.check(cmd, args)
 			if err != nil {
@@ -122,7 +122,7 @@ func newMerge(o *options) *cobra.Command {
 				return err
 			}
 			if bypassed {
-				_, err = fmt.Fprintf(cmd.OutOrStdout(), "Merged past unmet rules as an organization owner; the bypass is recorded. `depot mr view --id %s` lists the rules\n", mr.Id)
+				_, err = fmt.Fprintf(cmd.OutOrStdout(), "Merged past unmet rules%s; the bypass is recorded. `depot mr view --id %s` lists the rules\n", bypassedBy(mr.MergedBy), mr.Id)
 			}
 			return err
 		},
@@ -132,6 +132,6 @@ func newMerge(o *options) *cobra.Command {
 	cmd.Flags().StringVar(&expectedBase, "expected-base-oid", "", "Expected destination commit; a moved destination is refused")
 	cmd.Flags().StringVar(&expectedBaseRef, "expected-base-ref", "", "Expected destination branch (required with --id); retargeting is refused")
 	cmd.Flags().BoolVar(&squash, "squash", false, "Land the branch as one commit instead of a merge commit")
-	cmd.Flags().BoolVar(&bypass, "bypass-rules", false, "Merge past unmet rules of the destination branch (organization owners; the bypass is recorded)")
+	cmd.Flags().BoolVar(&bypass, "bypass-rules", false, "Merge past unmet rules of the destination branch, where its rulesets let you bypass; the bypass is recorded")
 	return cmd
 }

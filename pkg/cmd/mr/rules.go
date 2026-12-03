@@ -20,7 +20,7 @@ func (r *ruleRefusal) Unwrap() error { return r.cause }
 func (r *ruleRefusal) Error() string {
 	text := "merge refused by the rules of the destination branch; nothing was merged\n" + unmetText(r.results)
 	if r.results.Outcome == code.RuleResults_OUTCOME_BYPASS {
-		return text + "As an organization owner you can merge past these rules with --bypass-rules; the bypass is recorded"
+		return text + "You can merge past these rules with --bypass-rules; the bypass is recorded"
 	}
 	return strings.TrimRight(text, "\n")
 }
@@ -83,13 +83,21 @@ func rulesText(results *code.RuleResults) string {
 	return "Rules: the API gave no answer this version of the CLI can read\n" + unmetText(results)
 }
 
+// bypassedBy names who the API says merged, and says nothing when it names nobody.
+func bypassedBy(by *code.MergeRequestActor) string {
+	if by.GetId() == "" {
+		return ""
+	}
+	return ", by " + reviewerName(by)
+}
+
 // bypassText is the block `depot mr view` prints for a merge request that was merged past unmet rules.
-func bypassText(bypass *code.RuleBypass) string {
+func bypassText(bypass *code.RuleBypass, by *code.MergeRequestActor) string {
 	if len(bypass.GetRules()) == 0 {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("Rules: merged past unmet rules, by an organization owner\n")
+	fmt.Fprintf(&b, "Rules: merged past unmet rules%s\n", bypassedBy(by))
 	for _, rule := range bypass.Rules {
 		fmt.Fprintf(&b, "  %s / %s\n", printable(rule.RulesetName), printable(rule.RuleType))
 	}

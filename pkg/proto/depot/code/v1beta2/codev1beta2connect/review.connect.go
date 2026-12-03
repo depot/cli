@@ -66,7 +66,8 @@ type MergeRequestReviewServiceClient interface {
 	ListReviews(context.Context, *connect.Request[v1beta2.ListReviewsRequest]) (*connect.Response[v1beta2.ListReviewsResponse], error)
 	// Dismisses someone else's review with a written reason. The review stays in the list, marked dismissed, and no
 	// longer counts toward its reviewer's standing. Organization owners can dismiss any review; other members can
-	// dismiss reviews on merge requests they did not open. Dismissing a dismissed review changes nothing.
+	// dismiss reviews on merge requests they did not open. An agent acting for a member dismisses what that member can.
+	// Dismissing a dismissed review changes nothing.
 	DismissReview(context.Context, *connect.Request[v1beta2.DismissReviewRequest]) (*connect.Response[v1beta2.DismissReviewResponse], error)
 	// Returns, for several merge requests at once, whether changes are requested on each. Use it to mark a list of
 	// merge requests without calling `ListReviews` for every one.
@@ -182,7 +183,8 @@ type MergeRequestReviewServiceHandler interface {
 	ListReviews(context.Context, *connect.Request[v1beta2.ListReviewsRequest]) (*connect.Response[v1beta2.ListReviewsResponse], error)
 	// Dismisses someone else's review with a written reason. The review stays in the list, marked dismissed, and no
 	// longer counts toward its reviewer's standing. Organization owners can dismiss any review; other members can
-	// dismiss reviews on merge requests they did not open. Dismissing a dismissed review changes nothing.
+	// dismiss reviews on merge requests they did not open. An agent acting for a member dismisses what that member can.
+	// Dismissing a dismissed review changes nothing.
 	DismissReview(context.Context, *connect.Request[v1beta2.DismissReviewRequest]) (*connect.Response[v1beta2.DismissReviewResponse], error)
 	// Returns, for several merge requests at once, whether changes are requested on each. Use it to mark a list of
 	// merge requests without calling `ListReviews` for every one.

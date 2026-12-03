@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 
+	"connectrpc.com/connect"
+
 	"github.com/depot/cli/pkg/api"
 	"github.com/depot/cli/pkg/config"
 	"github.com/depot/cli/pkg/oidc"
@@ -57,6 +59,14 @@ func ResolveAgentAuth(ctx context.Context, tok string) (token string, turn bool,
 func ResolveTurnReadAuth(ctx context.Context, tok string) (string, error) {
 	token, _, err := ResolveAgentAuth(ctx, tok)
 	return token, err
+}
+
+// TurnRefused adds, to the API's refusal of a call made with a turn's token, why a turn can be refused there.
+func TurnRefused(err error, turn bool) error {
+	if code := connect.CodeOf(err); !turn || (code != connect.CodePermissionDenied && code != connect.CodeUnauthenticated) {
+		return err
+	}
+	return fmt.Errorf("%w\nThis was called with the agent turn's token. The API allows a turn what the person it works for may do, and an API that is not new enough refuses a turn here. To call as someone else, pass --token or set DEPOT_TOKEN", err)
 }
 
 func OnlyATurnToken(tok string) bool {

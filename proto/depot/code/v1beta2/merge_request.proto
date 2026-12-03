@@ -88,8 +88,11 @@ message MergeRequestActor {
   }
   Kind kind = 1;
   string id = 2;
-  // The user's current display name. Empty when no profile was resolved for this actor.
+  // The user's current display name, or the fixed name of a non-human actor. Empty when none was resolved.
   string display_name = 3;
+  // The member an agent acted for: set when `kind` is KIND_AGENT and the agent is a member's, with `id`
+  // "member:<user id>". Unset for an agent that reviews on its own, such as an Agent Check's reviewer.
+  MergeRequestActor on_behalf_of = 4;
 }
 
 message MergeRequest {
