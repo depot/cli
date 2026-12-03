@@ -228,3 +228,26 @@ func TestOnlyListedCommandsResolveATurnToken(t *testing.T) {
 		t.Fatalf("turn token callers = %v, want %v", got, want)
 	}
 }
+
+// When the API refuses a turn, the command keeps the API's words and adds that the call was made as the turn.
+func TestARefusedTurnCallSaysItWasTheTurn(t *testing.T) {
+	serveSandbox(t)
+	denied := httptest.NewServer(h2c.NewHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		fmt.Fprint(w, `{"code":"permission_denied","message":"Permission denied"}`)
+	}), &http2.Server{}))
+	t.Cleanup(denied.Close)
+	t.Setenv("DEPOT_API_URL", denied.URL)
+	for _, command := range []string{"mr review --id mr-1 --approve", "code ruleset list --repo repo-1"} {
+		cmd := NewCmdRoot("test-version", "test-date")
+		cmd.SilenceErrors, cmd.SilenceUsage = true, true
+		cmd.SetOut(&bytes.Buffer{})
+		cmd.SetErr(&bytes.Buffer{})
+		cmd.SetArgs(strings.Fields(command))
+		err := cmd.Execute()
+		if err == nil || !strings.Contains(err.Error(), "Permission denied") || !strings.Contains(err.Error(), "agent turn's token") {
+			t.Fatalf("%s: err = %v, want the API's refusal and the turn hint", command, err)
+		}
+	}
+}

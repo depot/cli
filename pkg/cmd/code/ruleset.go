@@ -33,7 +33,8 @@ Reading needs read access to the repository. Creating, editing and deleting need
 		run := sub.RunE
 		sub.RunE = func(c *cobra.Command, args []string) error {
 			token, _ := c.Flags().GetString("token")
-			return helpers.TurnRefused(run(c, args), helpers.OnlyATurnToken(token))
+			turn := helpers.OnlyATurnToken(token)
+			return helpers.TurnRefused(run(c, args), turn)
 		}
 	}
 	return cmd
