@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -94,9 +95,10 @@ func Acquire(ctx context.Context, buildID, token, platform string) (*Machine, er
 			m.Addr = connection.Active.Endpoint
 			m.ServerName = connection.Active.ServerName
 
-			if helpers.IsDepotGitHubActionsRunner() {
+			depotCI := helpers.IsRunningInDepotCI(os.Getenv)
+			if depotCI || helpers.IsDepotGitHubActionsRunner() {
 				// if this is failing, we can check what the actual issue is by ssh'ing into the GHA runner machine
-				_ = AllowBuilderIPViaHTTP(ctx, m.Addr)
+				_ = AllowBuilderIPViaHTTP(ctx, m.Addr, depotCI)
 			}
 
 			// When testing locally, we don't have TLS certs.

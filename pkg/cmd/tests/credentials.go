@@ -8,13 +8,13 @@ import (
 	"os"
 	"strings"
 
+	"github.com/depot/cli/pkg/helpers"
 	"github.com/depot/cli/pkg/oidc"
 )
 
 const (
 	depotCIOIDCRequestURL   = "http://169.254.169.253/token?v=1"
 	depotCIOIDCRequestToken = "local"
-	depotCIRunnerName       = "Depot CI"
 )
 
 var oidcDebugWriter io.Writer = os.Stderr
@@ -54,7 +54,7 @@ func resolveOIDCCredentialWithProviders(ctx context.Context, providers []oidc.OI
 }
 
 func configureDepotCIOIDCEnv() func() {
-	if !isRunningInDepotCI(os.Getenv) {
+	if !helpers.IsRunningInDepotCI(os.Getenv) {
 		return func() {}
 	}
 	restoreRequestURL := setEnvDefault("ACTIONS_ID_TOKEN_REQUEST_URL", depotCIOIDCRequestURL)
@@ -63,12 +63,6 @@ func configureDepotCIOIDCEnv() func() {
 		restoreRequestToken()
 		restoreRequestURL()
 	}
-}
-
-func isRunningInDepotCI(getenv func(string) string) bool {
-	return getenv("GITHUB_ACTIONS") == "true" &&
-		getenv("RUNNER_NAME") == depotCIRunnerName &&
-		strings.TrimSpace(getenv("DEPOT_ORG_ID")) != ""
 }
 
 func setEnvDefault(key, value string) func() {
