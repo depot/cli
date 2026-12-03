@@ -175,6 +175,7 @@ message MergeRequestCommentAnchor {
   string head_oid = 2;
   string path = 3;
   Side side = 4;
+  // The range is 1-based and inclusive, counted in the file before the change for SIDE_OLD, after it for SIDE_NEW.
   uint32 start_line = 5;
   uint32 end_line = 6;
 }
