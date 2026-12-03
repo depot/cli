@@ -1131,12 +1131,13 @@ type MergeRequestCommentAnchor struct {
 	sizeCache     protoimpl.SizeCache
 	unknownFields protoimpl.UnknownFields
 
-	BaseOid   string                         `protobuf:"bytes,1,opt,name=base_oid,json=baseOid,proto3" json:"base_oid,omitempty"`
-	HeadOid   string                         `protobuf:"bytes,2,opt,name=head_oid,json=headOid,proto3" json:"head_oid,omitempty"`
-	Path      string                         `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
-	Side      MergeRequestCommentAnchor_Side `protobuf:"varint,4,opt,name=side,proto3,enum=depot.code.v1beta2.MergeRequestCommentAnchor_Side" json:"side,omitempty"`
-	StartLine uint32                         `protobuf:"varint,5,opt,name=start_line,json=startLine,proto3" json:"start_line,omitempty"`
-	EndLine   uint32                         `protobuf:"varint,6,opt,name=end_line,json=endLine,proto3" json:"end_line,omitempty"`
+	BaseOid string                         `protobuf:"bytes,1,opt,name=base_oid,json=baseOid,proto3" json:"base_oid,omitempty"`
+	HeadOid string                         `protobuf:"bytes,2,opt,name=head_oid,json=headOid,proto3" json:"head_oid,omitempty"`
+	Path    string                         `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	Side    MergeRequestCommentAnchor_Side `protobuf:"varint,4,opt,name=side,proto3,enum=depot.code.v1beta2.MergeRequestCommentAnchor_Side" json:"side,omitempty"`
+	// The range is 1-based and inclusive, counted in the file before the change for SIDE_OLD, after it for SIDE_NEW.
+	StartLine uint32 `protobuf:"varint,5,opt,name=start_line,json=startLine,proto3" json:"start_line,omitempty"`
+	EndLine   uint32 `protobuf:"varint,6,opt,name=end_line,json=endLine,proto3" json:"end_line,omitempty"`
 }
 
 func (x *MergeRequestCommentAnchor) Reset() {

@@ -16,6 +16,7 @@ service MergeRequestReviewService {
   // returns, and requesting changes withdraws it. The author of a merge request can only submit a comment review;
   // an author's `ApproveMergeRequest` still records an approval and writes no review.
   // Retry with the same `requestKey`: the review already stored is returned and nothing is written twice.
+  // Send `lineComments` to write the review and its comments on lines of the diff together.
   rpc SubmitReview(SubmitReviewRequest) returns (SubmitReviewResponse) {
     option idempotency_level = IDEMPOTENT;
   }
@@ -144,6 +145,19 @@ message SubmitReviewRequest {
   // a review already submitted returns it, whatever `request_key` it carries; with different contents it fails with
   // AlreadyExists.
   string pending_review_id = 6;
+  // Line comments written with the review, in one call. They appear under the review, as the comments of a submitted
+  // pending review do, and `body` is then optional for every verdict. One comment that is refused refuses the whole
+  // review: nothing is written. Not valid when `pendingReviewId` is set. A second call with the same `requestKey`
+  // returns the first review and adds no comment, whatever comments it carries. Maximum: 100.
+  repeated ReviewLineComment line_comments = 7;
+}
+
+// A comment on lines of the diff, sent with the review it belongs to.
+message ReviewLineComment {
+  // Markdown. Required. Maximum: 65535 characters.
+  string body = 1;
+  // Required. Its `baseOid` and `headOid` must equal the merge request's current ones, else FailedPrecondition.
+  MergeRequestCommentAnchor anchor = 2;
 }
 
 message SubmitReviewResponse {
