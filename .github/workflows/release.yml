@@ -177,7 +177,7 @@ jobs:
 
       - name: Report Linear release
         if: env.LINEAR_ACCESS_KEY != '' && steps.main.outputs.merged == 'true'
-        uses: linear/linear-release-action@dd4fc407f860b9460d2cf0b3fb1edd8985cf443f # v0.18.2
+        uses: linear/linear-release-action@cfd42077dccdc0c26a38589934e2aa11046f57b7 # v0.18.3
         with:
           access_key: ${{ env.LINEAR_ACCESS_KEY }}
           version: ${{ github.event.release.tag_name }}
