@@ -113,6 +113,10 @@ func NewMergeRequestClient() codev1beta2connect.MergeRequestServiceClient {
 	return codev1beta2connect.NewMergeRequestServiceClient(getHTTPClient(getBaseURL()), getBaseURL(), WithUserAgent())
 }
 
+func NewMergeRequestReviewClient() codev1beta2connect.MergeRequestReviewServiceClient {
+	return codev1beta2connect.NewMergeRequestReviewServiceClient(getHTTPClient(getBaseURL()), getBaseURL(), WithUserAgent())
+}
+
 func WithAuthentication[T any](req *connect.Request[T], token string) *connect.Request[T] {
 	req.Header().Add("Authorization", "Bearer "+token)
 	return req

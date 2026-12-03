@@ -1,0 +1,151 @@
+syntax = "proto3";
+
+package depot.code.v1beta2;
+
+import "depot/code/v1beta2/merge_request.proto";
+import "google/protobuf/timestamp.proto";
+
+// Reviews of merge requests on Depot Code repositories: a verdict with a written summary, recorded against the commit
+// that was read. Every review is kept. A reviewer's standing is their latest approving or request-changes review,
+// unless that review was dismissed or withdrawn. Every method requires a user credential of an organization member.
+// Methods return Unimplemented for an organization that does not have reviews turned on.
+service MergeRequestReviewService {
+  // Submits a review of the merge request's current head. Approving also records the approval `GetMergeRequest`
+  // returns, and requesting changes withdraws it. The author of a merge request can only submit a comment review;
+  // an author's `ApproveMergeRequest` still records an approval and writes no review.
+  // Retry with the same `requestKey`: the review already stored is returned and nothing is written twice.
+  rpc SubmitReview(SubmitReviewRequest) returns (SubmitReviewResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+
+  // Lists every review of a merge request, oldest first, with where each reviewer stands now.
+  rpc ListReviews(ListReviewsRequest) returns (ListReviewsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // Dismisses someone else's review with a written reason. The review stays in the list, marked dismissed, and no
+  // longer counts toward its reviewer's standing. Organization owners can dismiss any review; other members can
+  // dismiss reviews on merge requests they did not open. Dismissing a dismissed review changes nothing.
+  rpc DismissReview(DismissReviewRequest) returns (DismissReviewResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+}
+
+message Review {
+  enum Verdict {
+    VERDICT_UNSPECIFIED = 0;
+    VERDICT_COMMENT = 1;
+    VERDICT_APPROVE = 2;
+    VERDICT_REQUEST_CHANGES = 3;
+  }
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    // Started and not yet submitted. Only its reviewer can see it.
+    STATE_PENDING = 1;
+    STATE_SUBMITTED = 2;
+    // Dismissed by someone other than its reviewer.
+    STATE_DISMISSED = 3;
+    // An approval its reviewer took back.
+    STATE_WITHDRAWN = 4;
+  }
+  // Unique identifier for the review.
+  string id = 1;
+  // Unique identifier for the merge request.
+  string merge_request_id = 2;
+  // Who reviewed.
+  MergeRequestActor reviewer = 3;
+  Verdict verdict = 4;
+  State state = 5;
+  // Written summary. Empty when an approval was given without one.
+  string body = 6;
+  // Commit at the head of the merge request when the review was submitted.
+  string head_oid = 7;
+  // Empty while the review is pending.
+  google.protobuf.Timestamp submitted_at = 8;
+  // Empty unless `state` is dismissed.
+  ReviewDismissal dismissal = 9;
+  // Empty unless `state` is withdrawn.
+  google.protobuf.Timestamp withdrawn_at = 10;
+  // Whether the caller can dismiss this review with `DismissReview`.
+  bool can_dismiss = 11;
+  // Number of line comments submitted with the review.
+  int32 line_comment_count = 12;
+}
+
+message ReviewDismissal {
+  // Who dismissed the review.
+  MergeRequestActor dismissed_by = 1;
+  // Reason the dismisser gave.
+  string reason = 2;
+  google.protobuf.Timestamp dismissed_at = 3;
+}
+
+// Where one reviewer stands on a merge request.
+message ReviewerStanding {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    STATE_APPROVED = 1;
+    STATE_CHANGES_REQUESTED = 2;
+    // The reviewer has only commented, or their latest verdict was dismissed or withdrawn.
+    STATE_COMMENTED = 3;
+  }
+  MergeRequestActor reviewer = 1;
+  State state = 2;
+  // Unique identifier for the review that gives the reviewer this standing.
+  string review_id = 3;
+  // Commit that review was submitted on. Compare it with the merge request's `headOid` to tell whether the reviewer
+  // has seen the latest commits.
+  string head_oid = 4;
+  google.protobuf.Timestamp submitted_at = 5;
+}
+
+message SubmitReviewRequest {
+  // Unique identifier for the merge request. Returned by `GetMergeRequest` and `ListMergeRequests`.
+  string merge_request_id = 1;
+  // Required.
+  Review.Verdict verdict = 2;
+  // Written summary. Required unless `verdict` is approve. Maximum: 65535 characters.
+  string body = 3;
+  // Commit the reviewer read: the merge request's `headOid`, as 40 or 64 lowercase hexadecimal characters. The call
+  // fails with Aborted when the head has moved since.
+  string expected_head_oid = 4;
+  // Key chosen by the caller, 1 to 128 letters, digits, "_" or "-". A second call with the same key by the same
+  // reviewer returns the first review; with different contents it fails with AlreadyExists.
+  string request_key = 5;
+}
+
+message SubmitReviewResponse {
+  Review review = 1;
+}
+
+message ListReviewsRequest {
+  // Unique identifier for the merge request. Returned by `GetMergeRequest` and `ListMergeRequests`.
+  string merge_request_id = 1;
+  // Number of reviews to return per page. Maximum: 100. Default: 50.
+  int32 page_size = 2;
+  // Token to fetch the next page. Leave empty to fetch the first page.
+  string page_token = 3;
+}
+
+message ListReviewsResponse {
+  repeated Review reviews = 1;
+  // Token to fetch the next page. Empty on the last page.
+  string next_page_token = 2;
+  // Standing of every reviewer, over all reviews and not only this page.
+  repeated ReviewerStanding standings = 3;
+  // Whether any reviewer's standing is changes requested.
+  bool changes_requested = 4;
+}
+
+message DismissReviewRequest {
+  // Unique identifier for the merge request. Returned by `GetMergeRequest` and `ListMergeRequests`.
+  string merge_request_id = 1;
+  // Unique identifier for the review. Returned by `SubmitReview` and `ListReviews`.
+  string review_id = 2;
+  // Why the review is dismissed. Required. Maximum: 10000 characters.
+  string reason = 3;
+}
+
+message DismissReviewResponse {
+  Review review = 1;
+}
