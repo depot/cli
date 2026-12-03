@@ -175,6 +175,10 @@ func TestMergeRequestCommandsOutsideAnAgentTurn(t *testing.T) {
 	if got := seen(); err == nil || !strings.Contains(err.Error(), "--repo is required in an agent session") || len(got) != 0 {
 		t.Fatalf("err = %v after sending %v, want --repo asked for and nothing sent", err, got)
 	}
+	err = run(t, "mr checkout feature")
+	if got := seen(); err == nil || !strings.Contains(err.Error(), "--repo is required in an agent session") || len(got) != 0 {
+		t.Fatalf("err = %v after sending %v, want --repo asked for and nothing sent", err, got)
+	}
 	err = run(t, "code ruleset list")
 	if got := seen(); err == nil || !strings.Contains(err.Error(), "--repo is required in an agent session") || len(got) != 0 {
 		t.Fatalf("err = %v after sending %v, want --repo asked for and nothing sent", err, got)

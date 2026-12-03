@@ -122,6 +122,8 @@ message ReviewerStanding {
   // has seen the latest commits.
   string head_oid = 4;
   google.protobuf.Timestamp submitted_at = 5;
+  // For an agent check's review, the passing check it was written from. Empty for every other reviewer.
+  string review_attempt_id = 6;
 }
 
 message SubmitReviewRequest {

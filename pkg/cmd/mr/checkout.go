@@ -30,14 +30,12 @@ func newCheckout(o *options) *cobra.Command {
 					return err
 				}
 			}
-			if err := o.authenticateUser(cmd); err != nil {
-				return err
+			login := o.authenticate
+			if t.id != "" {
+				login = o.authenticateUser
 			}
-			if t.id == "" && o.repo == "" {
-				o.repo, err = coderepo.Infer(cmd, o.org, o.token, "")
-				if err != nil {
-					return err
-				}
+			if err := login(cmd); err != nil {
+				return err
 			}
 			var found *code.GetMergeRequestResponse
 			if t.id != "" {
