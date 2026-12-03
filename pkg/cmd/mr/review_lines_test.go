@@ -34,9 +34,16 @@ func TestReviewSendsLineCommentsWithTheReviewInOneCall(t *testing.T) {
 	if len(got) != 2 || got[0].Body != "Why?" || !sameCommentAnchor(got[0].Anchor, first) || got[1].Body != "Keep this" || !sameCommentAnchor(got[1].Anchor, second) || s.seen[0].PendingReviewId != "" {
 		t.Fatalf("sent %v", s.seen[0])
 	}
+	// A base that moved since the diff was read refuses the review before anything is sent.
+	if out, err = executeWithoutRepo(t, "review", "--id", "mr_1", "--approve", "--line-comments", file, "--expected-base-oid", strings.Repeat("c", 40)); err == nil || out != "" || !strings.Contains(err.Error(), "base is no longer") || len(s.seen) != 1 {
+		t.Fatalf("%q, %v, %v", out, err, s.seen)
+	}
+	if _, err = executeWithoutRepo(t, "review", "--id", "mr_1", "--approve", "--line-comments", file, "--expected-base-oid", base); err != nil {
+		t.Fatal(err)
+	}
 	// The comments are anchored to the commit the reviewer names, which the API checks against the current head.
-	if _, err = executeWithoutRepo(t, "review", "--id", "mr_1", "--comment", "--body", "note", "--line-comments", file, "--expected-head-oid", head); err != nil || s.seen[1].LineComments[0].Anchor.HeadOid != head {
-		t.Fatalf("%v, %v", err, s.seen[1])
+	if _, err = executeWithoutRepo(t, "review", "--id", "mr_1", "--comment", "--body", "note", "--line-comments", file, "--expected-head-oid", head); err != nil || s.seen[2].LineComments[0].Anchor.HeadOid != head {
+		t.Fatalf("%v, %v", err, s.seen[2])
 	}
 }
 
@@ -44,9 +51,12 @@ func TestReviewSendsLineCommentsWithTheReviewInOneCall(t *testing.T) {
 func TestReviewSaysWhenTheAPIStoredTheReviewWithoutItsLineComments(t *testing.T) {
 	s := newReviewServer(t, strings.Repeat("a", 40))
 	s.older = true
-	out, err := executeWithoutRepo(t, "review", "--id", "mr_1", "--approve", "--line-comments", linesFile(t, `[{"path": "a.go", "line": 1, "body": "x"}]`))
-	if err == nil || out != "" || !strings.Contains(err.Error(), "review rev_1 was stored with 0 line comments, not the 1 sent") {
-		t.Fatalf("%q, %v", out, err)
+	file := linesFile(t, `[{"path": "a.go", "line": 1, "body": "x"}]`)
+	for _, retry := range [][]string{nil, {"--request-key", "retry-1"}} {
+		out, err := executeWithoutRepo(t, append([]string{"review", "--id", "mr_1", "--approve", "--line-comments", file}, retry...)...)
+		if err == nil || out != "" || !strings.Contains(err.Error(), "review rev_1 was stored with 0 line comments, not the 1 sent") {
+			t.Fatalf("%v: %q, %v", retry, out, err)
+		}
 	}
 }
 
@@ -78,6 +88,8 @@ func TestReviewChecksTheLineCommentsFileBeforeAnyCall(t *testing.T) {
 		{[]string{"--line-comments", file, "--pending"}, "none of the others can be"},
 		{[]string{"--line-comments", file, "--pending-review-id", "rev_9"}, "none of the others can be"},
 		{[]string{"--line-comments", "-", "--body-file", "-"}, "cannot both read standard input"},
+		{[]string{"--expected-base-oid", strings.Repeat("b", 40)}, "--expected-base-oid goes with --line-comments"},
+		{[]string{"--line-comments", file, "--expected-base-oid", "main"}, "--expected-base-oid goes with --line-comments"},
 		{[]string{"--line-comments", filepath.Join(t.TempDir(), "missing.json")}, "failed to read --line-comments"},
 	} {
 		out, err := executeWithoutRepo(t, append([]string{"review", "--id", "mr_1", "--approve"}, c.args...)...)

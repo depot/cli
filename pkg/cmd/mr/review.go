@@ -65,7 +65,7 @@ func newReview(o *options) *cobra.Command {
 	var t target
 	var body bodyFlags
 	var approve, changes, comment, pending bool
-	var head, key, pendingID, linesFile string
+	var head, base, key, pendingID, linesFile string
 	cmd := &cobra.Command{Use: "review [branch]", Short: "Approve, request changes on, or comment on a merge request", Args: cobra.MaximumNArgs(1),
 		Long: "Submit a review of an open merge request with a verdict and a written summary.\nChoose --approve, --request-changes or --comment. A summary is required unless you approve.\nThe review is recorded against the head commit; pass --expected-head-oid to review only the commit you read, and a newer head is refused.\nApproving or requesting changes replaces where you stood before; commenting does not. You cannot approve or request changes on your own merge request.\nWith --pending the review you started with `depot mr comment --pending` is submitted, line comments included; its summary is then optional.\n" + lineCommentsHelp + " A summary is then optional too.\nAfter an uncertain response, repeat the command with the --request-key (or --pending-review-id) and --expected-head-oid it names: the review is not stored twice.",
 		Example: `  # Approve the merge request of the current branch
@@ -117,6 +117,9 @@ func newReview(o *options) *cobra.Command {
 			if cmd.Flags().Changed("expected-head-oid") && !mergeOID.MatchString(head) {
 				return fmt.Errorf("--expected-head-oid must be a lowercase hexadecimal SHA-1 or SHA-256 object ID")
 			}
+			if cmd.Flags().Changed("expected-base-oid") && (!mergeOID.MatchString(base) || !cmd.Flags().Changed("line-comments")) {
+				return fmt.Errorf("--expected-base-oid goes with --line-comments and must be a lowercase hexadecimal SHA-1 or SHA-256 object ID")
+			}
 			if cmd.Flags().Changed("request-key") && !validRequestKey(key) {
 				return fmt.Errorf("--request-key must contain 1-128 ASCII letters, digits, hyphens or underscores")
 			}
@@ -148,6 +151,9 @@ func newReview(o *options) *cobra.Command {
 			}
 			if !mergeOID.MatchString(head) {
 				return fmt.Errorf("API returned no valid merge request head")
+			}
+			if base != "" && base != mr.BaseOid {
+				return fmt.Errorf("the merge request base is no longer %s; nothing was submitted. Read the diff again and review it", base)
 			}
 			if key == "" {
 				var random [16]byte
@@ -193,7 +199,7 @@ func newReview(o *options) *cobra.Command {
 				return fmt.Errorf("API did not confirm the requested review; run `depot mr reviews --id %s` before repeating with %s", mr.Id, retry)
 			}
 			// An API from before line comments drops them unread and stores the review alone.
-			if len(lines) > 0 && !replay && int(review.LineCommentCount) != len(lines) {
+			if len(lines) > 0 && int(review.LineCommentCount) != len(lines) {
 				return fmt.Errorf("review %s was stored with %s, not the %d sent: this API may not take line comments with a review. Check `depot mr threads --id %s` and add what is missing with `depot mr comment`", review.Id, lineComments(review.LineCommentCount), len(lines), mr.Id)
 			}
 			if o.json {
@@ -230,6 +236,7 @@ func newReview(o *options) *cobra.Command {
 	cmd.Flags().StringVar(&linesFile, "line-comments", "", `JSON file of comments on lines of the diff, written with the review ("-" reads standard input)`)
 	cmd.MarkFlagsMutuallyExclusive("line-comments", "pending")
 	cmd.MarkFlagsMutuallyExclusive("line-comments", "pending-review-id")
+	cmd.Flags().StringVar(&base, "expected-base-oid", "", "With --line-comments, the stored baseOid of the diff you read; a moved base is refused")
 	cmd.Flags().StringVar(&head, "expected-head-oid", "", "Review only this source commit; a moved head is refused")
 	cmd.Flags().StringVar(&key, "request-key", "", "Retry key (generated when omitted; reuse it after an uncertain response)")
 	return cmd
