@@ -78,7 +78,7 @@ func newReview(o *options) *cobra.Command {
   depot mr review --request-changes --pending
 
   # Request changes with comments on lines of the diff, in one call
-  depot mr review --request-changes --body "Two things" --line-comments comments.json
+  depot mr review --request-changes --body "Two things" --line-comments comments.json --expected-head-oid <headOid> --expected-base-oid <baseOid>
 
   # Comment on the exact commit you read, without a checkout
   depot mr review --id <merge-request-id> --comment --body-file notes.md --expected-head-oid <commit>`,
@@ -117,8 +117,12 @@ func newReview(o *options) *cobra.Command {
 			if cmd.Flags().Changed("expected-head-oid") && !mergeOID.MatchString(head) {
 				return fmt.Errorf("--expected-head-oid must be a lowercase hexadecimal SHA-1 or SHA-256 object ID")
 			}
-			if cmd.Flags().Changed("expected-base-oid") && (!mergeOID.MatchString(base) || !cmd.Flags().Changed("line-comments")) {
-				return fmt.Errorf("--expected-base-oid goes with --line-comments and must be a lowercase hexadecimal SHA-1 or SHA-256 object ID")
+			if cmd.Flags().Changed("expected-base-oid") && ((base != "" && !mergeOID.MatchString(base)) || len(lines) == 0) {
+				return fmt.Errorf("--expected-base-oid goes with --line-comments and must be empty or a lowercase hexadecimal SHA-1 or SHA-256 object ID")
+			}
+			// Line numbers mean the diff the reviewer read: its two commits come from them, never from what is current now.
+			if len(lines) > 0 && !(cmd.Flags().Changed("expected-head-oid") && cmd.Flags().Changed("expected-base-oid")) {
+				return fmt.Errorf("--line-comments needs --expected-head-oid and --expected-base-oid: the headOid and stored baseOid `depot mr view` showed for the diff you read (pass an empty --expected-base-oid when it shows none)")
 			}
 			if cmd.Flags().Changed("request-key") && !validRequestKey(key) {
 				return fmt.Errorf("--request-key must contain 1-128 ASCII letters, digits, hyphens or underscores")
@@ -152,10 +156,6 @@ func newReview(o *options) *cobra.Command {
 			if !mergeOID.MatchString(head) {
 				return fmt.Errorf("API returned no valid merge request head")
 			}
-			// The API compares the base the reviewer read with the current one, and still answers a repeat of a stored review.
-			if base == "" {
-				base = mr.BaseOid
-			}
 			if key == "" {
 				var random [16]byte
 				if _, err := rand.Read(random[:]); err != nil {
@@ -178,7 +178,7 @@ func newReview(o *options) *cobra.Command {
 			}
 			retry := fmt.Sprintf("--request-key %s --expected-head-oid %s", key, head)
 			if len(lines) > 0 {
-				retry += " and the same --line-comments"
+				retry += fmt.Sprintf(" --expected-base-oid %q and the same --line-comments", base)
 			}
 			if pending {
 				retry = fmt.Sprintf("--pending-review-id %s --request-key %s --expected-head-oid %s", pendingID, key, head)
@@ -237,7 +237,7 @@ func newReview(o *options) *cobra.Command {
 	cmd.Flags().StringVar(&linesFile, "line-comments", "", `JSON file of comments on lines of the diff, written with the review ("-" reads standard input)`)
 	cmd.MarkFlagsMutuallyExclusive("line-comments", "pending")
 	cmd.MarkFlagsMutuallyExclusive("line-comments", "pending-review-id")
-	cmd.Flags().StringVar(&base, "expected-base-oid", "", "With --line-comments, the stored baseOid of the diff you read (defaults to the current one); the API refuses a moved base")
+	cmd.Flags().StringVar(&base, "expected-base-oid", "", "With --line-comments, the stored baseOid of the diff you read, from mr view (empty when it shows none); a moved base is refused")
 	cmd.Flags().StringVar(&head, "expected-head-oid", "", "Review only this source commit; a moved head is refused")
 	cmd.Flags().StringVar(&key, "request-key", "", "Retry key (generated when omitted; reuse it after an uncertain response)")
 	return cmd

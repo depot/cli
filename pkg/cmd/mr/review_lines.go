@@ -27,7 +27,9 @@ type lineComment struct {
 
 const lineCommentsHelp = `--line-comments names a JSON file ("-" reads standard input) holding a list of up to 100 comments, each
 {"path": "<file>", "line": <last line>, "body": "<text>"} with optional "startLine" for a range and "side": "old"
-for a line the change removes (default "new"). They are written with the review in one call, or not at all.`
+for a line the change removes (default "new"). They are written with the review in one call, or not at all.
+Line numbers are those of the diff you read, so --line-comments needs --expected-head-oid and --expected-base-oid:
+the headOid and stored baseOid from mr view. If either has moved, the review is refused and nothing is written.`
 
 // readLineComments reads and checks the --line-comments file. Anchors get their commits when the review is sent.
 func readLineComments(cmd *cobra.Command, file string) ([]lineComment, error) {
@@ -47,7 +49,7 @@ func readLineComments(cmd *cobra.Command, file string) ([]lineComment, error) {
 	if err := decoder.Decode(&comments); err != nil {
 		return nil, fmt.Errorf("--line-comments %q is not a JSON list of comments: %w", file, err)
 	}
-	if decoder.More() {
+	if _, err := decoder.Token(); err != io.EOF {
 		return nil, fmt.Errorf("--line-comments %q holds more than one JSON value; put every comment in one list", file)
 	}
 	if len(comments) == 0 || len(comments) > maxLineComments {
