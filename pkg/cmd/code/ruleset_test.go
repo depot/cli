@@ -418,8 +418,8 @@ func TestRulesetRequiresAReportedCheck(t *testing.T) {
 		t.Fatal("a blank name was taken")
 	}
 	for _, command := range []string{"create", "edit"} {
-		if help, err := execute(t, "ruleset", command, "--help"); err != nil || strings.Contains(help, "reported") {
-			t.Fatalf("%s --help lists the hidden flag: %v\n%s", command, err, help)
+		if help, err := execute(t, "ruleset", command, "--help"); err != nil || !strings.Contains(help, "--require-reported-check stringArray") {
+			t.Fatalf("%s --help does not list the flag: %v\n%s", command, err, help)
 		}
 	}
 	// Where reported checks are off the API refuses the source; the CLI says why and nothing is saved.
