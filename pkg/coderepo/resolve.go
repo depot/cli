@@ -16,6 +16,8 @@ import (
 type Remote struct {
 	Name, Org string
 	GitHub    bool
+	// Path is a GitHub remote's owner/name as written: Name is lowercased, and a Depot name lookup is not.
+	Path string
 }
 
 func ParseRemote(raw string) (Remote, bool) {
@@ -48,7 +50,7 @@ func ParseRemote(raw string) (Remote, bool) {
 		if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
 			return Remote{}, false
 		}
-		return Remote{Name: strings.ToLower(path), GitHub: true}, true
+		return Remote{Name: strings.ToLower(path), GitHub: true, Path: path}, true
 	}
 	if host == "code.depot.dev" {
 		return Remote{Name: path}, true
@@ -95,7 +97,9 @@ func InferOrg(cmd *cobra.Command, org, token, remoteURL string) (string, string,
 	seen := make(map[Remote]bool)
 	for _, raw := range urls {
 		remote, ok := ParseRemote(raw)
-		if !ok || seen[remote] {
+		key := remote
+		key.Path = ""
+		if !ok || seen[key] {
 			continue
 		}
 		if org == "" {
@@ -104,7 +108,7 @@ func InferOrg(cmd *cobra.Command, org, token, remoteURL string) (string, string,
 		if remote.Org != "" && remote.Org != org {
 			return "", "", repositoryInferenceError("a Depot remote belongs to a different organization; check --org")
 		}
-		seen[remote] = true
+		seen[key] = true
 		remotes = append(remotes, remote)
 	}
 	if len(remotes) == 0 {
@@ -151,9 +155,11 @@ func InferOrg(cmd *cobra.Command, org, token, remoteURL string) (string, string,
 	// A Depot remote that resolves to this upstream already identifies the
 	// mirror, including when its canonical name differs from its GitHub name.
 	var unmatched []string
+	paths := make(map[string]string)
 	for _, remote := range remotes {
 		if remote.GitHub && !matchesUpstream(target, remote.Name) {
 			unmatched = append(unmatched, remote.Name)
+			paths[remote.Name] = remote.Path
 		}
 	}
 	if len(unmatched) > 0 {
@@ -173,16 +179,19 @@ func InferOrg(cmd *cobra.Command, org, token, remoteURL string) (string, string,
 				if depotTarget != nil && refused {
 					return depotTarget.Id, org, nil
 				}
-				// Neither may list, but both resolve a mirror that kept its GitHub name.
+				// Neither may list, but both resolve a mirror that kept its GitHub name. One remote that does not
+				// resolve could be the real mirror under another name, so all of them must.
 				if target == nil && refused {
 					for _, name := range unmatched {
 						named, err := client.Resolve(cmd.Context(), request(token, org, &gitv1.ResolveRequest{
-							Repository: &gitv1.RepositorySelector{Value: &gitv1.RepositorySelector_Name{Name: name}},
+							Repository: &gitv1.RepositorySelector{Value: &gitv1.RepositorySelector_Name{Name: paths[name]}},
 						}))
-						if err == nil && matchesUpstream(named.Msg.Repository, name) {
-							if err := selectTarget(named.Msg.Repository); err != nil {
-								return "", "", err
-							}
+						if err != nil || !matchesUpstream(named.Msg.Repository, name) {
+							target = nil
+							break
+						}
+						if err := selectTarget(named.Msg.Repository); err != nil {
+							return "", "", err
 						}
 					}
 					if target != nil {

@@ -63,7 +63,7 @@ func TestTokenFromEnvironmentNeedsNoSelectedOrganization(t *testing.T) {
 		{"GitHub mirror listed", "https://github.com/acme/widgets.git", nil, nil},
 		// A CI job checks out the GitHub repository and may not list: the mirror is found under its GitHub name.
 		{"Depot remote beside a fork", "https://code.depot.dev/widgets", &gitv1.Repository{Id: "opaque-id", OrgId: "test-org"}, connect.NewError(connect.CodeUnauthenticated, errors.New("Invalid token"))},
-		{"GitHub mirror by name", "https://github.com/acme/widgets.git", mirror("opaque-id", "acme/widgets"), connect.NewError(connect.CodeUnauthenticated, errors.New("Invalid token"))},
+		{"GitHub mirror by name", "https://github.com/Acme/Widgets.git", mirror("opaque-id", "acme/widgets"), connect.NewError(connect.CodeUnauthenticated, errors.New("Invalid token"))},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			head := checkout(t)
@@ -73,7 +73,7 @@ func TestTokenFromEnvironmentNeedsNoSelectedOrganization(t *testing.T) {
 			}
 			mux := apiServer(t)
 			orgless(t, mux, gitv1connect.RepositoryServiceResolveProcedure, func(req *gitv1.ResolveRequest) (*gitv1.ResolveResponse, error) {
-				if name := req.Repository.GetName(); tc.resolved == nil || (name != "widgets" && name != "acme/widgets") {
+				if name := req.Repository.GetName(); tc.resolved == nil || (name != "widgets" && name != "Acme/Widgets") {
 					t.Errorf("unexpected lookup by name: %v", req)
 				}
 				return &gitv1.ResolveResponse{Repository: tc.resolved}, nil
@@ -109,13 +109,39 @@ func TestRefusedListingNeverTrustsANameThatMirrorsAnotherRepository(t *testing.T
 	orgless(t, mux, gitv1connect.RepositoryServiceResolveProcedure, func(*gitv1.ResolveRequest) (*gitv1.ResolveResponse, error) {
 		return &gitv1.ResolveResponse{Repository: mirror("opaque-id", "other/widgets")}, nil
 	})
-	orgless(t, mux, gitv1connect.RepositoryServiceListProcedure, func(*gitv1.ListRequest) (*gitv1.ListResponse, error) {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("Invalid token"))
-	})
+	refuseListing(t, mux)
 	out, err := executeInJob(t, "list")
 	if err == nil || out != "" || !strings.Contains(err.Error(), "existing mirror lookup failed (unauthenticated)") {
 		t.Fatalf("got %q, %v", out, err)
 	}
+}
+
+// The mirror may carry another Depot name, so a fork that does resolve by name is not taken for it.
+func TestRefusedListingNeverPicksOneRemoteOfSeveral(t *testing.T) {
+	checkout(t)
+	runGit(t, "remote", "add", "origin", "https://github.com/acme/widgets.git")
+	runGit(t, "remote", "add", "fork", "https://github.com/someone/widgets.git")
+	mux := apiServer(t)
+	// The fork names the organization, so the lookup after it may carry that organization.
+	path := gitv1connect.RepositoryServiceResolveProcedure
+	mux.Handle(path, connect.NewUnaryHandler(path, func(_ context.Context, req *connect.Request[gitv1.ResolveRequest]) (*connect.Response[gitv1.ResolveResponse], error) {
+		if req.Msg.Repository.GetName() != "someone/widgets" {
+			return nil, connect.NewError(connect.CodeNotFound, errors.New("repository not found"))
+		}
+		return connect.NewResponse(&gitv1.ResolveResponse{Repository: mirror("fork-id", "someone/widgets")}), nil
+	}))
+	refuseListing(t, mux)
+	out, err := executeInJob(t, "list")
+	if err == nil || out != "" || !strings.Contains(err.Error(), "existing mirror lookup failed (unauthenticated)") {
+		t.Fatalf("got %q, %v", out, err)
+	}
+}
+
+func refuseListing(t *testing.T, mux *http.ServeMux) {
+	t.Helper()
+	orgless(t, mux, gitv1connect.RepositoryServiceListProcedure, func(*gitv1.ListRequest) (*gitv1.ListResponse, error) {
+		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("Invalid token"))
+	})
 }
 
 func TestRefusedLookupWithNoOrganizationPointsAtOrg(t *testing.T) {
