@@ -27,13 +27,23 @@ type options struct {
 func NewCmdMR() *cobra.Command {
 	o := &options{}
 	cmd := &cobra.Command{
-		Use: "mr", Short: "Manage merge requests", Hidden: true,
-		Long: "Manage merge requests using a user token from depot login.\nRepository commands infer the Depot repository from local Git remotes.\nPass --repo to select a Depot repository ID instead, and --org if it is not the current organization.",
+		Use: "mr", Short: "Manage merge requests",
+		Long: "Manage merge requests in Depot Code repositories.\n\n" +
+			"Commands authenticate with --token or DEPOT_TOKEN, or else the login from `depot login`. The token can be a user token, an organization token or the token of a Depot CI job. A Depot CI job has its own token in DEPOT_TOKEN, so a step needs no other.\n\n" +
+			"Repository commands infer the Depot repository from local Git remotes. Pass --repo to select a Depot repository ID instead, and --org if it is not the current organization. With no organization selected, an organization token or a CI job token acts in its own organization.",
+		Example: `  # Open a merge request for the current branch
+  depot mr create --title "Fix the flaky test" --body-file description.md
+
+  # List the open merge requests of the repository
+  depot mr list
+
+  # Comment on the merge request of a branch
+  depot mr comment <branch> --body "Rebased on main"`,
 		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
 	cmd.PersistentFlags().StringVar(&o.repo, "repo", "", "Depot repository ID (inferred from Git remotes when omitted)")
 	cmd.PersistentFlags().StringVar(&o.org, "org", "", "Organization ID (defaults to the current organization)")
-	cmd.PersistentFlags().StringVar(&o.token, "token", "", "Depot user token (or DEPOT_TOKEN)")
+	cmd.PersistentFlags().StringVar(&o.token, "token", "", "Depot API token")
 	cmd.PersistentFlags().BoolVar(&o.json, "json", false, "Print the API response as JSON")
 	cmd.AddCommand(newCreate(o), newView(o), newMerge(o), newApprove(o), newComment(o), newList(o))
 	cmd.AddCommand(newViewer(o), newReview(o), newReviews(o), newDismissReview(o), newDiscardReview(o))
@@ -47,7 +57,7 @@ func NewCmdMR() *cobra.Command {
 	return cmd
 }
 
-// authenticate resolves the user token and the repository: --repo, or else the checkout's Git remotes.
+// authenticate resolves the token and the repository: --repo, or else the checkout's Git remotes.
 func (o *options) authenticate(cmd *cobra.Command) error {
 	if err := o.authenticateUser(cmd); err != nil {
 		return err
@@ -58,11 +68,11 @@ func (o *options) authenticate(cmd *cobra.Command) error {
 	if o.turn {
 		return fmt.Errorf("--repo is required in an agent session: pass the Depot repository ID from the repository list this session's Depot Code tools give")
 	}
-	repo, err := coderepo.Infer(cmd, o.org, o.token, "")
+	repo, org, err := coderepo.InferOrg(cmd, o.org, o.token, "")
 	if err != nil {
 		return err
 	}
-	o.repo = repo
+	o.repo, o.org = repo, org
 	return nil
 }
 
@@ -97,7 +107,7 @@ func (o *options) login(cmd *cobra.Command) error {
 		return err
 	}
 	if o.token == "" {
-		return fmt.Errorf("missing user token; run `depot login` or pass --token or DEPOT_TOKEN")
+		return fmt.Errorf("missing token; run `depot login`, or pass a user token, an organization token or a Depot CI job token with --token or DEPOT_TOKEN")
 	}
 	return nil
 }

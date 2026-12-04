@@ -68,10 +68,19 @@ func repositoryLookupError(operation string, err error) error {
 	return fmt.Errorf("%s failed (%s); check --org and repository access", operation, connect.CodeOf(err))
 }
 
+const selectOrganization = "select an organization with --org or `depot org switch`"
+
 func Infer(cmd *cobra.Command, org, token, remoteURL string) (string, error) {
 	if org == "" {
-		return "", repositoryInferenceError("select an organization with --org or `depot org switch`")
+		return "", repositoryInferenceError(selectOrganization)
 	}
+	id, _, err := InferOrg(cmd, org, token, remoteURL)
+	return id, err
+}
+
+// InferOrg is Infer that also runs with no organization selected. The API then answers for the token's own
+// organization, which an organization token or a CI job token always has, and InferOrg returns it.
+func InferOrg(cmd *cobra.Command, org, token, remoteURL string) (string, string, error) {
 	var urls []string
 	if remoteURL != "" {
 		urls = []string{remoteURL}
@@ -79,7 +88,7 @@ func Infer(cmd *cobra.Command, org, token, remoteURL string) (string, error) {
 		var err error
 		urls, err = remoteURLs(cmd)
 		if err != nil {
-			return "", repositoryInferenceError("cannot read Git remotes from this checkout")
+			return "", "", repositoryInferenceError("cannot read Git remotes from this checkout")
 		}
 	}
 	var remotes []Remote
@@ -89,14 +98,17 @@ func Infer(cmd *cobra.Command, org, token, remoteURL string) (string, error) {
 		if !ok || seen[remote] {
 			continue
 		}
+		if org == "" {
+			org = remote.Org
+		}
 		if remote.Org != "" && remote.Org != org {
-			return "", repositoryInferenceError("a Depot remote belongs to a different organization; check --org")
+			return "", "", repositoryInferenceError("a Depot remote belongs to a different organization; check --org")
 		}
 		seen[remote] = true
 		remotes = append(remotes, remote)
 	}
 	if len(remotes) == 0 {
-		return "", repositoryInferenceError("no supported Git remotes found")
+		return "", "", repositoryInferenceError("no supported Git remotes found")
 	}
 
 	client := api.NewGitRepositoryClient()
@@ -104,6 +116,12 @@ func Infer(cmd *cobra.Command, org, token, remoteURL string) (string, error) {
 	selectTarget := func(repo *gitv1.Repository) error {
 		if repo.GetId() == "" {
 			return repositoryInferenceError("no matching repository in the selected organization")
+		}
+		if org == "" {
+			org = repo.OrgId
+		}
+		if org == "" {
+			return repositoryInferenceError(selectOrganization)
 		}
 		if repo.OrgId != org {
 			return repositoryInferenceError("resolved repository does not belong to the selected organization; check --org")
@@ -122,10 +140,10 @@ func Infer(cmd *cobra.Command, org, token, remoteURL string) (string, error) {
 			Repository: &gitv1.RepositorySelector{Value: &gitv1.RepositorySelector_Name{Name: remote.Name}},
 		}))
 		if err != nil {
-			return "", repositoryInferenceError(repositoryLookupError("repository lookup", err).Error())
+			return "", "", repositoryInferenceError(repositoryLookupError("repository lookup", err).Error())
 		}
 		if err := selectTarget(resp.Msg.Repository); err != nil {
-			return "", err
+			return "", "", err
 		}
 	}
 
@@ -149,16 +167,35 @@ func Infer(cmd *cobra.Command, org, token, remoteURL string) (string, error) {
 			if err != nil {
 				// Listing requires owner access. A directly resolved Depot remote
 				// remains usable by members without permission to discover mirrors.
-				if depotTarget != nil && connect.CodeOf(err) == connect.CodePermissionDenied {
-					return depotTarget.Id, nil
+				// A CI job is refused the listing as unauthenticated, though its token resolved the Depot remote.
+				code := connect.CodeOf(err)
+				refused := code == connect.CodePermissionDenied || code == connect.CodeUnauthenticated
+				if depotTarget != nil && refused {
+					return depotTarget.Id, org, nil
 				}
-				return "", repositoryInferenceError(repositoryLookupError("existing mirror lookup", err).Error())
+				// Neither may list, but both resolve a mirror that kept its GitHub name.
+				if target == nil && refused {
+					for _, name := range unmatched {
+						named, err := client.Resolve(cmd.Context(), request(token, org, &gitv1.ResolveRequest{
+							Repository: &gitv1.RepositorySelector{Value: &gitv1.RepositorySelector_Name{Name: name}},
+						}))
+						if err == nil && matchesUpstream(named.Msg.Repository, name) {
+							if err := selectTarget(named.Msg.Repository); err != nil {
+								return "", "", err
+							}
+						}
+					}
+					if target != nil {
+						return target.Id, org, nil
+					}
+				}
+				return "", "", repositoryInferenceError(repositoryLookupError("existing mirror lookup", err).Error())
 			}
 			for _, repo := range resp.Msg.Repositories {
 				for _, name := range unmatched {
 					if matchesUpstream(repo, name) {
 						if err := selectTarget(repo); err != nil {
-							return "", err
+							return "", "", err
 						}
 						matched[name] = true
 					}
@@ -169,17 +206,17 @@ func Infer(cmd *cobra.Command, org, token, remoteURL string) (string, error) {
 				break
 			}
 			if seenPages[pageToken] {
-				return "", repositoryInferenceError("mirror listing returned a repeated page token")
+				return "", "", repositoryInferenceError("mirror listing returned a repeated page token")
 			}
 			seenPages[pageToken] = true
 		}
 		// Extra GitHub remotes may be personal forks without a Depot mirror.
 		// They do not invalidate a target another remote resolved.
 		if depotTarget == nil && len(matched) == 0 {
-			return "", repositoryInferenceError("no existing Depot mirror matches a GitHub remote in the selected organization")
+			return "", "", repositoryInferenceError("no existing Depot mirror matches a GitHub remote in the selected organization")
 		}
 	}
-	return target.Id, nil
+	return target.Id, org, nil
 }
 
 func matchesUpstream(repo *gitv1.Repository, name string) bool {

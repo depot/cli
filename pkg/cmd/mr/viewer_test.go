@@ -48,7 +48,7 @@ func TestViewerRefusesUnavailableOrMismatchedIdentity(t *testing.T) {
 	}{
 		{name: "old router", err: connect.NewError(connect.CodeUnknown, errors.New("Route POST:/depot.code.v1beta2.MergeRequestService/GetViewer not found")), want: "does not support viewer"},
 		{name: "old API", err: connect.NewError(connect.CodeUnimplemented, nil), want: "does not support viewer"},
-		{name: "missing viewer", response: &code.GetViewerResponse{}, want: "no authenticated user"},
+		{name: "missing viewer", response: &code.GetViewerResponse{}, want: "no authenticated identity"},
 		{name: "wrong organization", response: &code.GetViewerResponse{OrgId: "another", Viewer: &code.MergeRequestActor{Id: "user", Kind: code.MergeRequestActor_KIND_USER}}, want: "another organization"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -228,14 +228,14 @@ func TestCreateInferenceUsesCurrentOrganization(t *testing.T) {
 	}
 }
 
-func TestCreateInferenceRequiresOrganizationAndNonblankOverride(t *testing.T) {
+func TestCreateInferenceRequiresNonblankOverride(t *testing.T) {
 	checkout(t)
 	runGit(t, "remote", "add", "origin", "https://code.depot.dev/widgets")
 	viper.Set("org_id", "")
 	t.Cleanup(viper.Reset)
 	mux := apiServer(t)
 	mux.HandleFunc("/", func(http.ResponseWriter, *http.Request) { t.Error("unexpected API request") })
-	for _, args := range [][]string{{"--org", ""}, {"--repo", ""}, {"--repo", " "}} {
+	for _, args := range [][]string{{"--repo", ""}, {"--repo", " "}} {
 		if out, err := executeInferred(t, args...); err == nil || !strings.Contains(err.Error(), "--repo") || out != "" {
 			t.Fatalf("expected local refusal for %v: %q %v", args, out, err)
 		}
