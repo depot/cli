@@ -13,23 +13,23 @@ import (
 var mergeOID = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 
 func newMerge(o *options) *cobra.Command {
-	var squash, bypass, queue, dequeue bool
+	var squash, bypass, queue, dequeue, jump bool
 	var t target
 	var expectedHead, expectedBase, expectedBaseRef string
 	cmd := &cobra.Command{Use: "merge [branch]", Short: "Merge an observed revision of a merge request",
-		Long: "Merge an open merge request using the local branch commit as the expected head.\nA newer remote head is refused. Update your local branch and review it before retrying.\nPass --id with --expected-head-oid and --expected-base-ref to merge an exact MR without a local checkout.\nPass --expected-base-oid to also pin the destination commit; otherwise the server guards the destination tip it observes while merging.\nCI results and approvals block merging only where a ruleset of the destination branch requires them; a refused merge lists the unmet rules.\nWhere the rulesets let you bypass (organization owners by default), pass --bypass-rules to merge past them, on the record.\nBy default the branch lands as a merge commit. Pass --squash to land it as one commit, with the merge request title and description as its message; your branch is not changed.\nPass --queue to add the merge request at its current head to its destination branch's merge queue instead, which lands it after Depot CI passes on the merged result, and --dequeue to remove it.", Args: cobra.MaximumNArgs(1),
+		Long: "Merge an open merge request using the local branch commit as the expected head.\nA newer remote head is refused. Update your local branch and review it before retrying.\nPass --id with --expected-head-oid and --expected-base-ref to merge an exact MR without a local checkout.\nPass --expected-base-oid to also pin the destination commit; otherwise the server guards the destination tip it observes while merging.\nCI results and approvals block merging only where a ruleset of the destination branch requires them; a refused merge lists the unmet rules.\nWhere the rulesets let you bypass (organization owners by default), pass --bypass-rules to merge past them, on the record.\nBy default the branch lands as a merge commit. Pass --squash to land it as one commit, with the merge request title and description as its message; your branch is not changed.\nPass --queue to add the merge request at its current head to its destination branch's merge queue instead, which lands it after Depot CI passes on the merged result, --dequeue to remove it, and --jump to move its queued entry to the front.", Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name, err := t.check(cmd, args)
 			if err != nil {
 				return err
 			}
-			if queue || dequeue {
+			if queue || dequeue || jump {
 				for _, flag := range []string{"squash", "bypass-rules", "expected-head-oid", "expected-base-oid", "expected-base-ref"} {
 					if cmd.Flags().Changed(flag) {
-						return fmt.Errorf("--%s does not apply to --queue or --dequeue", flag)
+						return fmt.Errorf("--%s does not apply to --queue, --dequeue or --jump", flag)
 					}
 				}
-				return o.queueMerge(cmd, t.id, name, dequeue)
+				return o.queueMerge(cmd, t.id, name, dequeue, jump)
 			}
 			head := expectedHead
 			if name == "" {
@@ -143,6 +143,7 @@ func newMerge(o *options) *cobra.Command {
 	cmd.Flags().BoolVar(&bypass, "bypass-rules", false, "Merge past unmet rules of the destination branch, where its rulesets let you bypass; the bypass is recorded")
 	cmd.Flags().BoolVar(&queue, "queue", false, "Add the merge request to its destination branch's merge queue")
 	cmd.Flags().BoolVar(&dequeue, "dequeue", false, "Remove the merge request from its destination branch's merge queue")
-	cmd.MarkFlagsMutuallyExclusive("queue", "dequeue")
+	cmd.Flags().BoolVar(&jump, "jump", false, "Move the merge request's queued entry to the front of its merge queue, behind entries already landing")
+	cmd.MarkFlagsMutuallyExclusive("queue", "dequeue", "jump")
 	return cmd
 }

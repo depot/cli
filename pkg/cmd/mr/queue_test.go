@@ -37,7 +37,14 @@ func TestMergeQueueEnqueueDequeueListAndView(t *testing.T) {
 		}
 		return &code.CancelMergeQueueEntryResponse{}, nil
 	})
+	rpc(t, mux, codev1beta2connect.MergeQueueServiceJumpMergeQueueEntryProcedure, func(req *code.JumpMergeQueueEntryRequest) (*code.JumpMergeQueueEntryResponse, error) {
+		if req.RepositoryId != "repo" || req.MergeRequestId != "mr_1" {
+			t.Errorf("wrong jump: %v", req)
+		}
+		return &code.JumpMergeQueueEntryResponse{Entry: &code.MergeQueueEntry{BaseBranch: "main"}}, nil
+	})
 	for args, want := range map[string]string{
+		"merge --id mr_1 --jump":           "Moved mr_1 to the front of the main merge queue\n",
 		"merge --id mr_1 --queue":          "Queued mr_1 to land on main\n",
 		"merge --id mr_1 --dequeue":        "Removed mr_1 from the main merge queue\n",
 		"queue list --branch main":         "1\tmr_0\tpassed\tother\trun_1\tu_1\n2\tmr_1\tqueued\tfeature\t-\tu_2\n",

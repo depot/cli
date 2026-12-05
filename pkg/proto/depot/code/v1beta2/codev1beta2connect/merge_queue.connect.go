@@ -41,6 +41,9 @@ const (
 	// MergeQueueServiceCancelMergeQueueEntryProcedure is the fully-qualified name of the
 	// MergeQueueService's CancelMergeQueueEntry RPC.
 	MergeQueueServiceCancelMergeQueueEntryProcedure = "/depot.code.v1beta2.MergeQueueService/CancelMergeQueueEntry"
+	// MergeQueueServiceJumpMergeQueueEntryProcedure is the fully-qualified name of the
+	// MergeQueueService's JumpMergeQueueEntry RPC.
+	MergeQueueServiceJumpMergeQueueEntryProcedure = "/depot.code.v1beta2.MergeQueueService/JumpMergeQueueEntry"
 	// MergeQueueServiceListMergeQueueEntriesProcedure is the fully-qualified name of the
 	// MergeQueueService's ListMergeQueueEntries RPC.
 	MergeQueueServiceListMergeQueueEntriesProcedure = "/depot.code.v1beta2.MergeQueueService/ListMergeQueueEntries"
@@ -61,6 +64,10 @@ type MergeQueueServiceClient interface {
 	// Removes an entry from its queue and cancels its CI run. Entries behind it are merged again without it.
 	// Requires write access. Returns FailedPrecondition when the entry is landing or has already finished.
 	CancelMergeQueueEntry(context.Context, *connect.Request[v1beta2.CancelMergeQueueEntryRequest]) (*connect.Response[v1beta2.CancelMergeQueueEntryResponse], error)
+	// Moves a merge request's entry to the front of its queue, behind only entries already landing. Entries it passes
+	// are merged again behind it. Moving the entry already at the front changes nothing.
+	// Requires write access. Returns FailedPrecondition when the merge request is not queued or its entry is landing.
+	JumpMergeQueueEntry(context.Context, *connect.Request[v1beta2.JumpMergeQueueEntryRequest]) (*connect.Response[v1beta2.JumpMergeQueueEntryResponse], error)
 	// Returns a base branch's queue: unfinished entries in landing order, then recently finished entries.
 	ListMergeQueueEntries(context.Context, *connect.Request[v1beta2.ListMergeQueueEntriesRequest]) (*connect.Response[v1beta2.ListMergeQueueEntriesResponse], error)
 	// Returns one entry, including a finished one. Returns NotFound when the entry does not exist.
@@ -87,6 +94,11 @@ func NewMergeQueueServiceClient(httpClient connect.HTTPClient, baseURL string, o
 			baseURL+MergeQueueServiceCancelMergeQueueEntryProcedure,
 			opts...,
 		),
+		jumpMergeQueueEntry: connect.NewClient[v1beta2.JumpMergeQueueEntryRequest, v1beta2.JumpMergeQueueEntryResponse](
+			httpClient,
+			baseURL+MergeQueueServiceJumpMergeQueueEntryProcedure,
+			opts...,
+		),
 		listMergeQueueEntries: connect.NewClient[v1beta2.ListMergeQueueEntriesRequest, v1beta2.ListMergeQueueEntriesResponse](
 			httpClient,
 			baseURL+MergeQueueServiceListMergeQueueEntriesProcedure,
@@ -106,6 +118,7 @@ func NewMergeQueueServiceClient(httpClient connect.HTTPClient, baseURL string, o
 type mergeQueueServiceClient struct {
 	enqueueMergeQueueEntry *connect.Client[v1beta2.EnqueueMergeQueueEntryRequest, v1beta2.EnqueueMergeQueueEntryResponse]
 	cancelMergeQueueEntry  *connect.Client[v1beta2.CancelMergeQueueEntryRequest, v1beta2.CancelMergeQueueEntryResponse]
+	jumpMergeQueueEntry    *connect.Client[v1beta2.JumpMergeQueueEntryRequest, v1beta2.JumpMergeQueueEntryResponse]
 	listMergeQueueEntries  *connect.Client[v1beta2.ListMergeQueueEntriesRequest, v1beta2.ListMergeQueueEntriesResponse]
 	getMergeQueueEntry     *connect.Client[v1beta2.GetMergeQueueEntryRequest, v1beta2.GetMergeQueueEntryResponse]
 }
@@ -118,6 +131,11 @@ func (c *mergeQueueServiceClient) EnqueueMergeQueueEntry(ctx context.Context, re
 // CancelMergeQueueEntry calls depot.code.v1beta2.MergeQueueService.CancelMergeQueueEntry.
 func (c *mergeQueueServiceClient) CancelMergeQueueEntry(ctx context.Context, req *connect.Request[v1beta2.CancelMergeQueueEntryRequest]) (*connect.Response[v1beta2.CancelMergeQueueEntryResponse], error) {
 	return c.cancelMergeQueueEntry.CallUnary(ctx, req)
+}
+
+// JumpMergeQueueEntry calls depot.code.v1beta2.MergeQueueService.JumpMergeQueueEntry.
+func (c *mergeQueueServiceClient) JumpMergeQueueEntry(ctx context.Context, req *connect.Request[v1beta2.JumpMergeQueueEntryRequest]) (*connect.Response[v1beta2.JumpMergeQueueEntryResponse], error) {
+	return c.jumpMergeQueueEntry.CallUnary(ctx, req)
 }
 
 // ListMergeQueueEntries calls depot.code.v1beta2.MergeQueueService.ListMergeQueueEntries.
@@ -143,6 +161,10 @@ type MergeQueueServiceHandler interface {
 	// Removes an entry from its queue and cancels its CI run. Entries behind it are merged again without it.
 	// Requires write access. Returns FailedPrecondition when the entry is landing or has already finished.
 	CancelMergeQueueEntry(context.Context, *connect.Request[v1beta2.CancelMergeQueueEntryRequest]) (*connect.Response[v1beta2.CancelMergeQueueEntryResponse], error)
+	// Moves a merge request's entry to the front of its queue, behind only entries already landing. Entries it passes
+	// are merged again behind it. Moving the entry already at the front changes nothing.
+	// Requires write access. Returns FailedPrecondition when the merge request is not queued or its entry is landing.
+	JumpMergeQueueEntry(context.Context, *connect.Request[v1beta2.JumpMergeQueueEntryRequest]) (*connect.Response[v1beta2.JumpMergeQueueEntryResponse], error)
 	// Returns a base branch's queue: unfinished entries in landing order, then recently finished entries.
 	ListMergeQueueEntries(context.Context, *connect.Request[v1beta2.ListMergeQueueEntriesRequest]) (*connect.Response[v1beta2.ListMergeQueueEntriesResponse], error)
 	// Returns one entry, including a finished one. Returns NotFound when the entry does not exist.
@@ -165,6 +187,11 @@ func NewMergeQueueServiceHandler(svc MergeQueueServiceHandler, opts ...connect.H
 		svc.CancelMergeQueueEntry,
 		opts...,
 	)
+	mergeQueueServiceJumpMergeQueueEntryHandler := connect.NewUnaryHandler(
+		MergeQueueServiceJumpMergeQueueEntryProcedure,
+		svc.JumpMergeQueueEntry,
+		opts...,
+	)
 	mergeQueueServiceListMergeQueueEntriesHandler := connect.NewUnaryHandler(
 		MergeQueueServiceListMergeQueueEntriesProcedure,
 		svc.ListMergeQueueEntries,
@@ -183,6 +210,8 @@ func NewMergeQueueServiceHandler(svc MergeQueueServiceHandler, opts ...connect.H
 			mergeQueueServiceEnqueueMergeQueueEntryHandler.ServeHTTP(w, r)
 		case MergeQueueServiceCancelMergeQueueEntryProcedure:
 			mergeQueueServiceCancelMergeQueueEntryHandler.ServeHTTP(w, r)
+		case MergeQueueServiceJumpMergeQueueEntryProcedure:
+			mergeQueueServiceJumpMergeQueueEntryHandler.ServeHTTP(w, r)
 		case MergeQueueServiceListMergeQueueEntriesProcedure:
 			mergeQueueServiceListMergeQueueEntriesHandler.ServeHTTP(w, r)
 		case MergeQueueServiceGetMergeQueueEntryProcedure:
@@ -202,6 +231,10 @@ func (UnimplementedMergeQueueServiceHandler) EnqueueMergeQueueEntry(context.Cont
 
 func (UnimplementedMergeQueueServiceHandler) CancelMergeQueueEntry(context.Context, *connect.Request[v1beta2.CancelMergeQueueEntryRequest]) (*connect.Response[v1beta2.CancelMergeQueueEntryResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.code.v1beta2.MergeQueueService.CancelMergeQueueEntry is not implemented"))
+}
+
+func (UnimplementedMergeQueueServiceHandler) JumpMergeQueueEntry(context.Context, *connect.Request[v1beta2.JumpMergeQueueEntryRequest]) (*connect.Response[v1beta2.JumpMergeQueueEntryResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.code.v1beta2.MergeQueueService.JumpMergeQueueEntry is not implemented"))
 }
 
 func (UnimplementedMergeQueueServiceHandler) ListMergeQueueEntries(context.Context, *connect.Request[v1beta2.ListMergeQueueEntriesRequest]) (*connect.Response[v1beta2.ListMergeQueueEntriesResponse], error) {

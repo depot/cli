@@ -27,6 +27,10 @@ service MergeQueueService {
   // Removes an entry from its queue and cancels its CI run. Entries behind it are merged again without it.
   // Requires write access. Returns FailedPrecondition when the entry is landing or has already finished.
   rpc CancelMergeQueueEntry(CancelMergeQueueEntryRequest) returns (CancelMergeQueueEntryResponse);
+  // Moves a merge request's entry to the front of its queue, behind only entries already landing. Entries it passes
+  // are merged again behind it. Moving the entry already at the front changes nothing.
+  // Requires write access. Returns FailedPrecondition when the merge request is not queued or its entry is landing.
+  rpc JumpMergeQueueEntry(JumpMergeQueueEntryRequest) returns (JumpMergeQueueEntryResponse);
   // Returns a base branch's queue: unfinished entries in landing order, then recently finished entries.
   rpc ListMergeQueueEntries(ListMergeQueueEntriesRequest) returns (ListMergeQueueEntriesResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
@@ -116,6 +120,16 @@ message CancelMergeQueueEntryRequest {
 }
 
 message CancelMergeQueueEntryResponse {
+  MergeQueueEntry entry = 1;
+}
+
+message JumpMergeQueueEntryRequest {
+  string repository_id = 1;
+  // Unique identifier for the queued merge request.
+  string merge_request_id = 2;
+}
+
+message JumpMergeQueueEntryResponse {
   MergeQueueEntry entry = 1;
 }
 

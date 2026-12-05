@@ -52,8 +52,9 @@ func newQueue(o *options) *cobra.Command {
 	return cmd
 }
 
-// queueMerge adds the merge request to its base branch's merge queue or, with dequeue, removes it.
-func (o *options) queueMerge(cmd *cobra.Command, id, name string, dequeue bool) error {
+// queueMerge adds the merge request to its base branch's merge queue or, with dequeue, removes it or, with jump, moves
+// its entry to the front.
+func (o *options) queueMerge(cmd *cobra.Command, id, name string, dequeue, jump bool) error {
 	if err := o.authenticateFor(cmd, name); err != nil {
 		return err
 	}
@@ -72,6 +73,17 @@ func (o *options) queueMerge(cmd *cobra.Command, id, name string, dequeue bool) 
 		return fmt.Errorf("merge request %s does not belong to repository %s", mr.Id, o.repo)
 	}
 	client := api.NewMergeQueueClient()
+	if jump {
+		resp, err := client.JumpMergeQueueEntry(cmd.Context(), request(o, &code.JumpMergeQueueEntryRequest{RepositoryId: mr.RepositoryId, MergeRequestId: mr.Id}))
+		if err != nil {
+			return err
+		}
+		if o.json {
+			return o.writeJSON(cmd, resp.Msg)
+		}
+		_, err = fmt.Fprintf(cmd.OutOrStdout(), "Moved %s to the front of the %s merge queue\n", mr.Id, printable(resp.Msg.GetEntry().GetBaseBranch()))
+		return err
+	}
 	if !dequeue {
 		resp, err := client.EnqueueMergeQueueEntry(cmd.Context(), request(o, &code.EnqueueMergeQueueEntryRequest{RepositoryId: mr.RepositoryId, MergeRequestId: mr.Id}))
 		if err != nil {
