@@ -20,7 +20,8 @@ func (o *options) getWithReadiness(cmd *cobra.Command, name, id string) (*code.G
 	return o.fetch(cmd, &code.GetMergeRequestRequest{Lookup: &code.GetMergeRequestRequest_MergeRequestId{MergeRequestId: id}, IncludeReadiness: true, IncludeOverlaps: true})
 }
 
-func writeView(cmd *cobra.Command, response *code.GetMergeRequestResponse, reviews *code.ListReviewsResponse) error {
+// queued is the merge queue line, empty when the merge request is not queued.
+func writeView(cmd *cobra.Command, response *code.GetMergeRequestResponse, reviews *code.ListReviewsResponse, queued string) error {
 	summary := proto.Clone(response.MergeRequest).(*code.MergeRequest)
 	summary.Body = ""
 	summary.Title, summary.HeadRef, summary.BaseRef = printable(summary.Title), printable(summary.HeadRef), printable(summary.BaseRef)
@@ -28,6 +29,9 @@ func writeView(cmd *cobra.Command, response *code.GetMergeRequestResponse, revie
 		return err
 	}
 	out := cmd.OutOrStdout()
+	if _, err := io.WriteString(out, queued); err != nil {
+		return err
+	}
 	org := ""
 	if cmd.Flags().Changed("org") {
 		org, _ = cmd.Flags().GetString("org")

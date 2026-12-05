@@ -1,0 +1,143 @@
+syntax = "proto3";
+
+// Served by the API only. gx does not implement this service.
+
+package depot.code.v1beta2;
+
+import "depot/git/v1/storage.proto";
+import "google/protobuf/timestamp.proto";
+
+// Merge queues for Depot Code repositories. A queue lands changes on one base branch, one or more at a time, after
+// Depot CI passes on the merged result.
+// Each queued change is merged onto the base branch, or onto the change ahead of it, as a merge commit at
+// `refs/depot/queue/<baseBranch>/<entryId>`. Depot CI runs on that commit with the "merge_group" event, so only
+// workflows with `on: merge_group` run, and at least one must run and pass for the change to land. When a change and
+// every change ahead of it pass, the base branch is fast-forwarded to the change's merge commit. A change that
+// conflicts or fails CI leaves the queue, and the changes behind it are merged again without it.
+// Methods taking `repositoryId` return NotFound when that repository does not exist in the authenticated
+// organization. Entries are only visible in their own organization.
+service MergeQueueService {
+  // Adds an open merge request to the end of its base branch's queue, at its current head.
+  // Requires a user credential with write access, as merging a merge request does.
+  // Returns FailedPrecondition for a repository that does not use SHA-1 object IDs, which the merge queue and Depot CI
+  // do not support, and when the merge request could not be merged now: it is not open, a branch is missing, it does
+  // not merge cleanly, or its rules are unmet. Returns Aborted when its head branch moved past the recorded head, and
+  // AlreadyExists when it is already queued.
+  rpc EnqueueMergeQueueEntry(EnqueueMergeQueueEntryRequest) returns (EnqueueMergeQueueEntryResponse);
+  // Removes an entry from its queue and cancels its CI run. Entries behind it are merged again without it.
+  // Requires write access. Returns FailedPrecondition when the entry is landing or has already finished.
+  rpc CancelMergeQueueEntry(CancelMergeQueueEntryRequest) returns (CancelMergeQueueEntryResponse);
+  // Returns a base branch's queue: unfinished entries in landing order, then recently finished entries.
+  rpc ListMergeQueueEntries(ListMergeQueueEntriesRequest) returns (ListMergeQueueEntriesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // Returns one entry, including a finished one. Returns NotFound when the entry does not exist.
+  rpc GetMergeQueueEntry(GetMergeQueueEntryRequest) returns (GetMergeQueueEntryResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+}
+
+message MergeQueueEntry {
+  enum State {
+    // Never returned.
+    STATE_UNSPECIFIED = 0;
+    // Waiting to be merged onto the change ahead of it or onto the base branch.
+    STATE_QUEUED = 1;
+    // Being merged.
+    STATE_BUILDING = 2;
+    // Merged; Depot CI is running on the merge commit.
+    STATE_TESTING = 3;
+    // Depot CI passed. Waiting for the entries ahead of it.
+    STATE_PASSED = 4;
+    // The base branch is being fast-forwarded to the merge commit.
+    STATE_LANDING = 5;
+    // On the base branch. Final.
+    STATE_LANDED = 6;
+    // Left the queue because of a conflict, a failed CI run, a CI run in which no workflow runs on "merge_group",
+    // or a rejected landing. Final.
+    STATE_FAILED = 7;
+    // Removed by `CancelMergeQueueEntry`. Final.
+    STATE_CANCELLED = 8;
+  }
+
+  // Unique identifier for the entry. Returned by `EnqueueMergeQueueEntry` and `ListMergeQueueEntries`.
+  string entry_id = 1;
+  string repository_id = 2;
+  // Branch the entry lands on, without the "refs/heads/" prefix.
+  string base_branch = 3;
+  // Queued branch, without the "refs/heads/" prefix.
+  string source_branch = 4;
+  // Source commit that was queued. Later pushes to the source branch are not merged.
+  depot.git.v1.ObjectId source_oid = 5;
+  // Order in the queue. Lower positions land first. Positions are not contiguous.
+  uint32 position = 6;
+  // Current state of the entry.
+  State state = 7;
+  // Fully-qualified merge commit ref, `refs/depot/queue/<baseBranch>/<entryId>`. Empty when the entry has no merge
+  // commit of its own: before it is merged, after it finishes, or when its source was already merged.
+  string queue_ref = 8;
+  // Merge commit that Depot CI tests and that the base branch is fast-forwarded to. Unset until the entry is merged.
+  depot.git.v1.ObjectId merge_oid = 9;
+  // Commit the merge commit was built onto: the base branch tip or the merge commit of the entry ahead.
+  // Unset until the entry is merged.
+  depot.git.v1.ObjectId merge_base_oid = 10;
+  // Unique identifier for the Depot CI run on the merge commit. Empty until the run is created. Use it with
+  // `depot.ci.v1.CIService` run methods.
+  string ci_run_id = 11;
+  // Unique identifier for the user who queued the entry.
+  string enqueued_by_user_id = 12;
+  // Why the entry failed. Empty unless the state is STATE_FAILED. For example, "merge_conflict", "ci_failed",
+  // "no_merge_group_workflows", "ci_not_admitted", "source_changed", or "upstream_rejected".
+  string failure_reason = 13;
+  // Human-readable failure detail. For a rejected mirror landing, the upstream's message.
+  string failure_message = 14;
+  google.protobuf.Timestamp created_at = 15;
+  google.protobuf.Timestamp updated_at = 16;
+  // Time the entry landed, failed, or was cancelled. Unset while the entry is in the queue.
+  google.protobuf.Timestamp finished_at = 17;
+  // Unique identifier for the queued merge request.
+  string merge_request_id = 18;
+}
+
+message EnqueueMergeQueueEntryRequest {
+  string repository_id = 1;
+  // Unique identifier for the merge request to queue. Returned by `CreateMergeRequest` and `GetMergeRequest`.
+  string merge_request_id = 2;
+}
+
+message EnqueueMergeQueueEntryResponse {
+  MergeQueueEntry entry = 1;
+}
+
+message CancelMergeQueueEntryRequest {
+  string repository_id = 1;
+  // Unique identifier for the entry. Returned by `EnqueueMergeQueueEntry` and `ListMergeQueueEntries`.
+  string entry_id = 2;
+}
+
+message CancelMergeQueueEntryResponse {
+  MergeQueueEntry entry = 1;
+}
+
+message ListMergeQueueEntriesRequest {
+  string repository_id = 1;
+  // Branch whose queue to list, without the "refs/heads/" prefix.
+  string base_branch = 2;
+}
+
+message ListMergeQueueEntriesResponse {
+  // Unfinished entries, in landing order.
+  repeated MergeQueueEntry entries = 1;
+  // Up to 20 finished entries, most recently finished first.
+  repeated MergeQueueEntry recent_entries = 2;
+}
+
+message GetMergeQueueEntryRequest {
+  string repository_id = 1;
+  // Unique identifier for the entry. Returned by `EnqueueMergeQueueEntry` and `ListMergeQueueEntries`.
+  string entry_id = 2;
+}
+
+message GetMergeQueueEntryResponse {
+  MergeQueueEntry entry = 1;
+}

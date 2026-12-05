@@ -50,7 +50,9 @@ func NewCmdMR() *cobra.Command {
 	cmd.AddCommand(newDiff(o), newCommits(o), newFile(o), newCheckout(o))
 	cmd.AddCommand(newEdit(o), newClose(o), newReopen(o))
 	cmd.AddCommand(newEditComment(o), newDeleteComment(o), newThreads(o), newReply(o), newResolve(o, true), newResolve(o, false))
-	for _, sub := range cmd.Commands() {
+	queue := newQueue(o)
+	cmd.AddCommand(queue)
+	for _, sub := range append(cmd.Commands(), queue.Commands()...) {
 		run := sub.RunE
 		sub.RunE = func(c *cobra.Command, args []string) error { return helpers.TurnRefused(run(c, args), o.turn) }
 	}
@@ -398,7 +400,13 @@ func newView(o *options) *cobra.Command {
 			if o.json {
 				return o.writeJSON(cmd, response)
 			}
-			return writeView(cmd, response, o.standings(cmd, response.MergeRequest.Id))
+			queued := ""
+			if response.MergeRequest.State == code.MergeRequest_STATE_OPEN {
+				if entry, position, err := o.queueEntry(cmd, response.MergeRequest); err == nil && entry != nil {
+					queued = fmt.Sprintf("Queue: %s, position %d\n", label(entry.State, "STATE_"), position)
+				}
+			}
+			return writeView(cmd, response, o.standings(cmd, response.MergeRequest.Id), queued)
 		},
 	}
 	t.register(cmd)
