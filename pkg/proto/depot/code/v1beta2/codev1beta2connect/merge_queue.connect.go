@@ -59,10 +59,12 @@ type MergeQueueServiceClient interface {
 	// Returns FailedPrecondition for a repository that does not use SHA-1 object IDs, which the merge queue and Depot CI
 	// do not support, and when the merge request could not be merged now: it is not open, a branch is missing, it does
 	// not merge cleanly, or its rules are unmet. Returns Aborted when its head branch moved past the recorded head, and
-	// AlreadyExists when it is already queued.
+	// AlreadyExists when it is already queued. With `whenReady`, a member's merge request whose rules are unmet is
+	// queued as that member once they are met, instead of FailedPrecondition.
 	EnqueueMergeQueueEntry(context.Context, *connect.Request[v1beta2.EnqueueMergeQueueEntryRequest]) (*connect.Response[v1beta2.EnqueueMergeQueueEntryResponse], error)
 	// Removes an entry from its queue and cancels its CI run. Entries behind it are merged again without it.
-	// Requires write access. Returns FailedPrecondition when the entry is landing or has already finished.
+	// Requires write access. Returns FailedPrecondition when the entry is landing or has already finished. With
+	// `mergeRequestId`, clears the merge request's `whenReady` request instead, or returns FailedPrecondition with none.
 	CancelMergeQueueEntry(context.Context, *connect.Request[v1beta2.CancelMergeQueueEntryRequest]) (*connect.Response[v1beta2.CancelMergeQueueEntryResponse], error)
 	// Moves a merge request's entry to the front of its queue, behind only entries already landing. Entries it passes
 	// are merged again behind it. Moving the entry already at the front changes nothing.
@@ -156,10 +158,12 @@ type MergeQueueServiceHandler interface {
 	// Returns FailedPrecondition for a repository that does not use SHA-1 object IDs, which the merge queue and Depot CI
 	// do not support, and when the merge request could not be merged now: it is not open, a branch is missing, it does
 	// not merge cleanly, or its rules are unmet. Returns Aborted when its head branch moved past the recorded head, and
-	// AlreadyExists when it is already queued.
+	// AlreadyExists when it is already queued. With `whenReady`, a member's merge request whose rules are unmet is
+	// queued as that member once they are met, instead of FailedPrecondition.
 	EnqueueMergeQueueEntry(context.Context, *connect.Request[v1beta2.EnqueueMergeQueueEntryRequest]) (*connect.Response[v1beta2.EnqueueMergeQueueEntryResponse], error)
 	// Removes an entry from its queue and cancels its CI run. Entries behind it are merged again without it.
-	// Requires write access. Returns FailedPrecondition when the entry is landing or has already finished.
+	// Requires write access. Returns FailedPrecondition when the entry is landing or has already finished. With
+	// `mergeRequestId`, clears the merge request's `whenReady` request instead, or returns FailedPrecondition with none.
 	CancelMergeQueueEntry(context.Context, *connect.Request[v1beta2.CancelMergeQueueEntryRequest]) (*connect.Response[v1beta2.CancelMergeQueueEntryResponse], error)
 	// Moves a merge request's entry to the front of its queue, behind only entries already landing. Entries it passes
 	// are merged again behind it. Moving the entry already at the front changes nothing.

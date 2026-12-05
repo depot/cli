@@ -17,7 +17,7 @@ func TestMergeQueueEnqueueDequeueListAndView(t *testing.T) {
 	})
 	mux.Handle(codev1beta2connect.MergeRequestReviewServiceListReviewsProcedure, http.NotFoundHandler())
 	rpc(t, mux, codev1beta2connect.MergeQueueServiceEnqueueMergeQueueEntryProcedure, func(req *code.EnqueueMergeQueueEntryRequest) (*code.EnqueueMergeQueueEntryResponse, error) {
-		if req.RepositoryId != "repo" || req.MergeRequestId != "mr_1" {
+		if req.RepositoryId != "repo" || req.MergeRequestId != "mr_1" || !req.WhenReady {
 			t.Errorf("wrong enqueue: %v", req)
 		}
 		return &code.EnqueueMergeQueueEntryResponse{Entry: &code.MergeQueueEntry{EntryId: "mqe_2", BaseBranch: "main"}}, nil
@@ -32,7 +32,7 @@ func TestMergeQueueEnqueueDequeueListAndView(t *testing.T) {
 		}}, nil
 	})
 	rpc(t, mux, codev1beta2connect.MergeQueueServiceCancelMergeQueueEntryProcedure, func(req *code.CancelMergeQueueEntryRequest) (*code.CancelMergeQueueEntryResponse, error) {
-		if req.RepositoryId != "repo" || req.EntryId != "mqe_2" {
+		if req.RepositoryId != "repo" || req.EntryId != "mqe_2" || req.MergeRequestId != "" {
 			t.Errorf("wrong cancel: %v", req)
 		}
 		return &code.CancelMergeQueueEntryResponse{}, nil

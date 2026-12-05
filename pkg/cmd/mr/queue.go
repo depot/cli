@@ -85,12 +85,16 @@ func (o *options) queueMerge(cmd *cobra.Command, id, name string, dequeue, jump 
 		return err
 	}
 	if !dequeue {
-		resp, err := client.EnqueueMergeQueueEntry(cmd.Context(), request(o, &code.EnqueueMergeQueueEntryRequest{RepositoryId: mr.RepositoryId, MergeRequestId: mr.Id}))
+		resp, err := client.EnqueueMergeQueueEntry(cmd.Context(), request(o, &code.EnqueueMergeQueueEntryRequest{RepositoryId: mr.RepositoryId, MergeRequestId: mr.Id, WhenReady: true}))
 		if err != nil {
 			return asRuleRefusal(err)
 		}
 		if o.json {
 			return o.writeJSON(cmd, resp.Msg)
+		}
+		if resp.Msg.Entry == nil {
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s will be queued to land on %s once its rules are met\n", mr.Id, printable(mr.BaseRef))
+			return err
 		}
 		_, err = fmt.Fprintf(cmd.OutOrStdout(), "Queued %s to land on %s\n", mr.Id, printable(resp.Msg.GetEntry().GetBaseBranch()))
 		return err
@@ -99,17 +103,18 @@ func (o *options) queueMerge(cmd *cobra.Command, id, name string, dequeue, jump 
 	if err != nil {
 		return err
 	}
+	req := &code.CancelMergeQueueEntryRequest{RepositoryId: mr.RepositoryId, EntryId: entry.GetEntryId()}
 	if entry == nil {
-		return fmt.Errorf("merge request %s is not in the %s merge queue", mr.Id, printable(mr.BaseRef))
+		req.MergeRequestId = mr.Id
 	}
-	resp, err := client.CancelMergeQueueEntry(cmd.Context(), request(o, &code.CancelMergeQueueEntryRequest{RepositoryId: mr.RepositoryId, EntryId: entry.EntryId}))
+	resp, err := client.CancelMergeQueueEntry(cmd.Context(), request(o, req))
 	if err != nil {
 		return err
 	}
 	if o.json {
 		return o.writeJSON(cmd, resp.Msg)
 	}
-	_, err = fmt.Fprintf(cmd.OutOrStdout(), "Removed %s from the %s merge queue\n", mr.Id, printable(entry.BaseBranch))
+	_, err = fmt.Fprintf(cmd.OutOrStdout(), "Removed %s from the %s merge queue\n", mr.Id, printable(mr.BaseRef))
 	return err
 }
 
