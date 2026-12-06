@@ -41,11 +41,18 @@ func (o *readOptions) authenticate(cmd *cobra.Command) error {
 	if strings.TrimSpace(o.org) == "" && !o.turn {
 		return fmt.Errorf("organization is required: use --org or `depot org switch`")
 	}
-	resolve := helpers.ResolveOrgAuth
+	var token string
+	var err error
 	if o.turn {
-		resolve = helpers.ResolveTurnReadAuth
+		var minted bool
+		token, minted, err = helpers.ResolveAgentAuth(cmd.Context(), o.token)
+		// Without the turn's token the fallback is the sandbox's cache token, which these calls refuse as invalid.
+		if err == nil && !minted {
+			return fmt.Errorf("could not get this agent session's token (%s); try again, or pass --token or set DEPOT_TOKEN to call as someone else", runtoken.EnvAPIURL)
+		}
+	} else {
+		token, err = helpers.ResolveOrgAuth(cmd.Context(), o.token)
 	}
-	token, err := resolve(cmd.Context(), o.token)
 	if err != nil {
 		return err
 	}

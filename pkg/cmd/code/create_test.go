@@ -235,3 +235,19 @@ func TestCreateRefusedInAnAgentTurnKeepsTheAPIsWords(t *testing.T) {
 		t.Fatalf("err = %v, want the API's refusal and the turn hint", err)
 	}
 }
+
+func TestAnAgentTurnWithoutItsTokenSendsNothing(t *testing.T) {
+	turnSandbox(t, "spiffe://depot.dev/org/turn-org/sandbox/sandbox-1")
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
+	t.Cleanup(down.Close)
+	t.Setenv("DEPOT_API_TOKEN_URL", down.URL)
+	api := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("called without the turn's token") }))
+	t.Cleanup(api.Close)
+	t.Setenv("DEPOT_API_URL", api.URL)
+	for _, args := range [][]string{{"repo", "list"}, {"repo", "create", "sample"}, {"repo", "create", "sample", "--org", "turn-org"}, {"ruleset", "list", "--repo", "repo1"}} {
+		out, err := execute(t, args...)
+		if err == nil || !strings.Contains(err.Error(), "could not get this agent session's token") || out != "" {
+			t.Fatalf("%v: %q %v", args, out, err)
+		}
+	}
+}
