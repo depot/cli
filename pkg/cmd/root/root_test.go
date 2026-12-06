@@ -34,7 +34,7 @@ func TestRootRegistersGitHubActionsJobs(t *testing.T) {
 	}
 }
 
-func TestMergeRequestsAreHiddenButDirectlyAvailable(t *testing.T) {
+func TestMergeRequestsAreListedInHelp(t *testing.T) {
 	cmd := NewCmdRoot("test-version", "test-date")
 	var out bytes.Buffer
 	cmd.SetOut(&out)
@@ -43,8 +43,8 @@ func TestMergeRequestsAreHiddenButDirectlyAvailable(t *testing.T) {
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out.String(), "Manage merge requests") {
-		t.Fatal("merge requests appeared in public help")
+	if !strings.Contains(out.String(), "  mr ") || !strings.Contains(out.String(), "Manage merge requests") {
+		t.Fatal("depot --help does not list mr")
 	}
 
 	out.Reset()
