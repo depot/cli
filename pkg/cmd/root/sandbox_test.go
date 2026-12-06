@@ -56,7 +56,7 @@ func serveSandbox(t *testing.T) func() []string {
 	}
 }
 
-// In a sandbox the CI, Agent Checks and merge request and ruleset commands call as the turn: the API decides
+// In a sandbox the CI, Agent Checks, merge request, ruleset and repository list and create commands call as the turn: the API decides
 // what the person behind it may do. Every other command sends what it did before.
 func TestSandboxCredentialByCommand(t *testing.T) {
 	seen := serveSandbox(t)
@@ -117,6 +117,8 @@ func TestSandboxCredentialByCommand(t *testing.T) {
 		{"code ruleset view rs-1 --repo repo-1", "turn-token"},
 		{"code ruleset create --repo repo-1 --name n --require-check ci", "turn-token"},
 		{"code ruleset delete rs-1 --repo repo-1", "turn-token"},
+		{"code repo list", "turn-token"},
+		{"code repo create sample", "turn-token"},
 
 		{"mr diff --id mr-1", "turn-token"},
 		{"mr commits --id mr-1", "turn-token"},
@@ -183,6 +185,10 @@ func TestMergeRequestCommandsOutsideAnAgentTurn(t *testing.T) {
 	if got := seen(); err == nil || !strings.Contains(err.Error(), "--repo is required in an agent session") || len(got) != 0 {
 		t.Fatalf("err = %v after sending %v, want --repo asked for and nothing sent", err, got)
 	}
+	err = run(t, "code repo view sample")
+	if got := seen(); err == nil || !strings.Contains(err.Error(), "repository commands require a user credential") || len(got) != 0 {
+		t.Fatalf("err = %v after sending %v, want the lookup refused and nothing sent", err, got)
+	}
 }
 
 // Only these files may name a turn token resolver, this many times each. A new use fails here until it is listed.
@@ -243,7 +249,7 @@ func TestARefusedTurnCallSaysItWasTheTurn(t *testing.T) {
 	}), &http2.Server{}))
 	t.Cleanup(denied.Close)
 	t.Setenv("DEPOT_API_URL", denied.URL)
-	for _, command := range []string{"mr review --id mr-1 --approve", "code ruleset list --repo repo-1"} {
+	for _, command := range []string{"mr review --id mr-1 --approve", "code ruleset list --repo repo-1", "code repo list", "code repo create sample"} {
 		cmd := NewCmdRoot("test-version", "test-date")
 		cmd.SilenceErrors, cmd.SilenceUsage = true, true
 		cmd.SetOut(&bytes.Buffer{})

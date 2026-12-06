@@ -281,3 +281,26 @@ func TestWrapClientRefreshesTheTurnToken(t *testing.T) {
 		t.Fatalf("the client must refresh tokens from %s, got %+v", EnvAPIURL, transport)
 	}
 }
+
+func TestOrgReadsTheSubjectsOrganization(t *testing.T) {
+	token := func(payload string) string {
+		return "e30." + base64.RawURLEncoding.EncodeToString([]byte(payload)) + ".sig"
+	}
+	for payload, want := range map[string]string{
+		`{"sub":"spiffe://depot.dev/org/org-1/sandbox/sandbox-1","exp":1}`:       "org-1",
+		`{"sub":"spiffe://depot.dev/org/Org2/ci/github/o/r/ref/main/sandbox/s"}`: "Org2",
+		`{"sub":"spiffe://depot.dev/service/api"}`:                               "",
+		`{"sub":"spiffe://depot.dev/org/a.b/sandbox/s"}`:                         "",
+		`{"sub":"spiffe://depot.dev/org//sandbox/s"}`:                            "",
+		`{"sub":"org/org-1/sandbox/s"}`:                                          "",
+		`{"exp":1}`:                                                              "",
+		`not json`:                                                               "",
+	} {
+		if got := Org(token(payload)); got != want {
+			t.Errorf("Org(%s) = %q, want %q", payload, got, want)
+		}
+	}
+	if got := Org("opaque-token"); got != "" {
+		t.Errorf("Org of an opaque token = %q", got)
+	}
+}

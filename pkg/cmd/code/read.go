@@ -11,6 +11,7 @@ import (
 	"github.com/depot/cli/pkg/config"
 	"github.com/depot/cli/pkg/helpers"
 	code "github.com/depot/cli/pkg/proto/depot/code/v1beta2"
+	"github.com/depot/cli/pkg/runtoken"
 	"github.com/spf13/cobra"
 )
 
@@ -53,6 +54,29 @@ func (o *readOptions) authenticate(cmd *cobra.Command) error {
 	}
 	o.token = token
 	return nil
+}
+
+// turnOrg names the turn's own organization where none was given, for the addresses a command prints.
+func (o *readOptions) turnOrg() error {
+	if strings.TrimSpace(o.org) != "" {
+		return nil
+	}
+	if o.org = runtoken.Org(o.token); o.org == "" {
+		return fmt.Errorf("organization is required: use --org")
+	}
+	return nil
+}
+
+// turnRefusals makes each command say, when the API refuses it, that it called as the agent turn.
+func turnRefusals(cmds ...*cobra.Command) {
+	for _, sub := range cmds {
+		run := sub.RunE
+		sub.RunE = func(c *cobra.Command, args []string) error {
+			token, _ := c.Flags().GetString("token")
+			turn := helpers.OnlyATurnToken(token)
+			return helpers.TurnRefused(run(c, args), turn)
+		}
+	}
 }
 
 func newView() *cobra.Command {
@@ -111,7 +135,7 @@ func newView() *cobra.Command {
 }
 
 func newList() *cobra.Command {
-	o := &readOptions{}
+	o := &readOptions{turnOK: true}
 	var limit uint32
 	var page string
 	cmd := &cobra.Command{Use: "list", Short: "List repositories in an organization", Args: cobra.NoArgs,
@@ -121,6 +145,9 @@ func newList() *cobra.Command {
 				return fmt.Errorf("--limit must be between 1 and 500")
 			}
 			if err := o.authenticate(cmd); err != nil {
+				return err
+			}
+			if err := o.turnOrg(); err != nil {
 				return err
 			}
 			res, err := api.NewCodeClient().ListRepositories(cmd.Context(), api.WithAuthenticationAndOrg(connect.NewRequest(&code.ListRepositoriesRequest{PageSize: limit, PageToken: page}), o.token, o.org))

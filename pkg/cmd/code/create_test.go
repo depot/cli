@@ -3,10 +3,12 @@ package code
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -170,5 +172,66 @@ func TestCreateRejectsMissingRepositoryID(t *testing.T) {
 	out, err := execute(t, "repo", "create", "sample", "--org", "test-org", "--token", "test-token")
 	if err == nil || !strings.Contains(err.Error(), "check whether it was created") || out != "" {
 		t.Fatalf("create: %q %v", out, err)
+	}
+}
+
+// turnSandbox is an agent session's sandbox: a turn token URL, a cache token, and no login or organization.
+func turnSandbox(t *testing.T, subject string) string {
+	t.Helper()
+	claims, _ := json.Marshal(map[string]any{"sub": subject, "exp": 4102444800})
+	token := "e30." + base64.RawURLEncoding.EncodeToString(claims) + ".sig"
+	turn := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, `{"value":%q}`, token)
+	}))
+	t.Cleanup(turn.Close)
+	oldOrg, oldToken := viper.Get("org_id"), viper.Get("api_token")
+	t.Cleanup(func() { viper.Set("org_id", oldOrg); viper.Set("api_token", oldToken) })
+	viper.Set("org_id", "")
+	viper.Set("api_token", "")
+	for name, value := range map[string]string{
+		"DEPOT_API_TOKEN_URL": turn.URL, "DEPOT_CACHE_TOKEN": "cache-token",
+		"DEPOT_TOKEN": "", "DEPOT_JIT_TOKEN": "", "DEPOT_RUN_TOKEN_URL": "", "DEPOT_ORG_ID": "",
+	} {
+		t.Setenv(name, value)
+	}
+	return token
+}
+
+func TestCreateInAnAgentTurnCallsAsTheTurnInItsOrganization(t *testing.T) {
+	token := turnSandbox(t, "spiffe://depot.dev/org/turn-org/sandbox/sandbox-1")
+	createServer(t, func(req *connect.Request[gitv1.CreateRequest]) (*gitv1.CreateResponse, error) {
+		if req.Header().Get("Authorization") != "Bearer "+token || req.Header().Get("X-Depot-Org") != "turn-org" {
+			t.Error("not called as the turn in its organization")
+		}
+		return &gitv1.CreateResponse{Id: "created"}, nil
+	})
+	out, err := execute(t, "repo", "create", "sample")
+	if err != nil || out != "Created sample (created)\nClone URL: https://turn-org.code.depot.dev/sample\n" {
+		t.Fatalf("create: %q %v", out, err)
+	}
+}
+
+func TestCreateInAnAgentTurnNeedsAnOrganizationItCanName(t *testing.T) {
+	for _, subject := range []string{"", "spiffe://depot.dev/service/api", "spiffe://depot.dev/org/bad_org/sandbox/s"} {
+		turnSandbox(t, subject)
+		createServer(t, func(_ *connect.Request[gitv1.CreateRequest]) (*gitv1.CreateResponse, error) {
+			t.Error("reached the server without an organization for the clone URL")
+			return nil, connect.NewError(connect.CodeInternal, errors.New("unexpected request"))
+		})
+		out, err := execute(t, "repo", "create", "sample")
+		if err == nil || !strings.Contains(err.Error(), "organization is required") || out != "" {
+			t.Fatalf("%q: %q %v", subject, out, err)
+		}
+	}
+}
+
+func TestCreateRefusedInAnAgentTurnKeepsTheAPIsWords(t *testing.T) {
+	turnSandbox(t, "spiffe://depot.dev/org/turn-org/sandbox/sandbox-1")
+	createServer(t, func(_ *connect.Request[gitv1.CreateRequest]) (*gitv1.CreateResponse, error) {
+		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("This Depot API call can't be made as a Depot agent turn's sender yet"))
+	})
+	_, err := execute(t, "repo", "create", "sample")
+	if connect.CodeOf(err) != connect.CodePermissionDenied || !strings.Contains(err.Error(), "can't be made as a Depot agent turn's sender yet") || !strings.Contains(err.Error(), "agent turn's token") {
+		t.Fatalf("err = %v, want the API's refusal and the turn hint", err)
 	}
 }
