@@ -172,21 +172,41 @@ func (s *Source) failed(err error) error {
 
 // expiry reads the JWT's exp claim unverified; a token without one is treated as already expiring.
 func expiry(token string) time.Time {
+	exp := claims(token).Exp
+	if exp == 0 {
+		return time.Time{}
+	}
+	return time.Unix(exp, 0)
+}
+
+// Org reads the organization a sandbox token names, unverified, from its subject spiffe://<domain>/org/<id>/...
+// It is "" when the token names none. The API checks the token itself; this only fills in what a command prints.
+func Org(token string) string {
+	_, path, _ := strings.Cut(strings.TrimPrefix(claims(token).Sub, "spiffe://"), "/")
+	parts := strings.Split(path, "/")
+	if len(parts) < 2 || parts[0] != "org" || parts[1] == "" || strings.Trim(parts[1], orgChars) != "" {
+		return ""
+	}
+	return parts[1]
+}
+
+const orgChars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-"
+
+type tokenClaims struct {
+	Exp int64  `json:"exp"`
+	Sub string `json:"sub"`
+}
+
+func claims(token string) (out tokenClaims) {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
-		return time.Time{}
+		return tokenClaims{}
 	}
 	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return time.Time{}
+	if err != nil || json.Unmarshal(payload, &out) != nil {
+		return tokenClaims{}
 	}
-	var claims struct {
-		Exp int64 `json:"exp"`
-	}
-	if err := json.Unmarshal(payload, &claims); err != nil || claims.Exp == 0 {
-		return time.Time{}
-	}
-	return time.Unix(claims.Exp, 0)
+	return out
 }
 
 // Transport swaps a Bearer token this Source minted for a current one on every request.

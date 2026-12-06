@@ -10,7 +10,6 @@ import (
 	"connectrpc.com/connect"
 	"github.com/depot/cli/pkg/api"
 	"github.com/depot/cli/pkg/coderepo"
-	"github.com/depot/cli/pkg/helpers"
 	code "github.com/depot/cli/pkg/proto/depot/code/v1beta2"
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -38,14 +37,7 @@ Reading needs read access to the repository. Creating, editing and deleting need
 		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
 	cmd.AddCommand(newRulesetList(), newRulesetView(), newRulesetCreate(), newRulesetEdit(), newRulesetDelete(), newRulesetBranches())
-	for _, sub := range cmd.Commands() {
-		run := sub.RunE
-		sub.RunE = func(c *cobra.Command, args []string) error {
-			token, _ := c.Flags().GetString("token")
-			turn := helpers.OnlyATurnToken(token)
-			return helpers.TurnRefused(run(c, args), turn)
-		}
-	}
+	turnRefusals(cmd.Commands()...)
 	return cmd
 }
 
