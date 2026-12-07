@@ -27,7 +27,7 @@ type options struct {
 func NewCmdMR() *cobra.Command {
 	o := &options{}
 	cmd := &cobra.Command{
-		Use: "mr", Short: "Manage merge requests", Hidden: true,
+		Use: "mr", Short: "Manage merge requests",
 		Long: "Manage merge requests in Depot Code repositories.\n\n" +
 			"Commands authenticate with --token or DEPOT_TOKEN, or else the login from `depot login`. The token can be a user token, an organization token or the token of a Depot CI job. A Depot CI job has its own token in DEPOT_TOKEN, so a step needs no other.\n\n" +
 			"Repository commands infer the Depot repository from local Git remotes. Pass --repo to select a Depot repository ID instead, and --org if it is not the current organization. With no organization selected, an organization token or a CI job token acts in its own organization.",
