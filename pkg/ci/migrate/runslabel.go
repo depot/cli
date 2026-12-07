@@ -20,6 +20,7 @@ var GitHubToDepotRunner = map[string]string{
 	"ubuntu-22.04":  "depot-ubuntu-22.04",
 
 	// GitHub's xlarge macOS runners are Apple silicon, like Depot's, and no larger, so they share a label.
+	// From macOS 27, GitHub names its macOS runners after the Xcode version (xcode-27) instead of macos-27.
 	"macos-latest":        "depot-macos-latest",
 	"macos-latest-xlarge": "depot-macos-latest",
 	"xcode-27":            "depot-macos-27",
@@ -49,9 +50,9 @@ func ClassifyLabel(label string) LabelClass {
 		return LabelStandardGitHub
 	}
 
-	// Depot CI has no runner for Ubuntu 20.04 or the remaining macOS labels (macOS 14, Intel); keep the label so the
-	// user picks one instead of silently changing the OS.
-	if lower == "ubuntu-20.04" || strings.HasPrefix(lower, "macos-") {
+	// Depot CI has no runner for Ubuntu 20.04 or the remaining macOS labels (macOS 14, Intel, newer Xcode versions). Keep
+	// the label so the user picks one instead of silently changing the OS.
+	if lower == "ubuntu-20.04" || strings.HasPrefix(lower, "macos-") || strings.HasPrefix(lower, "xcode-") {
 		return LabelUnavailableGitHub
 	}
 

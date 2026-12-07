@@ -342,6 +342,8 @@ func TestRunMigrate_RunnerWarnings(t *testing.T) {
 		"latest.yml":         `ubuntu-latest`,
 		"github_macos.yml":   `macos-latest`,
 		"macos14.yml":        `macos-14`,
+		"xcode27.yml":        `xcode-27`,
+		"xcode28.yml":        `xcode-28`,
 	}
 	originals := make(map[string]string)
 	for name, labels := range runsOn {
@@ -372,7 +374,7 @@ func TestRunMigrate_RunnerWarnings(t *testing.T) {
 		return block
 	}
 
-	for _, name := range []string{"macos.yml", "windows.yml", "large.yml", "unknown.yml", "conflicting.yml", "dynamic_suffix.yml", "legacy.yml", "macos14.yml"} {
+	for _, name := range []string{"windows.yml", "large.yml", "unknown.yml", "conflicting.yml", "dynamic_suffix.yml", "legacy.yml", "macos14.yml", "xcode28.yml"} {
 		got := summary(name)
 		if !strings.HasPrefix(got, "1 runner warning(s) (needs review)") ||
 			!strings.Contains(got, `Job "build" uses runs-on`) ||
@@ -380,7 +382,7 @@ func TestRunMigrate_RunnerWarnings(t *testing.T) {
 			t.Errorf("expected %s to warn about job build with a suggested runner, got:\n%s", name, got)
 		}
 	}
-	for _, name := range []string{"native.yml", "expression.yml", "secondary.yml", "latest.yml"} {
+	for _, name := range []string{"macos.yml", "native.yml", "expression.yml", "secondary.yml", "latest.yml", "github_macos.yml", "xcode27.yml"} {
 		if got := summary(name); strings.Contains(got, "needs review") {
 			t.Errorf("expected no runner warning for %s, got:\n%s", name, got)
 		}
@@ -404,8 +406,13 @@ func TestRunMigrate_RunnerWarnings(t *testing.T) {
 			if !strings.Contains(string(migrated), "runs-on: depot-macos-latest") {
 				t.Errorf("expected %s rewritten to depot-macos-latest, got:\n%s", name, migrated)
 			}
-		case "macos14.yml":
-			if !strings.Contains(string(migrated), "runs-on: macos-14 # kept: macos-14.") || strings.Contains(string(migrated), "depot-ubuntu") {
+		case "xcode27.yml":
+			if !strings.Contains(string(migrated), "runs-on: depot-macos-27") {
+				t.Errorf("expected %s rewritten to depot-macos-27, got:\n%s", name, migrated)
+			}
+		case "macos14.yml", "xcode28.yml":
+			label := runsOn[name]
+			if !strings.Contains(string(migrated), "runs-on: "+label+" # kept: "+label+".") || strings.Contains(string(migrated), "depot-ubuntu") {
 				t.Errorf("expected %s kept on macOS with a review note, got:\n%s", name, migrated)
 			}
 		case "legacy.yml":

@@ -26,6 +26,11 @@ func TestClassifyLabel(t *testing.T) {
 		{"macos-13", LabelUnavailableGitHub},
 		{"macos-15-intel", LabelUnavailableGitHub},
 		{"macos-latest-large", LabelUnavailableGitHub},
+		{"xcode-27", LabelStandardGitHub},
+		{"Xcode-27-xlarge", LabelStandardGitHub},
+		{"macos-27", LabelUnavailableGitHub},
+		{"xcode-27-intel", LabelUnavailableGitHub},
+		{"xcode-28", LabelUnavailableGitHub},
 
 		// Expression
 		{"${{ matrix.os }}", LabelExpression},
@@ -68,12 +73,15 @@ func TestMapLabel(t *testing.T) {
 		{"macos-26", "depot-macos-26", true, true},
 		{"macos-15", "depot-macos-15", true, true},
 		{"macos-15-xlarge", "depot-macos-15", true, true},
+		{"xcode-27", "depot-macos-27", true, true},
+		{"xcode-27-xlarge", "depot-macos-27", true, true},
 
 		// Standard GitHub without a Depot runner — kept, with a review note
 		{"ubuntu-20.04", "ubuntu-20.04", false, true},
 		{"macos-14", "macos-14", false, true},
 		{"macos-13", "macos-13", false, true},
 		{"macos-15-intel", "macos-15-intel", false, true},
+		{"xcode-28", "xcode-28", false, true},
 
 		// Expression — no change
 		{"${{ matrix.os }}", "${{ matrix.os }}", false, false},
