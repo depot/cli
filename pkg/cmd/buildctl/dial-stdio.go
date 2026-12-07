@@ -268,7 +268,9 @@ func tlsConn(ctx context.Context, builder *machine.Machine) (net.Conn, error) {
 		err  error
 	)
 	for i := 0; i < 120; i++ {
-		conn, err = dialer.DialContext(ctx, "tcp", addr)
+		conn, err = builder.DialBuilder(ctx, func(ctx context.Context) (net.Conn, error) {
+			return dialer.DialContext(ctx, "tcp", addr)
+		})
 		if err == nil {
 			return conn, nil
 		}
