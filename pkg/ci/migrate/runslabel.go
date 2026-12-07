@@ -22,6 +22,8 @@ var GitHubToDepotRunner = map[string]string{
 	// GitHub's xlarge macOS runners are Apple silicon, like Depot's, and no larger, so they share a label.
 	"macos-latest":        "depot-macos-latest",
 	"macos-latest-xlarge": "depot-macos-latest",
+	"xcode-27":            "depot-macos-27",
+	"xcode-27-xlarge":     "depot-macos-27",
 	"macos-26":            "depot-macos-26",
 	"macos-26-xlarge":     "depot-macos-26",
 	"macos-15":            "depot-macos-15",
