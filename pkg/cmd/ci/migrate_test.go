@@ -340,6 +340,8 @@ func TestRunMigrate_RunnerWarnings(t *testing.T) {
 		"expression.yml":     `${{ matrix.runner }}`,
 		"secondary.yml":      `["depot-ubuntu-24.04", "depot-made-up"]`,
 		"latest.yml":         `ubuntu-latest`,
+		"github_macos.yml":   `macos-latest`,
+		"macos14.yml":        `macos-14`,
 	}
 	originals := make(map[string]string)
 	for name, labels := range runsOn {
@@ -370,7 +372,7 @@ func TestRunMigrate_RunnerWarnings(t *testing.T) {
 		return block
 	}
 
-	for _, name := range []string{"macos.yml", "windows.yml", "large.yml", "unknown.yml", "conflicting.yml", "dynamic_suffix.yml", "legacy.yml"} {
+	for _, name := range []string{"macos.yml", "windows.yml", "large.yml", "unknown.yml", "conflicting.yml", "dynamic_suffix.yml", "legacy.yml", "macos14.yml"} {
 		got := summary(name)
 		if !strings.HasPrefix(got, "1 runner warning(s) (needs review)") ||
 			!strings.Contains(got, `Job "build" uses runs-on`) ||
@@ -397,6 +399,14 @@ func TestRunMigrate_RunnerWarnings(t *testing.T) {
 		case "latest.yml":
 			if !strings.Contains(string(migrated), "runs-on: depot-ubuntu-latest") {
 				t.Errorf("expected %s rewritten to depot-ubuntu-latest, got:\n%s", name, migrated)
+			}
+		case "github_macos.yml":
+			if !strings.Contains(string(migrated), "runs-on: depot-macos-latest") {
+				t.Errorf("expected %s rewritten to depot-macos-latest, got:\n%s", name, migrated)
+			}
+		case "macos14.yml":
+			if !strings.Contains(string(migrated), "runs-on: macos-14 # kept: macos-14.") || strings.Contains(string(migrated), "depot-ubuntu") {
+				t.Errorf("expected %s kept on macOS with a review note, got:\n%s", name, migrated)
 			}
 		case "legacy.yml":
 		default:

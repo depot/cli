@@ -19,6 +19,13 @@ func TestClassifyLabel(t *testing.T) {
 		{"ubuntu-20.04", LabelUnavailableGitHub},
 		{" Ubuntu-20.04 ", LabelUnavailableGitHub},
 		{"Ubuntu-Latest", LabelStandardGitHub},
+		{"macos-latest", LabelStandardGitHub},
+		{"macOS-15", LabelStandardGitHub},
+		{"macos-26-xlarge", LabelStandardGitHub},
+		{"macos-14", LabelUnavailableGitHub},
+		{"macos-13", LabelUnavailableGitHub},
+		{"macos-15-intel", LabelUnavailableGitHub},
+		{"macos-latest-large", LabelUnavailableGitHub},
 
 		// Expression
 		{"${{ matrix.os }}", LabelExpression},
@@ -28,7 +35,6 @@ func TestClassifyLabel(t *testing.T) {
 		{"self-hosted", LabelNonstandard},
 		{"blacksmith-4vcpu-ubuntu-2204", LabelNonstandard},
 		{"buildjet-4vcpu-ubuntu-2204", LabelNonstandard},
-		{"macos-latest", LabelNonstandard},
 		{"windows-latest", LabelNonstandard},
 		{"custom-runner", LabelNonstandard},
 		{"", LabelNonstandard},
@@ -57,9 +63,17 @@ func TestMapLabel(t *testing.T) {
 		{"ubuntu-latest", "depot-ubuntu-latest", true, true},
 		{"ubuntu-22.04", "depot-ubuntu-22.04", true, true},
 		{"ubuntu-24.04", "depot-ubuntu-24.04", true, true},
+		{"macos-latest", "depot-macos-latest", true, true},
+		{"macos-latest-xlarge", "depot-macos-latest", true, true},
+		{"macos-26", "depot-macos-26", true, true},
+		{"macos-15", "depot-macos-15", true, true},
+		{"macos-15-xlarge", "depot-macos-15", true, true},
 
 		// Standard GitHub without a Depot runner — kept, with a review note
 		{"ubuntu-20.04", "ubuntu-20.04", false, true},
+		{"macos-14", "macos-14", false, true},
+		{"macos-13", "macos-13", false, true},
+		{"macos-15-intel", "macos-15-intel", false, true},
 
 		// Expression — no change
 		{"${{ matrix.os }}", "${{ matrix.os }}", false, false},
@@ -67,7 +81,6 @@ func TestMapLabel(t *testing.T) {
 		// Nonstandard — default depot label
 		{"blacksmith-4vcpu-ubuntu-2204", "depot-ubuntu-latest", true, true},
 		{"self-hosted", "depot-ubuntu-latest", true, true},
-		{"macos-latest", "depot-ubuntu-latest", true, true},
 		{"custom-runner", "depot-ubuntu-latest", true, true},
 	}
 
