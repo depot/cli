@@ -320,3 +320,26 @@ func TestFailedLookupCannotApproveOrComment(t *testing.T) {
 		}
 	}
 }
+
+func TestHelpSaysWhatTheCommandsDo(t *testing.T) {
+	for _, tt := range []struct {
+		command string
+		want    []string
+		not     string
+	}{
+		{"create", []string{"at most ten per command"}, "per description"},
+		{"checkout", []string{"The working tree must be clean: the command refuses to run with uncommitted changes or untracked files."}, "never discarded"},
+		{"list", []string{"values over 100 are treated as 100"}, "at most 100"},
+		{"dismiss-review", []string{"dismiss-review <review-id> [branch]", "unless a branch or --id names another", "the same as the branch argument"}, "defaults to the current branch"},
+	} {
+		out, err := execute(t, tt.command, "--help")
+		if err != nil || strings.Contains(out, tt.not) {
+			t.Fatalf("%s: %q %v", tt.command, out, err)
+		}
+		for _, want := range tt.want {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s help lacks %q:\n%s", tt.command, want, out)
+			}
+		}
+	}
+}

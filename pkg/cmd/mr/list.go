@@ -58,7 +58,7 @@ func newList(o *options) *cobra.Command {
 	cmd.Flags().StringVar(&head, "head", "", "Only merge requests from this source branch")
 	cmd.Flags().StringVar(&base, "base", "", "Only merge requests into this target branch")
 	cmd.Flags().StringVar(&author, "author", "", "Only merge requests opened by this user ID, agent:<agent ID>, or @me")
-	cmd.Flags().Uint32Var(&limit, "limit", 0, "Maximum merge requests to return (server default 30, at most 100)")
+	cmd.Flags().Uint32Var(&limit, "limit", 0, "Maximum merge requests to return (server default 30; values over 100 are treated as 100)")
 	cmd.Flags().StringVar(&pageToken, "page-token", "", "Continue a previous listing from its next page token")
 	return cmd
 }
