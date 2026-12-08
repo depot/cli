@@ -73,7 +73,7 @@ func writeReadiness(out io.Writer, r *code.MergeRequestReadiness, org string) er
 	for _, w := range r.CiWorkflows {
 		fmt.Fprintf(&b, "  %s: %s\n", checkState(w.State), printable(w.Name))
 	}
-	fmt.Fprintf(&b, "Agent checks: %s\n", checkState(r.AgentChecksState))
+	fmt.Fprintf(&b, "Review agents: %s\n", checkState(r.AgentChecksState))
 	for _, c := range r.AgentChecks {
 		fmt.Fprintf(&b, "  %s: %s", checkState(c.State), printable(c.AgentName))
 		if c.OpenFindings > 0 {

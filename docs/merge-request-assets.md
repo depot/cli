@@ -9,7 +9,7 @@ depot mr create --title "Update settings" --body "New settings page" \
 
 You can attach images, video and common document, text, code and archive
 files. Each attachment can be up to 100 MiB, with at most ten attachments per
-description. The CLI appends them to the description in flag order. Images
+command. The CLI appends them to the description in flag order. Images
 (`png`, `gif`, `jpg`, `jpeg`, `svg`, `webp`) and videos (`mp4`, `mov`, `webm`)
 are shown inline, as `![screenshot.png](url)`. Every other file is added as a
 link named after the file, as `[report.pdf](url)`.
