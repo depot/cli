@@ -79,6 +79,15 @@ func fixture(head string) *code.MergeRequest {
 	return &code.MergeRequest{Id: "mr_1", RepositoryId: "repo", Title: "Test change", Body: "Description", State: code.MergeRequest_STATE_OPEN, HeadRef: "feature", BaseRef: "main", HeadOid: head}
 }
 
+// linkLine is the Web URL line the commands print for a merge request of the test repository.
+func linkLine(id string) string {
+	return "Web URL: " + linkTo(id) + "\n"
+}
+
+func linkTo(id string) string {
+	return "https://depot.dev/orgs/test-org/code/repositories/repo/changes/" + id
+}
+
 func getRPC(t *testing.T, mux *http.ServeMux, mr *code.MergeRequest, expectedBranch string) {
 	t.Helper()
 	rpc(t, mux, codev1beta2connect.MergeRequestServiceGetMergeRequestProcedure, func(req *code.GetMergeRequestRequest) (*code.GetMergeRequestResponse, error) {
@@ -181,7 +190,7 @@ func TestMergeUsesSelectedLocalBranchAndRefusesStaleHead(t *testing.T) {
 	}
 	stale = false
 	out, err = execute(t, "merge", "feature")
-	if err != nil || out != "Merged mr_1: "+strings.Repeat("a", 40)+"\n" || !merged {
+	if err != nil || out != "Merged mr_1: "+strings.Repeat("a", 40)+"\n"+linkLine("mr_1") || !merged {
 		t.Fatalf("merge result: %q %v", out, err)
 	}
 	out, err = execute(t, "merge", "feature", "--json")
@@ -247,7 +256,7 @@ func TestMergeSquashAsksForOneCommit(t *testing.T) {
 	}
 	refuse = 0
 	out, err = execute(t, "merge", "feature", "--squash")
-	if err != nil || out != "Merged mr_1: "+strings.Repeat("b", 40)+"\n" {
+	if err != nil || out != "Merged mr_1: "+strings.Repeat("b", 40)+"\n"+linkLine("mr_1") {
 		t.Fatalf("squash result: %q %v", out, err)
 	}
 	out, err = execute(t, "merge", "feature", "--squash", "--json")

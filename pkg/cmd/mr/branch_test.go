@@ -54,7 +54,7 @@ func TestBranchLookupFindsTheNewestClosedOrMergedMergeRequest(t *testing.T) {
 	checkout(t)
 	gets := branchAPI(t, finished("mr_old", code.MergeRequest_STATE_CLOSED, 1), finished("mr_new", code.MergeRequest_STATE_MERGED, 3), finished("mr_mid", code.MergeRequest_STATE_CLOSED, 2))
 	out, err := execute(t, "view")
-	if want := "mr_new: Test change\nState: merged\nHead: feature (abc)\nBase: main\n\nDescription\n"; err != nil || out != want {
+	if want := "mr_new: Test change\nState: merged\nHead: feature (abc)\nBase: main\n" + linkLine("mr_new") + "\nDescription\n"; err != nil || out != want {
 		t.Fatalf("view: %q %v", out, err)
 	}
 	if got := (*gets)[0]; len(*gets) != 1 || got.GetHead().GetRepositoryId() != "repo" || !got.IncludeReadiness {
@@ -105,7 +105,7 @@ func TestReopenByBranchReopensTheNewestClosedMergeRequest(t *testing.T) {
 		}
 		return finished("mr_7", code.MergeRequest_STATE_OPEN, 1)
 	})
-	if out, err := execute(t, "reopen", "feature"); err != nil || out != "Reopened mr_7: Test change\n" {
+	if out, err := execute(t, "reopen", "feature"); err != nil || out != "Reopened mr_7: Test change\n"+linkLine("mr_7") {
 		t.Fatalf("reopen: %q %v", out, err)
 	}
 }

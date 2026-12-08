@@ -89,18 +89,18 @@ func TestCreatePrintsOverlapsWithAndWithoutBase(t *testing.T) {
 	} {
 		overlaps = oneOverlap()
 		out, err := execute(t, args...)
-		if want := summary + "\n" + oneOverlapText; err != nil || out != want {
+		if want := summary + "\n" + oneOverlapText + "\n" + linkTo("mr_1") + "\n"; err != nil || out != want {
 			t.Errorf("%v: got %q %v, want %q", args, out, err, want)
 		}
 		out, err = execute(t, append(args, "--json")...)
 		if err != nil || jsonOverlapID(t, out) != "mr_2" {
 			t.Errorf("%v --json: %q %v", args, out, err)
 		}
-		// Without an overlap the output is the merge request alone, as before.
+		// Without an overlap the output is the merge request and its address.
 		overlaps = nil
 		out, err = execute(t, args...)
-		if err != nil || out != summary {
-			t.Errorf("%v without overlaps: got %q %v, want %q", args, out, err, summary)
+		if want := summary + "\n" + linkTo("mr_1") + "\n"; err != nil || out != want {
+			t.Errorf("%v without overlaps: got %q %v, want %q", args, out, err, want)
 		}
 		out, err = execute(t, append(args, "--json")...)
 		if err != nil || strings.Contains(out, "overlaps") {
@@ -118,7 +118,7 @@ func TestViewAsksForAndPrintsOverlaps(t *testing.T) {
 		}
 		return &code.GetMergeRequestResponse{MergeRequest: fixture(head), Overlaps: oneOverlap()}, nil
 	})
-	want := "mr_1: Test change\nState: open\nHead: feature (" + head + ")\nBase: main\n" + oneOverlapText + "\nDescription\n"
+	want := "mr_1: Test change\nState: open\nHead: feature (" + head + ")\nBase: main\n" + linkLine("mr_1") + oneOverlapText + "\nDescription\n"
 	for _, args := range [][]string{{"view"}, {"view", "--id", "mr_1"}} {
 		out, err := execute(t, args...)
 		if err != nil || out != want {
@@ -170,7 +170,7 @@ func TestCreateAttachingToExistingMRPrintsOverlaps(t *testing.T) {
 	// The first run adds the attachment; the second finds it already there. Both print the overlaps.
 	for run := 1; run <= 2; run++ {
 		out, err := execute(t, args...)
-		if err != nil || asked != 2*run-1 || !strings.HasSuffix(out, "\n\n"+oneOverlapText) {
+		if err != nil || asked != 2*run-1 || !strings.HasSuffix(out, "\n\n"+oneOverlapText+"\n"+linkTo("mr_1")+"\n") {
 			t.Errorf("run %d: asked=%d out=%q err=%v", run, asked, out, err)
 		}
 		out, err = execute(t, append(args, "--json")...)
