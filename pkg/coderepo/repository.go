@@ -21,7 +21,11 @@ type Repository struct {
 	WebURL        string `json:"webUrl"`
 }
 
-var identityPattern = regexp.MustCompile(`^[a-zA-Z0-9-]+$`)
+var (
+	identityPattern = regexp.MustCompile(`^[a-zA-Z0-9-]+$`)
+	// linkIDPattern admits the IDs an address is built from: merge request IDs carry an underscore.
+	linkIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+)
 
 func Describe(org string, repo *code.Repository) (Repository, error) {
 	if !identityPattern.MatchString(repo.GetRepositoryId()) || !identityPattern.MatchString(org) || repo.GetName() == "" || strings.ContainsFunc(repo.GetDefaultBranch(), unicode.IsControl) {
@@ -34,7 +38,21 @@ func Describe(org string, repo *code.Repository) (Repository, error) {
 	}
 	return Repository{repo.RepositoryId, org, repo.Name, repo.DefaultBranch,
 		(&url.URL{Scheme: "https", Host: org + ".code.depot.dev", Path: "/" + repo.Name}).String(),
-		(&url.URL{Scheme: "https", Host: "depot.dev", Path: "/orgs/" + org + "/code/repositories/" + repo.RepositoryId}).String()}, nil
+		webURL(org, repo.RepositoryId)}, nil
+}
+
+func webURL(org, repositoryID string) string {
+	return (&url.URL{Scheme: "https", Host: "depot.dev", Path: "/orgs/" + org + "/code/repositories/" + repositoryID}).String()
+}
+
+// MergeRequestWebURL is the dashboard address of a merge request, or "" when an ID is not one the dashboard routes.
+func MergeRequestWebURL(org, repositoryID, mergeRequestID string) string {
+	for _, id := range []string{org, repositoryID, mergeRequestID} {
+		if !linkIDPattern.MatchString(id) {
+			return ""
+		}
+	}
+	return webURL(org, repositoryID) + "/changes/" + mergeRequestID
 }
 
 func Lookup(ctx context.Context, org, token, id, name string) (Repository, error) {

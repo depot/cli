@@ -172,11 +172,11 @@ func TestCloseAndReopenSetState(t *testing.T) {
 		return mr
 	})
 	out, err := execute(t, "close")
-	if err != nil || out != "Closed mr_1: Test change\n" || open {
+	if err != nil || out != "Closed mr_1: Test change\n"+linkLine("mr_1") || open {
 		t.Fatalf("close: %q %v", out, err)
 	}
 	out, err = execute(t, "reopen", "--id", "mr_1")
-	if err != nil || out != "Reopened mr_1: Test change\n" || !open {
+	if err != nil || out != "Reopened mr_1: Test change\n"+linkLine("mr_1") || !open {
 		t.Fatalf("reopen: %q %v", out, err)
 	}
 	out, err = execute(t, "close", "--id", "mr_1", "--json")

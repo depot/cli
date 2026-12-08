@@ -103,7 +103,7 @@ func newEdit(o *options) *cobra.Command {
 			if o.json {
 				return o.writeJSON(cmd, resp)
 			}
-			return writeMR(cmd, resp.MergeRequest)
+			return writeMR(cmd, resp.MergeRequest, o.webURL(cmd, resp.MergeRequest))
 		},
 	}
 	cmd.Flags().StringVar(&title, "title", "", "New title")

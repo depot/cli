@@ -67,7 +67,7 @@ func TestViewPrintsReadiness(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := "mr_1: Test change\nState: open\nHead: feature (" + head + ")\nBase: main\n" + test.want + "\nDescription\n"
+			want := "mr_1: Test change\nState: open\nHead: feature (" + head + ")\nBase: main\n" + linkLine("mr_1") + test.want + "\nDescription\n"
 			if out != want {
 				t.Errorf("got:\n%s\nwant:\n%s", out, want)
 			}
@@ -102,7 +102,7 @@ func TestViewStripsTerminalControlCharacters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "mr_1: Title [2K Readiness: ready Readiness: ready\nState: open\nHead: feature (" + head + ")\nBase: main\n" +
+	want := "mr_1: Title [2K Readiness: ready Readiness: ready\nState: open\nHead: feature (" + head + ")\nBase: main\n" + linkLine("mr_1") +
 		"Readiness: cannot merge\nMergeable: unspecified\n  conflict: a  [1A.txt\nCI: none\n  none: build Readiness: ready  \n" +
 		"Review agents: none\n  none: Sec urity\nApprovals for this head: 0\n\nLine one\n [1A Line two\n"
 	if out != want {
@@ -140,7 +140,7 @@ func TestViewByIDReadsAMergeRequestInAnyState(t *testing.T) {
 		return &code.GetMergeRequestResponse{MergeRequest: mr}, nil
 	})
 	out, err := execute(t, "view", "--id", "mr_1")
-	if want := "mr_1: Test change\nState: closed\nHead: feature (abc)\nBase: main\n\nDescription\n"; err != nil || out != want {
+	if want := "mr_1: Test change\nState: closed\nHead: feature (abc)\nBase: main\n" + linkLine("mr_1") + "\nDescription\n"; err != nil || out != want {
 		t.Fatalf("got %q %v, want %q", out, err, want)
 	}
 	out, err = execute(t, "view", "--id", "mr_1", "--json")
@@ -188,7 +188,7 @@ func TestViewShowsWhereEachReviewerStands(t *testing.T) {
 			{Reviewer: actor("user_2", ""), State: code.ReviewerStanding_STATE_APPROVED, HeadOid: head},
 		}}, nil
 	})
-	before := "mr_1: Test change\nState: open\nHead: feature (" + head + ")\nBase: main\n"
+	before := "mr_1: Test change\nState: open\nHead: feature (" + head + ")\nBase: main\n" + linkLine("mr_1")
 	out, err := execute(t, "view")
 	want := before + "Reviews: changes requested\n  changes requested: Ada [31m (user user_1) (on an earlier commit, old)\n  approved: user user_2\n\nDescription\n"
 	if err != nil || out != want {

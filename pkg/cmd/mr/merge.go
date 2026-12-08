@@ -118,7 +118,7 @@ func newMerge(o *options) *cobra.Command {
 			if o.json {
 				return o.writeJSON(cmd, out)
 			}
-			if _, err = fmt.Fprintf(cmd.OutOrStdout(), "Merged %s: %s\n", mr.Id, mr.MergeCommitOid); err != nil {
+			if _, err = fmt.Fprintf(cmd.OutOrStdout(), "Merged %s: %s\n%s", mr.Id, mr.MergeCommitOid, webURLLine(o.webURL(cmd, mr))); err != nil {
 				return err
 			}
 			if bypassed {
