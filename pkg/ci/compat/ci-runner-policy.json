@@ -11,19 +11,23 @@
     },
     {
       "label": "depot-macos-15",
-      "supported": false
+      "supported": true
     },
     {
       "label": "depot-macos-26",
-      "supported": false
+      "supported": true
+    },
+    {
+      "label": "depot-macos-27",
+      "supported": true
     },
     {
       "label": "depot-macos-beta",
-      "supported": false
+      "supported": true
     },
     {
       "label": "depot-macos-latest",
-      "supported": false
+      "supported": true
     },
     {
       "label": "depot-ubuntu-22.04",
