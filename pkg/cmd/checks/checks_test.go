@@ -325,13 +325,16 @@ func TestListRepositoryFilters(t *testing.T) {
 		{"github", "github", "github", []string{"--repo", "owner/repo", "--forge", "github"}},
 		{"origin", "cursor-origin", "cursor-origin", []string{"--repo", "owner/repo", "--forge", "origin"}},
 		{"depot", "code", "code", []string{"--repo", "owner/repo", "--forge", "depot"}},
+		{"entire", "entire", "entire", []string{"--repo", "owner/repo", "--forge", "entire"}},
 		{"legacy-github", "", "github", []string{"--repo", "github:owner/repo"}},
 		{"legacy-origin", "", "cursor-origin", []string{"--repo", "cursor-origin:owner/repo"}},
 		{"legacy-code", "", "code", []string{"--repo", "code:owner/repo"}},
 		{"qualified-depot", "", "code", []string{"--repo", "depot:owner/repo"}},
+		{"qualified-entire", "", "entire", []string{"--repo", "entire:owner/repo"}},
 		{"matching-aliases", "code", "code", []string{"--repo", "depot:owner/repo", "--forge", "code"}},
 		{"matching-origin", "cursor-origin", "cursor-origin", []string{"--repo", "origin:owner/repo", "--forge", "cursor-origin"}},
 		{"forge-only", "code", "", []string{"--forge", "depot"}},
+		{"forge-only", "entire", "", []string{"--forge", "entire"}},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			mux := localAPI(t)
@@ -670,10 +673,10 @@ func TestAgentUpdatePreservesOmissionsAndSupportsClearing(t *testing.T) {
 	if saved.Repos == nil || saved.Triggers == nil || saved.ModelId == nil || saved.GetModelId() != "" || len(saved.Repos.Items) != 0 || len(saved.Triggers.Events) != 0 || saved.Instructions != nil {
 		t.Fatalf("clear/reset lost presence: %v", saved)
 	}
-	if _, err := execute(t, "agents", "update", "agent", "--repo", "github:depot/api", "--repo", "code:tools", "--event", "code:push"); err != nil {
+	if _, err := execute(t, "agents", "update", "agent", "--repo", "github:depot/api", "--repo", "code:tools", "--repo", "entire:et/depot/howdy", "--event", "code:push", "--event", "entire:push"); err != nil {
 		t.Fatal(err)
 	}
-	if len(saved.Repos.Items) != 2 || saved.Repos.Items[1].Forge != "code" || !reflect.DeepEqual(saved.Triggers.Events, []string{"code:push"}) {
+	if len(saved.Repos.Items) != 3 || saved.Repos.Items[1].Forge != "code" || saved.Repos.Items[2].Forge != "entire" || saved.Repos.Items[2].Name != "et/depot/howdy" || !reflect.DeepEqual(saved.Triggers.Events, []string{"code:push", "entire:push"}) {
 		t.Fatalf("mixed-forge update lost: %v", saved)
 	}
 }
