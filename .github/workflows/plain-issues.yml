@@ -1,0 +1,79 @@
+name: GitHub issue tickets
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      receipt:
+        description: Reply receipt (leave blank to retry pending replies)
+        required: false
+        type: string
+  schedule:
+    # Recover replies whose dispatch or acknowledgement was interrupted.
+    - cron: '7,37 * * * *'
+
+permissions: {}
+
+jobs:
+  intake:
+    if: >-
+      github.repository_id == '416059533' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'issues' || github.event_name == 'issue_comment') &&
+      !github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node .github/scripts/plain-issues.mjs intake
+
+  pending:
+    if: >-
+      github.repository_id == '416059533' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      receipts: ${{ steps.list.outputs.receipts }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: list
+        run: node .github/scripts/plain-issues.mjs pending
+
+  deliver:
+    needs: pending
+    if: needs.pending.outputs.receipts != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        receipt: ${{ fromJSON(needs.pending.outputs.receipts) }}
+    concurrency:
+      group: plain-issue-reply-${{ matrix.receipt }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node .github/scripts/plain-issues.mjs deliver
+        env:
+          RECEIPT: ${{ matrix.receipt }}
+          GITHUB_TOKEN: ${{ github.token }}
