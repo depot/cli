@@ -135,21 +135,8 @@ func CopyGitHubToDepot(repoRoot string, dirs []string, mode CopyMode) (*CopyResu
 				}
 			}
 
-			// Copy file
-			srcFile, err := os.Open(path)
-			if err != nil {
-				return fmt.Errorf("failed to open source file %s: %w", path, err)
-			}
-			defer srcFile.Close()
-
-			destFile, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
-			if err != nil {
-				return fmt.Errorf("failed to create destination file %s: %w", destPath, err)
-			}
-			defer destFile.Close()
-
-			if _, err := io.Copy(destFile, srcFile); err != nil {
-				return fmt.Errorf("failed to copy file %s to %s: %w", path, destPath, err)
+			if err := copyFile(path, destPath, info.Mode().Perm()); err != nil {
+				return err
 			}
 
 			// Track file copy
