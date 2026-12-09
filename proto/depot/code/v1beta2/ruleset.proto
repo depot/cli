@@ -167,8 +167,11 @@ message MergeRequestRule {
     MERGE_METHOD_MERGE = 1;
     // One commit holding every change of the source branch.
     MERGE_METHOD_SQUASH = 2;
+    // The source branch's commits replayed onto the base, which only the merge queue does.
+    MERGE_METHOD_REBASE = 3;
   }
-  // Number of approvals the merge request needs. The author's own approval does not count.
+  // Number of approvals the merge request needs. The author's own approval does not count unless
+  // `author_can_approve` is set.
   uint32 required_approving_review_count = 1;
   // Whether a person's approval stops counting when the source branch gets a new commit.
   bool dismiss_stale_reviews_on_push = 2;
@@ -178,6 +181,20 @@ message MergeRequestRule {
   bool required_review_thread_resolution = 4;
   // Merge methods allowed. Leave empty to allow every method.
   repeated MergeMethod allowed_merge_methods = 5;
+  // Whether a person's approval counts on a merge request they opened or their own agent opened. An agent's or
+  // app's approval of a merge request it opened itself never counts. Always set in a response. On an update, leave
+  // unset to keep the stored value; a new rule stores false.
+  optional bool author_can_approve = 6;
+  // Number of the required approvals that must come from people: members of the organization, not agents, apps or
+  // organization tokens. At most `required_approving_review_count`. Always set in a response. On an update,
+  // leave unset to keep the stored value; a new rule stores 0.
+  optional uint32 required_approvals_from_people = 7;
+  // Whether an agent's approval of the head it reviewed counts. Always set in a response. On an update, leave unset
+  // to keep the stored value; a new rule stores false.
+  optional bool agents_can_approve = 8;
+  // Whether an installed app's approval of the head it reviewed counts. Always set in a response. On an update,
+  // leave unset to keep the stored value; a new rule stores false.
+  optional bool apps_can_approve = 9;
 }
 
 message NonFastForwardRule {}
@@ -188,7 +205,38 @@ message CreationRule {}
 
 message UpdateRule {}
 
-message MergeQueueRule {}
+// The queue's settings, GitHub's merge_queue parameters. An unset field takes its default; a value outside its range
+// refuses the save.
+message MergeQueueRule {
+  enum MergeMethod {
+    // A merge commit.
+    MERGE_METHOD_UNSPECIFIED = 0;
+    MERGE_METHOD_MERGE = 1;
+    MERGE_METHOD_SQUASH = 2;
+    // The source branch's commits, replayed onto the base.
+    MERGE_METHOD_REBASE = 3;
+  }
+  enum GroupingStrategy {
+    // ALLGREEN.
+    GROUPING_STRATEGY_UNSPECIFIED = 0;
+    // Every entry's merge group must pass.
+    GROUPING_STRATEGY_ALLGREEN = 1;
+    // Only the last entry of a group must pass; an entry ahead of it that failed lands with it.
+    GROUPING_STRATEGY_HEADGREEN = 2;
+  }
+  MergeMethod merge_method = 1;
+  // Entries testing at once, 0 to 100. Unset or 0: no limit.
+  optional uint32 max_entries_to_build = 2;
+  // Fewest entries landed together, 0 to 100, until min_entries_to_merge_wait_minutes passes. Default: 1.
+  optional uint32 min_entries_to_merge = 3;
+  // Most entries landed together, 0 to 100. Unset or 0: no limit.
+  optional uint32 max_entries_to_merge = 4;
+  // Minutes, 0 to 360, the head entry waits for min_entries_to_merge. Default: 0.
+  optional uint32 min_entries_to_merge_wait_minutes = 5;
+  GroupingStrategy grouping_strategy = 6;
+  // Minutes, 1 to 360, a required check may take to report on a merge group. Default: 60.
+  optional uint32 check_response_timeout_minutes = 7;
+}
 
 // What the active rulesets say about one change to one branch. The merge request page, the command line and the
 // refusal of a merge all read this same answer.
@@ -243,16 +291,17 @@ message RuleBypass {
 
 message UnmetRequirement {
   // Why the requirement is unmet. For example, "check_failed", "check_running", "check_missing",
-  // "source_unreadable", "approvals_short", "changes_requested", "threads_unresolved", "merge_method",
-  // or "merge_request_required".
+  // "source_unreadable", "approvals_short", "people_approvals_short", "changes_requested", "threads_unresolved",
+  // "merge_method", or "merge_request_required".
   string reason = 1;
   // One sentence that names the ruleset and what is missing.
   string message = 2;
   // Name of the check the requirement is about. Empty for requirements that are not about a check.
   string context = 3;
-  // Number the rule requires, such as approvals. Zero for requirements that count nothing.
+  // Number the rule requires, such as approvals, or approvals from people for "people_approvals_short". Zero for
+  // requirements that count nothing.
   uint32 required = 4;
-  // Number present, such as approvals that count or threads still open.
+  // Number present, such as approvals that count, approvals from people that count or threads still open.
   uint32 actual = 5;
 }
 

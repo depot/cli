@@ -271,6 +271,9 @@ A required check that has never run on a commit blocks every merge into the bran
   # Every branch under release/ at any depth, except the ones under release/next/
   depot code ruleset create --name Releases --include "refs/heads/release/**/*" --exclude "refs/heads/release/next/**/*" --block-push
 
+  # Require two approvals, one of them from a person, and count approvals from agents
+  depot code ruleset create --name Reviewed --required-approvals 2 --required-approvals-from-people 1 --agents-can-approve
+
   # Create a ruleset from a file written by ` + "`depot code ruleset view --output json`" + `
   depot code ruleset create --file ruleset.json`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -327,6 +330,8 @@ func newRulesetEdit() *cobra.Command {
 		Long: `Change a ruleset. Only what the flags name changes; everything else is kept as stored.
 A flag for a rule replaces that rule's setting, and --remove-rule drops a whole rule.
 With --file the file is the whole ruleset as it should be stored, and flags apply on top of it.
+The file may leave out the approval options authorCanApprove, requiredApprovalsFromPeople, agentsCanApprove and
+appsCanApprove: each one left out is kept as stored.
 
 Disable a ruleset with --enforcement disabled: it stays stored and refuses nothing.
 
@@ -338,7 +343,10 @@ Disable a ruleset with --enforcement disabled: it stays stored and refuses nothi
   depot code ruleset edit <ruleset-id> --enforcement disabled
 
   # Require two approvals and stop requiring the merge queue
-  depot code ruleset edit <ruleset-id> --required-approvals 2 --remove-rule merge_queue`,
+  depot code ruleset edit <ruleset-id> --required-approvals 2 --remove-rule merge_queue
+
+  # Stop counting approvals from agents, and leave the other approval settings as they are
+  depot code ruleset edit <ruleset-id> --agents-can-approve=false`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := rulesetID(args)
 			if err != nil {
@@ -366,6 +374,7 @@ Disable a ruleset with --enforcement disabled: it stays stored and refuses nothi
 				if err != nil {
 					return rulesetsUnavailable(err, "nothing was changed")
 				}
+				unsendApprovalOptions(current)
 				if ruleset, err = f.build(cmd, current); err != nil {
 					return err
 				}
