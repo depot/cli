@@ -635,3 +635,16 @@ func TestRulesetApprovalOptionsAreSentOnlyWhenNamed(t *testing.T) {
 		}
 	}
 }
+
+// Requiring the merge queue where it is already required keeps the queue's stored settings.
+func TestRulesetRequireMergeQueueKeepsItsSettings(t *testing.T) {
+	s := newRulesetAPI(t)
+	queue := &code.MergeQueueRule{MergeMethod: code.MergeQueueRule_MERGE_METHOD_SQUASH, MaxEntriesToMerge: proto.Uint32(5)}
+	s.rulesets = []*code.Ruleset{{Id: "rs_1", RepositoryId: "repo1", Name: "Queued", Rules: []*code.RulesetRule{{Rule: &code.RulesetRule_MergeQueue{MergeQueue: queue}}}}}
+	if out, err := ruleset(t, "edit", "rs_1", "--require-merge-queue", "--block-deletion"); err != nil || !proto.Equal(s.rulesets[0].Rules[0].GetMergeQueue(), queue) || len(s.rulesets[0].Rules) != 2 {
+		t.Fatalf("edit: %q %v, stored %v", out, err, s.rulesets[0].Rules)
+	}
+	if out, err := ruleset(t, "edit", "rs_1", "--require-merge-queue=false"); err != nil || len(s.rulesets[0].Rules) != 1 || ruleType(s.rulesets[0].Rules[0]) != "deletion" {
+		t.Fatalf("remove: %q %v", out, err)
+	}
+}

@@ -266,8 +266,11 @@ func (f *rulesetFlags) build(cmd *cobra.Command, base *code.Ruleset) (*code.Rule
 		if !cmd.Flags().Changed(p.flag) {
 			continue
 		}
-		r.Rules = withoutRule(r.Rules, p.rule)
-		if *f.presence(p.rule) {
+		// A rule already there is kept as stored: the merge queue's carries settings no flag names.
+		switch {
+		case !*f.presence(p.rule):
+			r.Rules = withoutRule(r.Rules, p.rule)
+		case findRule(r.Rules, p.rule) == nil:
 			r.Rules = append(r.Rules, p.make())
 		}
 	}
