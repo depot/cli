@@ -36,6 +36,8 @@ message ListChecksRequest {
   string page_token = 8;
   // Forge to filter by, with or without `repo`. Can be "github", "origin", or "depot". Also accepts "cursor-origin" for Origin and "code" for Depot Code. Leave empty to match all forges unless `repo.forge` is set.
   string forge = 9;
+  // Person whose checks to return, matched against the current attempt's `people`. Leave unset to match everyone.
+  CheckPersonFilter person = 10;
 }
 message ListChecksResponse { repeated Check checks = 1; string next_page_token = 2; }
 message GetCheckRequest {
@@ -156,6 +158,41 @@ message CheckAttempt {
   PreviousReviewOutcomes previous_review = 24;
   // Unique identifier for the logical check. Use it with `GetCheck` and `ListAttempts`.
   string check_id = 25;
+  // People this attempt belongs to, one entry per person and role. Reviews queued before people were recorded list only Depot Code merge request authors and "ran".
+  repeated CheckPerson people = 29;
+}
+
+// A person a review belongs to, and in which role.
+message CheckPerson {
+  // Store the account is on. Can be "depot_code", "github", "cursor_origin", or "entire".
+  string store = 1;
+  // Unique identifier for the account on its store. For example, a GitHub numeric user ID.
+  string account = 2;
+  // Display name: the Depot user's name, or the forge handle captured when the review was queued. Match on `account`, not on this.
+  string name = 3;
+  // Can be "authored", "pushed", or "ran". A retry keeps the retried attempt's "authored" and "pushed" people and adds whoever retried it as "ran".
+  string role = 4;
+}
+
+// One account on one store. Set exactly one of `account` or `handle`.
+message CheckAccount {
+  // Store the account is on. Can be "depot_code", "github", "cursor_origin", or "entire".
+  string store = 1;
+  // Unique identifier for the account on `store`.
+  string account = 2;
+  // Forge handle captured when reviews were queued, matched case-insensitively. Use it only when the account's identifier is unknown.
+  string handle = 3;
+}
+
+// Selects reviews that belong to one person.
+message CheckPersonFilter {
+  oneof who {
+    CheckAccount account = 1;
+    // Unique identifier for a member of the organization. Matches their Depot user and every forge account they linked.
+    string member_id = 2;
+  }
+  // Roles to match. Can be "authored", "pushed", or "ran". Leave empty to match any role.
+  repeated string roles = 3;
 }
 
 message PreviousReviewOutcomes {
