@@ -80,6 +80,9 @@ func UploadCacheEntry(ctx context.Context, token, orgID, key string, content []b
 		UploadPartEtags: []string{etag},
 	}), token, orgID))
 	if err != nil {
+		if connect.CodeOf(err) == connect.CodeAlreadyExists {
+			return nil
+		}
 		return fmt.Errorf("failed to finalize cache entry: %w", err)
 	}
 
