@@ -148,7 +148,15 @@ func NewCmdCargo() *cobra.Command {
 			cargoCmd.Env = buildCargoEnv(baseEnv, addr, sccachePath)
 
 			signalCh := make(chan os.Signal, 1)
-			signal.Notify(signalCh, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+			var forwardedSignals []os.Signal
+			for _, sig := range []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
+				if !signal.Ignored(sig) {
+					forwardedSignals = append(forwardedSignals, sig)
+				}
+			}
+			if len(forwardedSignals) > 0 {
+				signal.Notify(signalCh, forwardedSignals...)
+			}
 
 			if err := cargoCmd.Start(); err != nil {
 				signal.Stop(signalCh)
