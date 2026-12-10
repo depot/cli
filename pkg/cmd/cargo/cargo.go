@@ -36,6 +36,7 @@ var (
 		"SCCACHE_ENDPOINT":  {},
 		"SCCACHE_REDIS":     {},
 		"SCCACHE_MEMCACHED": {},
+		"SCCACHE_CONF":      {},
 	}
 
 	sccacheBackendPrefixes = []string{
@@ -268,19 +269,24 @@ func isSccacheServerAddressEnvVar(key string) bool {
 }
 
 func buildServerEnv(baseEnv []string, addr sccacheAddress, cacheHost, orgID, token string) []string {
-	env := make([]string, 0, len(baseEnv)+4)
+	env := make([]string, 0, len(baseEnv)+5)
 	for _, entry := range baseEnv {
 		key, _, ok := strings.Cut(entry, "=")
 		if !ok {
 			continue
 		}
-		if isSccacheBackendEnvVar(key) || isSccacheServerAddressEnvVar(key) || strings.EqualFold(key, "SCCACHE_NO_DAEMON") {
+		if isSccacheBackendEnvVar(key) ||
+			isSccacheServerAddressEnvVar(key) ||
+			strings.EqualFold(key, "SCCACHE_NO_DAEMON") ||
+			strings.EqualFold(key, "SCCACHE_IDLE_TIMEOUT") {
 			continue
 		}
 		env = append(env, entry)
 	}
 
 	env = append(env, addr.envEntry())
+	// Disable idle shutdown because depot cargo stops this server explicitly; otherwise an idle exit would respawn a server from cargo's credential-free environment.
+	env = append(env, "SCCACHE_IDLE_TIMEOUT=0")
 	env = append(env, fmt.Sprintf("SCCACHE_WEBDAV_ENDPOINT=%s", cacheHost))
 	if orgID != "" {
 		env = append(env, fmt.Sprintf("SCCACHE_WEBDAV_USERNAME=%s", orgID))

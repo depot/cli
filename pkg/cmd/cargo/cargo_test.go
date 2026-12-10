@@ -1,6 +1,8 @@
 package cargo
 
 import (
+	"fmt"
+	"net"
 	"strings"
 	"testing"
 
@@ -58,6 +60,7 @@ func TestBuildServerEnv(t *testing.T) {
 		"SCCACHE_OSS_BUCKET=old-oss-bucket",
 		"SCCACHE_COS_BUCKET=old-cos-bucket",
 		"SCCACHE_MULTILEVEL_CHAIN=s3,disk",
+		"SCCACHE_CONF=/tmp/custom-sccache.toml",
 		"sccache_bucket=lowercase-bucket",
 	}
 
@@ -83,6 +86,7 @@ func TestBuildServerEnv(t *testing.T) {
 		"SCCACHE_OSS_BUCKET",
 		"SCCACHE_COS_BUCKET",
 		"SCCACHE_MULTILEVEL_CHAIN",
+		"SCCACHE_CONF",
 		"sccache_bucket",
 	}
 
@@ -93,7 +97,6 @@ func TestBuildServerEnv(t *testing.T) {
 		"SCCACHE_CACHE_SIZE":    "20G",
 		"SCCACHE_LOG":           "info",
 		"SCCACHE_ERROR_LOG":     "/tmp/sccache.log",
-		"SCCACHE_IDLE_TIMEOUT":  "600",
 		"SCCACHE_DIRECT":        "true",
 		"SCCACHE_BASEDIRS":      "/workspace",
 		"SCCACHE_LOCAL_RW_MODE": "READ_ONLY",
@@ -119,6 +122,7 @@ func TestBuildServerEnv(t *testing.T) {
 			token:     "depot-secret-token",
 			wantAdded: map[string]string{
 				"SCCACHE_SERVER_UDS":      "/tmp/depot-sccache-123/sccache.sock",
+				"SCCACHE_IDLE_TIMEOUT":    "0",
 				"SCCACHE_WEBDAV_ENDPOINT": "https://cache.depot.dev",
 				"SCCACHE_WEBDAV_USERNAME": "org-abc",
 				"SCCACHE_WEBDAV_PASSWORD": "depot-secret-token",
@@ -139,6 +143,7 @@ func TestBuildServerEnv(t *testing.T) {
 			token:     "depot-secret-token",
 			wantAdded: map[string]string{
 				"SCCACHE_SERVER_PORT":     "54321",
+				"SCCACHE_IDLE_TIMEOUT":    "0",
 				"SCCACHE_WEBDAV_ENDPOINT": "https://cache.depot.dev",
 				"SCCACHE_WEBDAV_TOKEN":    "depot-secret-token",
 			},
@@ -198,6 +203,7 @@ func TestBuildCargoEnv(t *testing.T) {
 		"SCCACHE_OSS_BUCKET=old-oss-bucket",
 		"SCCACHE_COS_BUCKET=old-cos-bucket",
 		"SCCACHE_MULTILEVEL_CHAIN=s3,disk",
+		"SCCACHE_CONF=/tmp/custom-sccache.toml",
 	}
 
 	tests := []struct {
@@ -318,6 +324,8 @@ func TestSupportsServerUDS(t *testing.T) {
 func TestAllocateFreePort(t *testing.T) {
 	port, err := allocateFreePort()
 	require.NoError(t, err)
-	assert.Greater(t, port, 0)
-	assert.LessOrEqual(t, port, 65535)
+
+	listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	require.NoError(t, err, "allocated port must be released and immediately bindable")
+	_ = listener.Close()
 }
