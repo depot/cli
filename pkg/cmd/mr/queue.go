@@ -150,12 +150,18 @@ func (o *options) queueMerge(cmd *cobra.Command, q queueChange) error {
 		if err != nil {
 			return asRuleRefusal(err)
 		}
-		// The API guards the head only: an entry queued onto another branch, after a retarget, is taken back out.
-		if e := resp.Msg.Entry; e != nil && e.BaseBranch != mr.BaseRef {
-			if _, err := client.CancelMergeQueueEntry(cmd.Context(), request(o, &code.CancelMergeQueueEntryRequest{RepositoryId: mr.RepositoryId, EntryId: e.EntryId})); err != nil {
-				return fmt.Errorf("merge request %s was queued to merge into %q, not %q, and taking it back out failed (%s); run `depot mr merge --id %s --dequeue`, then review it before retrying", mr.Id, printable(e.BaseBranch), mr.BaseRef, connect.CodeOf(err), mr.Id)
+		// The API guards the head only (DEP-10055): an entry or a request for another branch, after a retarget, is undone.
+		onto, undo := "", &code.CancelMergeQueueEntryRequest{RepositoryId: mr.RepositoryId, MergeRequestId: mr.Id}
+		if e := resp.Msg.Entry; e != nil {
+			onto, undo.EntryId, undo.MergeRequestId = e.BaseBranch, e.EntryId, ""
+		} else if now, err := o.fetch(cmd, &code.GetMergeRequestRequest{Lookup: &code.GetMergeRequestRequest_MergeRequestId{MergeRequestId: mr.Id}}); err == nil {
+			onto = now.MergeRequest.BaseRef
+		}
+		if onto != mr.BaseRef {
+			if _, err := client.CancelMergeQueueEntry(cmd.Context(), request(o, undo)); err != nil {
+				return fmt.Errorf("merge request %s could not be confirmed to merge into %q (now %q), and taking it back out failed (%s); run `depot mr merge --id %s --dequeue`, then review it before retrying", mr.Id, mr.BaseRef, printable(onto), connect.CodeOf(err), mr.Id)
 			}
-			return fmt.Errorf("merge request %s was retargeted to %q while it was being queued, so it was taken back out; review it before retrying", mr.Id, printable(e.BaseBranch))
+			return fmt.Errorf("merge request %s could not be confirmed to merge into %q (now %q), so it was taken back out; review it before retrying", mr.Id, mr.BaseRef, printable(onto))
 		}
 		if o.json {
 			return o.writeJSON(cmd, resp.Msg)

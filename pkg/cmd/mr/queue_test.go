@@ -184,18 +184,26 @@ func TestQueueRefusesAHeadNobodyReviewed(t *testing.T) {
 	}
 }
 
-// The API guards the head, not the destination: an entry on another branch than the one read is taken back out.
-func TestQueueTakesBackAnEntryOfARetargetedMergeRequest(t *testing.T) {
+// The API guards the head, not the destination: an entry or a request for another branch than the one read is undone.
+func TestQueueTakesBackWhatARetargetSentElsewhere(t *testing.T) {
 	head := checkout(t)
 	mux := apiServer(t)
+	reads := 0
 	rpc(t, mux, codev1beta2connect.MergeRequestServiceGetMergeRequestProcedure, func(*code.GetMergeRequestRequest) (*code.GetMergeRequestResponse, error) {
-		return &code.GetMergeRequestResponse{MergeRequest: fixture(head)}, nil
+		mr := fixture(head)
+		if reads++; reads > 1 {
+			mr.BaseRef = "release"
+		}
+		return &code.GetMergeRequestResponse{MergeRequest: mr}, nil
 	})
-	server := &queueServer{queued: head, onto: "release"}
+	server := &queueServer{onto: "release"}
 	serveQueue(t, mux, server)
-	out, err := execute(t, "merge", "--queue")
-	if err == nil || out != "" || !strings.Contains(err.Error(), `retargeted to "release"`) || strings.Join(server.calls, ",") != "enqueue "+head+",cancel mqe_2" {
-		t.Fatalf("got %q %v, calls %v", out, err, server.calls)
+	for _, tc := range []struct{ name, queued, undone string }{{"entry", head, "cancel mqe_2"}, {"request", "", "cancel mr_1"}} {
+		server.queued, server.calls, reads = tc.queued, nil, 0
+		out, err := execute(t, "merge", "--queue")
+		if err == nil || out != "" || !strings.Contains(err.Error(), `merge into "main" (now "release"), so it was taken back out`) || strings.Join(server.calls, ",") != "enqueue "+head+","+tc.undone {
+			t.Errorf("%s: %q %v, calls %v", tc.name, out, err, server.calls)
+		}
 	}
 }
 
