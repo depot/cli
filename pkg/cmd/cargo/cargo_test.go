@@ -5,6 +5,7 @@ import (
 	"net"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -97,6 +98,7 @@ func TestBuildServerEnv(t *testing.T) {
 		"SCCACHE_CACHE_SIZE":    "20G",
 		"SCCACHE_LOG":           "info",
 		"SCCACHE_ERROR_LOG":     "/tmp/sccache.log",
+		"SCCACHE_IDLE_TIMEOUT":  "600",
 		"SCCACHE_DIRECT":        "true",
 		"SCCACHE_BASEDIRS":      "/workspace",
 		"SCCACHE_LOCAL_RW_MODE": "READ_ONLY",
@@ -122,7 +124,6 @@ func TestBuildServerEnv(t *testing.T) {
 			token:     "depot-secret-token",
 			wantAdded: map[string]string{
 				"SCCACHE_SERVER_UDS":      "/tmp/depot-sccache-123/sccache.sock",
-				"SCCACHE_IDLE_TIMEOUT":    "0",
 				"SCCACHE_WEBDAV_ENDPOINT": "https://cache.depot.dev",
 				"SCCACHE_WEBDAV_USERNAME": "org-abc",
 				"SCCACHE_WEBDAV_PASSWORD": "depot-secret-token",
@@ -143,7 +144,6 @@ func TestBuildServerEnv(t *testing.T) {
 			token:     "depot-secret-token",
 			wantAdded: map[string]string{
 				"SCCACHE_SERVER_PORT":     "54321",
-				"SCCACHE_IDLE_TIMEOUT":    "0",
 				"SCCACHE_WEBDAV_ENDPOINT": "https://cache.depot.dev",
 				"SCCACHE_WEBDAV_TOKEN":    "depot-secret-token",
 			},
@@ -328,4 +328,25 @@ func TestAllocateFreePort(t *testing.T) {
 	listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 	require.NoError(t, err, "allocated port must be released and immediately bindable")
 	_ = listener.Close()
+}
+
+func TestServerKeepaliveInterval(t *testing.T) {
+	tests := []struct {
+		name string
+		env  []string
+		want time.Duration
+	}{
+		{name: "default", env: nil, want: 300 * time.Second},
+		{name: "custom timeout", env: []string{"SCCACHE_IDLE_TIMEOUT=120"}, want: 60 * time.Second},
+		{name: "one second timeout", env: []string{"SCCACHE_IDLE_TIMEOUT=1"}, want: 500 * time.Millisecond},
+		{name: "disabled", env: []string{"SCCACHE_IDLE_TIMEOUT=0"}, want: 0},
+		{name: "invalid falls back to default", env: []string{"SCCACHE_IDLE_TIMEOUT=abc"}, want: 300 * time.Second},
+		{name: "negative falls back to default", env: []string{"SCCACHE_IDLE_TIMEOUT=-10"}, want: 300 * time.Second},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, serverKeepaliveInterval(tt.env))
+		})
+	}
 }

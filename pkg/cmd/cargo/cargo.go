@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -23,8 +24,10 @@ import (
 
 const (
 	// macOS limits sockaddr_un.sun_path to 104 bytes including the NUL terminator.
-	maxUnixSocketPathLen = 104
-	stopServerTimeout    = 5 * time.Second
+	maxUnixSocketPathLen    = 104
+	defaultSccacheIdleSecs  = 600
+	stopServerTimeout       = 5 * time.Second
+	keepaliveRequestTimeout = 5 * time.Second
 )
 
 var (
@@ -145,12 +148,23 @@ func NewCmdCargo() *cobra.Command {
 			cargoCmd.Env = buildCargoEnv(baseEnv, addr, sccachePath)
 
 			signalCh := make(chan os.Signal, 1)
-			signal.Notify(signalCh, syscall.SIGINT, syscall.SIGTERM)
+			signal.Notify(signalCh, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 
 			if err := cargoCmd.Start(); err != nil {
 				signal.Stop(signalCh)
 				stopServer()
 				return err
+			}
+
+			keepaliveCtx, cancelKeepalive := context.WithCancel(context.Background())
+			var keepaliveWG sync.WaitGroup
+			if interval := serverKeepaliveInterval(baseEnv); interval > 0 {
+				keepaliveEnv := buildStopServerEnv(baseEnv, addr)
+				keepaliveWG.Add(1)
+				go func() {
+					defer keepaliveWG.Done()
+					runServerKeepalive(keepaliveCtx, sccachePath, keepaliveEnv, interval)
+				}()
 			}
 
 			doneCh := make(chan struct{})
@@ -168,6 +182,8 @@ func NewCmdCargo() *cobra.Command {
 			err = cargoCmd.Wait()
 			signal.Stop(signalCh)
 			close(doneCh)
+			cancelKeepalive()
+			keepaliveWG.Wait()
 			stopServer()
 
 			if err != nil {
@@ -269,7 +285,7 @@ func isSccacheServerAddressEnvVar(key string) bool {
 }
 
 func buildServerEnv(baseEnv []string, addr sccacheAddress, cacheHost, orgID, token string) []string {
-	env := make([]string, 0, len(baseEnv)+5)
+	env := make([]string, 0, len(baseEnv)+4)
 	for _, entry := range baseEnv {
 		key, _, ok := strings.Cut(entry, "=")
 		if !ok {
@@ -277,16 +293,13 @@ func buildServerEnv(baseEnv []string, addr sccacheAddress, cacheHost, orgID, tok
 		}
 		if isSccacheBackendEnvVar(key) ||
 			isSccacheServerAddressEnvVar(key) ||
-			strings.EqualFold(key, "SCCACHE_NO_DAEMON") ||
-			strings.EqualFold(key, "SCCACHE_IDLE_TIMEOUT") {
+			strings.EqualFold(key, "SCCACHE_NO_DAEMON") {
 			continue
 		}
 		env = append(env, entry)
 	}
 
 	env = append(env, addr.envEntry())
-	// Disable idle shutdown because depot cargo stops this server explicitly; otherwise an idle exit would respawn a server from cargo's credential-free environment.
-	env = append(env, "SCCACHE_IDLE_TIMEOUT=0")
 	env = append(env, fmt.Sprintf("SCCACHE_WEBDAV_ENDPOINT=%s", cacheHost))
 	if orgID != "" {
 		env = append(env, fmt.Sprintf("SCCACHE_WEBDAV_USERNAME=%s", orgID))
@@ -330,4 +343,44 @@ func buildStopServerEnv(baseEnv []string, addr sccacheAddress) []string {
 
 	env = append(env, addr.envEntry())
 	return env
+}
+
+func serverKeepaliveInterval(baseEnv []string) time.Duration {
+	idleSecs := defaultSccacheIdleSecs
+	for _, entry := range baseEnv {
+		key, val, ok := strings.Cut(entry, "=")
+		if !ok || !strings.EqualFold(key, "SCCACHE_IDLE_TIMEOUT") {
+			continue
+		}
+		parsed, err := strconv.Atoi(val)
+		if err != nil || parsed < 0 {
+			idleSecs = defaultSccacheIdleSecs
+			continue
+		}
+		idleSecs = parsed
+	}
+	if idleSecs == 0 {
+		return 0
+	}
+	return time.Duration(idleSecs) * time.Second / 2
+}
+
+// Keep the dedicated server from idling out mid-build while preserving a finite
+// idle timeout if depot exits abnormally without running stopServer.
+func runServerKeepalive(ctx context.Context, sccachePath string, env []string, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			reqCtx, cancel := context.WithTimeout(ctx, keepaliveRequestTimeout)
+			cmd := exec.CommandContext(reqCtx, sccachePath, "--show-stats")
+			cmd.Env = env
+			_ = cmd.Run()
+			cancel()
+		}
+	}
 }
