@@ -263,6 +263,9 @@ Store it disabled first, check the required check names against recent runs, the
 
 A required check that has never run on a commit blocks every merge into the branch until it runs.
 
+--require-merge-queue requires the merge queue with its default settings. Each --queue flag sets one of the settings,
+and requires the queue too.
+
 ` + branchPatternHelp,
 		Example: `  # Require the CI workflow and one approval on the default branch, enforced now
   depot code ruleset create --name "Protect main" --require-check CI --required-approvals 1 --enforcement active
@@ -278,6 +281,9 @@ A required check that has never run on a commit blocks every merge into the bran
 
   # Block pushes to the default branch, and let an owner's push go past without asking for ` + "`-o confirm_bypass`" + `
   depot code ruleset create --name "Owners only" --block-push --confirm-push-bypass=false
+
+  # Require the merge queue, squashing each entry and testing at most five at once
+  depot code ruleset create --name Queued --require-merge-queue --queue-merge-method squash --queue-max-entries-to-build 5
 
   # Create a ruleset from a file written by ` + "`depot code ruleset view --output json`" + `
   depot code ruleset create --file ruleset.json`,
@@ -337,6 +343,8 @@ func newRulesetEdit() *cobra.Command {
 	cmd := &cobra.Command{Use: "edit <ruleset-id>", Short: "Change, enable or disable a ruleset", Args: cobra.ExactArgs(1),
 		Long: `Change a ruleset. Only what the flags name changes; everything else is kept as stored.
 A flag for a rule replaces that rule's setting, and --remove-rule drops a whole rule.
+A --queue flag changes that one setting of the merge queue and keeps the others; where the ruleset does not require
+the queue yet, it starts to, with the default for every setting no flag names.
 With --file the file is the whole ruleset as it should be stored, and flags apply on top of it.
 The file may leave out the approval options authorCanApprove, requiredApprovalsFromPeople, agentsCanApprove and
 appsCanApprove, and requirePushBypassConfirmation: each one left out is kept as stored.
@@ -357,7 +365,10 @@ Disable a ruleset with --enforcement disabled: it stays stored and refuses nothi
   depot code ruleset edit <ruleset-id> --agents-can-approve=false
 
   # Let an owner's push go past the ruleset without asking for ` + "`-o confirm_bypass`" + `
-  depot code ruleset edit <ruleset-id> --confirm-push-bypass=false`,
+  depot code ruleset edit <ruleset-id> --confirm-push-bypass=false
+
+  # Give required checks two hours on a queued entry, and leave the merge queue's other settings as they are
+  depot code ruleset edit <ruleset-id> --queue-check-response-timeout-minutes 120`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := rulesetID(args)
 			if err != nil {
@@ -366,6 +377,9 @@ Disable a ruleset with --enforcement disabled: it stays stored and refuses nothi
 			for _, name := range remove {
 				if ruleTypeOf(name) == "" {
 					return fmt.Errorf("--remove-rule %q is not a rule type; use one of %s", name, strings.Join(ruleTypes, ", "))
+				}
+				if ruleTypeOf(name) == "merge_queue" && anyChanged(cmd, queueFlags()...) {
+					return fmt.Errorf("--remove-rule merge_queue removes the merge queue rule, so it cannot be set with a --queue flag")
 				}
 			}
 			if !f.changed(cmd) && len(remove) == 0 {
@@ -419,6 +433,9 @@ Disable a ruleset with --enforcement disabled: it stays stored and refuses nothi
 func (o *rulesetOptions) saved(cmd *cobra.Command, response proto.Message, r *code.Ruleset, warnings []*code.RulesetWarning, verb string) error {
 	if r.Enforcement != code.Ruleset_ENFORCEMENT_ACTIVE {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "This ruleset is disabled and refuses nothing. Enforce it with `depot code ruleset edit %s --enforcement active`.\n", clean(r.Id))
+	}
+	if text := queueMethodBlocked(r); text != "" {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: %s\n", text)
 	}
 	for _, w := range warnings {
 		text := clean(w.GetMessage())
