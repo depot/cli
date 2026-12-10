@@ -278,7 +278,7 @@ func TestRulesetInvalidInputMakesNoWrite(t *testing.T) {
 		{"create", "--name", "No rules"},
 		{"create", "--name", "X", "--block-deletion", "--enforcement", "evaluate"},
 		{"create", "--name", "X", "--require-check", " "},
-		{"create", "--name", "X", "--required-approvals", "1", "--allow-merge-method", "rebase"},
+		{"create", "--name", "X", "--required-approvals", "1", "--allow-merge-method", "fast-forward"},
 		{"create", "--name", "X", "--block-deletion", "--include", ""},
 		{"create", "--file", filepath.Join(t.TempDir(), "missing.json")},
 		{"create", "--file", unknown},
