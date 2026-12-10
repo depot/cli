@@ -188,18 +188,24 @@ func TestQueueRefusesAHeadNobodyReviewed(t *testing.T) {
 func TestQueueTakesBackWhatARetargetSentElsewhere(t *testing.T) {
 	head := checkout(t)
 	mux := apiServer(t)
-	reads := 0
+	reads, promoted := 0, false
 	rpc(t, mux, codev1beta2connect.MergeRequestServiceGetMergeRequestProcedure, func(*code.GetMergeRequestRequest) (*code.GetMergeRequestResponse, error) {
 		mr := fixture(head)
 		if reads++; reads > 1 {
 			mr.BaseRef = "release"
+			if !promoted {
+				mr.QueueWhenReady = &code.QueueWhenReady{}
+			}
 		}
 		return &code.GetMergeRequestResponse{MergeRequest: mr}, nil
 	})
-	server := &queueServer{onto: "release"}
+	server := &queueServer{onto: "release", list: queueEntries()}
+	server.list.Entries[1].BaseBranch = "release"
 	serveQueue(t, mux, server)
-	for _, tc := range []struct{ name, queued, undone string }{{"entry", head, "cancel mqe_2"}, {"request", "", "cancel mr_1"}} {
-		server.queued, server.calls, reads = tc.queued, nil, 0
+	for _, tc := range []struct{ name, queued, undone string }{
+		{"entry", head, "cancel mqe_2"}, {"request", "", "cancel mr_1"}, {"request that became an entry", "", "list release,cancel mqe_2"},
+	} {
+		server.queued, server.calls, reads, promoted = tc.queued, nil, 0, strings.Contains(tc.undone, "list")
 		out, err := execute(t, "merge", "--queue")
 		if err == nil || out != "" || !strings.Contains(err.Error(), `merge into "main" (now "release"), so it was taken back out`) || strings.Join(server.calls, ",") != "enqueue "+head+","+tc.undone {
 			t.Errorf("%s: %q %v, calls %v", tc.name, out, err, server.calls)

@@ -156,6 +156,12 @@ func (o *options) queueMerge(cmd *cobra.Command, q queueChange) error {
 			onto, undo.EntryId, undo.MergeRequestId = e.BaseBranch, e.EntryId, ""
 		} else if now, err := o.fetch(cmd, &code.GetMergeRequestRequest{Lookup: &code.GetMergeRequestRequest_MergeRequestId{MergeRequestId: mr.Id}}); err == nil {
 			onto = now.MergeRequest.BaseRef
+			if onto != mr.BaseRef && now.MergeRequest.QueueWhenReady == nil {
+				// The rules were met meanwhile and the request became an entry, which only its own id removes.
+				if e, _, _ := o.queueEntry(cmd.Context(), now.MergeRequest); e != nil {
+					undo.EntryId, undo.MergeRequestId = e.EntryId, ""
+				}
+			}
 		}
 		if onto != mr.BaseRef {
 			if _, err := client.CancelMergeQueueEntry(cmd.Context(), request(o, undo)); err != nil {
