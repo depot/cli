@@ -52,7 +52,7 @@ func newSetState(o *options, state code.MergeRequest_State, verb string, cmd *co
 		if o.json {
 			return o.writeJSON(cmd, resp)
 		}
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s %s: %s\n", verb, resp.MergeRequest.Id, resp.MergeRequest.Title)
+		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s %s: %s\n%s", verb, resp.MergeRequest.Id, resp.MergeRequest.Title, webURLLine(o.webURL(cmd, resp.MergeRequest)))
 		return err
 	}
 	t.register(cmd)

@@ -41,22 +41,22 @@ func TestViewPrintsReadiness(t *testing.T) {
 			AgentChecksState:  passed,
 			AgentChecks:       []*code.MergeRequestReadiness_AgentCheck{{AttemptId: "att_1", AgentName: "Security", State: passed}},
 			CountingApprovals: []*code.MergeRequestApproval{{MergeRequestId: "mr_1"}},
-		}, want: "Readiness: ready (approved, 2 passed)\nMergeable: clean\nCI: passed\n  passed: build\nAgent checks: passed\n  passed: Security\nApprovals for this head: 1\n"},
+		}, want: "Readiness: ready (approved, 2 passed)\nMergeable: clean\nCI: passed\n  passed: build\nReview agents: passed\n  passed: Security\nApprovals for this head: 1\n"},
 		{name: "not ready", readiness: &code.MergeRequestReadiness{
 			Verdict: code.MergeRequestReadiness_VERDICT_NOT_READY, Mergeability: code.MergeRequestReadiness_MERGEABILITY_CLEAN,
 			Reasons:          []*code.MergeRequestReadiness_Reason{reason(code.MergeRequestReadiness_Reason_KIND_FAILING, 1), reason(code.MergeRequestReadiness_Reason_KIND_NOT_APPROVED, 0), reason(code.MergeRequestReadiness_Reason_KIND_IDLE, 31)},
 			AgentChecksState: failed,
 			AgentChecks:      []*code.MergeRequestReadiness_AgentCheck{{AttemptId: "att_1", AgentName: "Security", State: failed, OpenFindings: 2}, {AttemptId: "att_2", AgentName: "Style", State: passed}, {AgentName: "Legacy", State: failed}},
 			ChecksIncomplete: true,
-		}, want: "Readiness: not ready (1 failing, not approved, idle 31 days)\nMergeable: clean\nCI: none\nAgent checks: failed\n  failed: Security (2 open findings)\n    inspect: depot checks get att_1 --org test-org\n  passed: Style\n  failed: Legacy\nApprovals for this head: 0\nSome checks could not be read and may be missing.\n"},
+		}, want: "Readiness: not ready (1 failing, not approved, idle 31 days)\nMergeable: clean\nCI: none\nReview agents: failed\n  failed: Security (2 open findings)\n    inspect: depot checks get att_1 --org test-org\n  passed: Style\n  failed: Legacy\nApprovals for this head: 0\nSome checks could not be read and may be missing.\n"},
 		{name: "cannot merge", readiness: &code.MergeRequestReadiness{
 			Verdict: code.MergeRequestReadiness_VERDICT_CANNOT_MERGE, Mergeability: code.MergeRequestReadiness_MERGEABILITY_CONFLICTING,
 			ConflictPaths: []string{"a.txt"},
-		}, want: "Readiness: cannot merge\nMergeable: conflicting\n  conflict: a.txt\nCI: none\nAgent checks: none\nApprovals for this head: 0\n"},
+		}, want: "Readiness: cannot merge\nMergeable: conflicting\n  conflict: a.txt\nCI: none\nReview agents: none\nApprovals for this head: 0\n"},
 		{name: "cannot merge, conflict list cut short", readiness: &code.MergeRequestReadiness{
 			Verdict: code.MergeRequestReadiness_VERDICT_CANNOT_MERGE, Mergeability: code.MergeRequestReadiness_MERGEABILITY_CONFLICTING,
 			ConflictPaths: []string{"a.txt"}, ConflictPathsTruncated: true,
-		}, want: "Readiness: cannot merge\nMergeable: conflicting\n  conflict: a.txt\n  more conflicting paths not shown\nCI: none\nAgent checks: none\nApprovals for this head: 0\n"},
+		}, want: "Readiness: cannot merge\nMergeable: conflicting\n  conflict: a.txt\n  more conflicting paths not shown\nCI: none\nReview agents: none\nApprovals for this head: 0\n"},
 		// An API without readiness, or a merge request that is not open, prints the merge request alone.
 		{name: "absent", want: ""},
 	} {
@@ -67,7 +67,7 @@ func TestViewPrintsReadiness(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := "mr_1: Test change\nState: open\nHead: feature (" + head + ")\nBase: main\n" + test.want + "\nDescription\n"
+			want := "mr_1: Test change\nState: open\nHead: feature (" + head + ")\nBase: main\n" + linkLine("mr_1") + test.want + "\nDescription\n"
 			if out != want {
 				t.Errorf("got:\n%s\nwant:\n%s", out, want)
 			}
@@ -102,9 +102,9 @@ func TestViewStripsTerminalControlCharacters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "mr_1: Title [2K Readiness: ready Readiness: ready\nState: open\nHead: feature (" + head + ")\nBase: main\n" +
+	want := "mr_1: Title [2K Readiness: ready Readiness: ready\nState: open\nHead: feature (" + head + ")\nBase: main\n" + linkLine("mr_1") +
 		"Readiness: cannot merge\nMergeable: unspecified\n  conflict: a  [1A.txt\nCI: none\n  none: build Readiness: ready  \n" +
-		"Agent checks: none\n  none: Sec urity\nApprovals for this head: 0\n\nLine one\n [1A Line two\n"
+		"Review agents: none\n  none: Sec urity\nApprovals for this head: 0\n\nLine one\n [1A Line two\n"
 	if out != want {
 		t.Errorf("got:\n%q\nwant:\n%q", out, want)
 	}
@@ -140,7 +140,7 @@ func TestViewByIDReadsAMergeRequestInAnyState(t *testing.T) {
 		return &code.GetMergeRequestResponse{MergeRequest: mr}, nil
 	})
 	out, err := execute(t, "view", "--id", "mr_1")
-	if want := "mr_1: Test change\nState: closed\nHead: feature (abc)\nBase: main\n\nDescription\n"; err != nil || out != want {
+	if want := "mr_1: Test change\nState: closed\nHead: feature (abc)\nBase: main\n" + linkLine("mr_1") + "\nDescription\n"; err != nil || out != want {
 		t.Fatalf("got %q %v, want %q", out, err, want)
 	}
 	out, err = execute(t, "view", "--id", "mr_1", "--json")
@@ -188,7 +188,7 @@ func TestViewShowsWhereEachReviewerStands(t *testing.T) {
 			{Reviewer: actor("user_2", ""), State: code.ReviewerStanding_STATE_APPROVED, HeadOid: head},
 		}}, nil
 	})
-	before := "mr_1: Test change\nState: open\nHead: feature (" + head + ")\nBase: main\n"
+	before := "mr_1: Test change\nState: open\nHead: feature (" + head + ")\nBase: main\n" + linkLine("mr_1")
 	out, err := execute(t, "view")
 	want := before + "Reviews: changes requested\n  changes requested: Ada [31m (user user_1) (on an earlier commit, old)\n  approved: user user_2\n\nDescription\n"
 	if err != nil || out != want {

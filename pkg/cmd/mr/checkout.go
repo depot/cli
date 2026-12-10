@@ -16,7 +16,7 @@ func newCheckout(o *options) *cobra.Command {
 	var localBranch string
 	var detach, force bool
 	cmd := &cobra.Command{Use: "checkout [branch]", Short: "Check out a merge request's recorded head commit", Args: cobra.MaximumNArgs(1),
-		Long: "Check out an MR by branch or --id using Git and your configured Git credentials.\nLocal changes are never discarded. Existing local commits are preserved unless --force is passed.\nClosed, merged and deleted-head MRs require --detach; the recorded commit must still be fetchable.\nNo Git remotes or credential configuration are changed.",
+		Long: "Check out an MR by branch or --id using Git and your configured Git credentials.\nThe working tree must be clean: the command refuses to run with uncommitted changes or untracked files. Existing local commits are preserved unless --force is passed.\nClosed, merged and deleted-head MRs require --detach; the recorded commit must still be fetchable.\nNo Git remotes or credential configuration are changed.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name, err := t.check(cmd, args)
 			if err != nil {

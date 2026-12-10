@@ -79,6 +79,15 @@ func fixture(head string) *code.MergeRequest {
 	return &code.MergeRequest{Id: "mr_1", RepositoryId: "repo", Title: "Test change", Body: "Description", State: code.MergeRequest_STATE_OPEN, HeadRef: "feature", BaseRef: "main", HeadOid: head}
 }
 
+// linkLine is the Web URL line the commands print for a merge request of the test repository.
+func linkLine(id string) string {
+	return "Web URL: " + linkTo(id) + "\n"
+}
+
+func linkTo(id string) string {
+	return "https://depot.dev/orgs/test-org/code/repositories/repo/changes/" + id
+}
+
 func getRPC(t *testing.T, mux *http.ServeMux, mr *code.MergeRequest, expectedBranch string) {
 	t.Helper()
 	rpc(t, mux, codev1beta2connect.MergeRequestServiceGetMergeRequestProcedure, func(req *code.GetMergeRequestRequest) (*code.GetMergeRequestResponse, error) {
@@ -181,7 +190,7 @@ func TestMergeUsesSelectedLocalBranchAndRefusesStaleHead(t *testing.T) {
 	}
 	stale = false
 	out, err = execute(t, "merge", "feature")
-	if err != nil || out != "Merged mr_1: "+strings.Repeat("a", 40)+"\n" || !merged {
+	if err != nil || out != "Merged mr_1: "+strings.Repeat("a", 40)+"\n"+linkLine("mr_1") || !merged {
 		t.Fatalf("merge result: %q %v", out, err)
 	}
 	out, err = execute(t, "merge", "feature", "--json")
@@ -247,7 +256,7 @@ func TestMergeSquashAsksForOneCommit(t *testing.T) {
 	}
 	refuse = 0
 	out, err = execute(t, "merge", "feature", "--squash")
-	if err != nil || out != "Merged mr_1: "+strings.Repeat("b", 40)+"\n" {
+	if err != nil || out != "Merged mr_1: "+strings.Repeat("b", 40)+"\n"+linkLine("mr_1") {
 		t.Fatalf("squash result: %q %v", out, err)
 	}
 	out, err = execute(t, "merge", "feature", "--squash", "--json")
@@ -317,6 +326,29 @@ func TestFailedLookupCannotApproveOrComment(t *testing.T) {
 		out, err := execute(t, args...)
 		if connect.CodeOf(err) != connect.CodePermissionDenied || out != "" {
 			t.Fatalf("%v: %q %v", args, out, err)
+		}
+	}
+}
+
+func TestHelpSaysWhatTheCommandsDo(t *testing.T) {
+	for _, tt := range []struct {
+		command string
+		want    []string
+		not     string
+	}{
+		{"create", []string{"at most ten per command"}, "per description"},
+		{"checkout", []string{"The working tree must be clean: the command refuses to run with uncommitted changes or untracked files."}, "never discarded"},
+		{"list", []string{"values over 100 are treated as 100"}, "at most 100"},
+		{"dismiss-review", []string{"dismiss-review <review-id> [branch]", "unless a branch or --id names another", "the same as the branch argument"}, "defaults to the current branch"},
+	} {
+		out, err := execute(t, tt.command, "--help")
+		if err != nil || strings.Contains(out, tt.not) {
+			t.Fatalf("%s: %q %v", tt.command, out, err)
+		}
+		for _, want := range tt.want {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s help lacks %q:\n%s", tt.command, want, out)
+			}
 		}
 	}
 }

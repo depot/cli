@@ -1,7 +1,10 @@
 package mr
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
 	"os/exec"
 	"strings"
 
@@ -11,6 +14,7 @@ import (
 	"github.com/depot/cli/pkg/config"
 	"github.com/depot/cli/pkg/helpers"
 	code "github.com/depot/cli/pkg/proto/depot/code/v1beta2"
+	"github.com/depot/cli/pkg/runtoken"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -22,12 +26,15 @@ type options struct {
 	json             bool
 	// turn is set in a Dispatch sandbox whose only credential is the turn's own: nothing explicit, no login.
 	turn bool
+	// linkOrg is the organization the token acts in, looked up once when none is selected.
+	linkOrg   string
+	linkAsked bool
 }
 
 func NewCmdMR() *cobra.Command {
 	o := &options{}
 	cmd := &cobra.Command{
-		Use: "mr", Short: "Manage merge requests", Hidden: true,
+		Use: "mr", Short: "Manage merge requests",
 		Long: "Manage merge requests in Depot Code repositories.\n\n" +
 			"Commands authenticate with --token or DEPOT_TOKEN, or else the login from `depot login`. The token can be a user token, an organization token or the token of a Depot CI job. A Depot CI job has its own token in DEPOT_TOKEN, so a step needs no other.\n\n" +
 			"Repository commands infer the Depot repository from local Git remotes. Pass --repo to select a Depot repository ID instead, and --org if it is not the current organization. With no organization selected, an organization token or a CI job token acts in its own organization.",
@@ -118,13 +125,90 @@ func request[T any](o *options, message *T) *connect.Request[T] {
 	return api.WithAuthenticationAndOrg(connect.NewRequest(message), o.token, o.org)
 }
 
+// writeJSON prints the API response, with a webUrl added to each merge request it holds.
 func (o *options) writeJSON(cmd *cobra.Command, message proto.Message) error {
-	data, err := (protojson.MarshalOptions{Indent: "  "}).Marshal(message)
+	data, err := protojson.Marshal(message)
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintln(cmd.OutOrStdout(), string(data))
+	if data, err = o.withWebURLs(cmd, data); err != nil {
+		return err
+	}
+	var out bytes.Buffer
+	if err := json.Indent(&out, data, "", "  "); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(cmd.OutOrStdout(), out.String())
 	return err
+}
+
+// withWebURLs rewrites a response object in its own key order, linking mergeRequest and each of mergeRequests.
+func (o *options) withWebURLs(cmd *cobra.Command, data []byte) ([]byte, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if _, err := dec.Token(); err != nil {
+		return nil, err
+	}
+	var fields [][]byte
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil {
+			return nil, err
+		}
+		switch key {
+		case "mergeRequest":
+			value = o.linked(cmd, value)
+		case "mergeRequests":
+			var rows []json.RawMessage
+			if err := json.Unmarshal(value, &rows); err != nil {
+				return nil, err
+			}
+			linked := make([][]byte, len(rows))
+			for i, row := range rows {
+				linked[i] = o.linked(cmd, row)
+			}
+			value = []byte("[" + string(bytes.Join(linked, []byte(","))) + "]")
+		}
+		fields = append(fields, []byte(fmt.Sprintf("%q:%s", key, value)))
+	}
+	return []byte("{" + string(bytes.Join(fields, []byte(","))) + "}"), nil
+}
+
+// linked adds webUrl to one merge request object, unless the API sent one or the address is not known.
+func (o *options) linked(cmd *cobra.Command, raw []byte) []byte {
+	var mr struct{ ID, RepositoryID, WebURL string }
+	if json.Unmarshal(raw, &mr) != nil || mr.WebURL != "" {
+		return raw
+	}
+	link, err := json.Marshal(o.webURL(cmd, &code.MergeRequest{Id: mr.ID, RepositoryId: mr.RepositoryID}))
+	if err != nil || string(link) == `""` {
+		return raw
+	}
+	return []byte(strings.TrimSuffix(string(raw), "}") + `,"webUrl":` + string(link) + "}")
+}
+
+// webURL is the dashboard address of mr, or "" when its organization cannot be determined.
+// With no organization selected it is the one the token acts in, which the API is asked for once.
+func (o *options) webURL(cmd *cobra.Command, mr *code.MergeRequest) string {
+	org := o.org
+	if org == "" && !o.linkAsked {
+		o.linkAsked = true
+		if o.linkOrg = runtoken.Org(o.token); o.linkOrg == "" {
+			if resp, err := api.NewMergeRequestClient().GetViewer(cmd.Context(), request(o, &code.GetViewerRequest{})); err == nil {
+				o.linkOrg = resp.Msg.OrgId
+			}
+		}
+		if o.linkOrg == "" {
+			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "Could not determine the organization, so no web URL is shown; pass --org to include it")
+		}
+	}
+	if org == "" {
+		org = o.linkOrg
+	}
+	return coderepo.MergeRequestWebURL(org, mr.GetRepositoryId(), mr.GetId())
 }
 
 func git(cmd *cobra.Command, args ...string) (string, error) {
@@ -220,7 +304,8 @@ func (o *options) fetch(cmd *cobra.Command, req *code.GetMergeRequestRequest) (*
 	return resp.Msg, nil
 }
 
-func writeMR(cmd *cobra.Command, mr *code.MergeRequest) error {
+// writeMR prints a merge request, with webURL as a line of its own unless it is empty.
+func writeMR(cmd *cobra.Command, mr *code.MergeRequest, webURL string) error {
 	if mr == nil || mr.Id == "" {
 		return fmt.Errorf("API returned no merge request")
 	}
@@ -234,10 +319,20 @@ func writeMR(cmd *cobra.Command, mr *code.MergeRequest) error {
 			return err
 		}
 	}
+	if _, err = io.WriteString(cmd.OutOrStdout(), webURLLine(webURL)); err != nil {
+		return err
+	}
 	if mr.Body != "" {
 		_, err = fmt.Fprintf(cmd.OutOrStdout(), "\n%s\n", mr.Body)
 	}
 	return err
+}
+
+func webURLLine(webURL string) string {
+	if webURL == "" {
+		return ""
+	}
+	return "Web URL: " + webURL + "\n"
 }
 
 func newCreate(o *options) *cobra.Command {
@@ -302,7 +397,7 @@ func newCreate(o *options) *cobra.Command {
 		}
 		return pflag.NormalizedName(name)
 	})
-	cmd.Flags().StringArrayVar(&attachmentPaths, "attach", nil, "Attach a file (repeatable; images, video and common document, text, code and archive files, each up to 100 MiB, at most ten per description; --image is an alias)")
+	cmd.Flags().StringArrayVar(&attachmentPaths, "attach", nil, "Attach a file (repeatable; images, video and common document, text, code and archive files, each up to 100 MiB, at most ten per command; --image is an alias)")
 	return cmd
 }
 
@@ -366,16 +461,22 @@ func (o *options) appendAttachments(cmd *cobra.Command, mr *code.MergeRequest, u
 	return o.writeCreated(cmd, &code.CreateMergeRequestResponse{MergeRequest: resp.Msg.MergeRequest, Overlaps: current.Overlaps})
 }
 
-// writeCreated prints what create produced: the merge request, then any others touching the same files.
+// writeCreated prints what create produced: the merge request, any others touching the same files,
+// and its web address as the last line.
 func (o *options) writeCreated(cmd *cobra.Command, created *code.CreateMergeRequestResponse) error {
 	if o.json {
 		return o.writeJSON(cmd, created)
 	}
-	if err := writeMR(cmd, created.MergeRequest); err != nil {
+	if err := writeMR(cmd, created.MergeRequest, ""); err != nil {
 		return err
 	}
 	if text := overlapText(created.Overlaps); text != "" {
-		_, err := fmt.Fprintf(cmd.OutOrStdout(), "\n%s", text)
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "\n%s", text); err != nil {
+			return err
+		}
+	}
+	if link := o.webURL(cmd, created.MergeRequest); link != "" {
+		_, err := fmt.Fprintf(cmd.OutOrStdout(), "\n%s\n", link)
 		return err
 	}
 	return nil
@@ -406,7 +507,7 @@ func newView(o *options) *cobra.Command {
 					queued = fmt.Sprintf("Queue: %s, position %d\n", label(entry.State, "STATE_"), position)
 				}
 			}
-			return writeView(cmd, response, o.standings(cmd, response.MergeRequest.Id), queued)
+			return writeView(cmd, response, o.standings(cmd, response.MergeRequest.Id), o.webURL(cmd, response.MergeRequest), queued)
 		},
 	}
 	t.register(cmd)

@@ -29,6 +29,54 @@ type rulesetAPI struct {
 	tried    *code.RulesetConditions_RefName
 	// noReported is an organization without reported checks: a save naming one is refused as the API words it.
 	noReported bool
+	// options is an API that stores the approval options: unset ones default on create and are kept on update.
+	options bool
+	// sent is the review rule as the last save sent it.
+	sent *code.MergeRequestRule
+	// confirm is the push confirmation as the last save sent it: "unsent", "true" or "false".
+	confirm string
+}
+
+// storeConfirmation stores the push confirmation as the API does: with the owners' bypass, on unless a save or the
+// stored ruleset turned it off.
+func (s *rulesetAPI) storeConfirmation(saved, before *code.Ruleset) {
+	s.confirm = "unsent"
+	if saved.RequirePushBypassConfirmation != nil {
+		s.confirm = fmt.Sprint(saved.GetRequirePushBypassConfirmation())
+	}
+	if !s.options {
+		saved.RequirePushBypassConfirmation = nil
+		return
+	}
+	if saved.RequirePushBypassConfirmation == nil && before != nil {
+		saved.RequirePushBypassConfirmation = before.RequirePushBypassConfirmation
+	}
+	if saved.RequirePushBypassConfirmation == nil || len(saved.BypassActors) == 0 {
+		saved.RequirePushBypassConfirmation = proto.Bool(true)
+	}
+}
+
+// storeOptions fills the approval options a save left out, from the stored rule or with the defaults of a new one.
+func (s *rulesetAPI) storeOptions(saved, before *code.Ruleset) {
+	s.storeConfirmation(saved, before)
+	rule := findRule(saved.Rules, "merge_request").GetMergeRequest()
+	s.sent = proto.Clone(rule).(*code.MergeRequestRule)
+	if !s.options || rule == nil {
+		return
+	}
+	old := findRule(before.GetRules(), "merge_request").GetMergeRequest()
+	if rule.AuthorCanApprove == nil {
+		rule.AuthorCanApprove = proto.Bool(old.GetAuthorCanApprove())
+	}
+	if rule.RequiredApprovalsFromPeople == nil {
+		rule.RequiredApprovalsFromPeople = proto.Uint32(old.GetRequiredApprovalsFromPeople())
+	}
+	if rule.AgentsCanApprove == nil {
+		rule.AgentsCanApprove = proto.Bool(old.GetAgentsCanApprove())
+	}
+	if rule.AppsCanApprove == nil {
+		rule.AppsCanApprove = proto.Bool(old.GetAppsCanApprove())
+	}
 }
 
 func handle[Req, Resp any](t *testing.T, mux *http.ServeMux, s *rulesetAPI, path string, fn func(*Req) (*Resp, error)) {
@@ -86,6 +134,7 @@ func newRulesetAPI(t *testing.T) *rulesetAPI {
 		s.writes++
 		stored := proto.Clone(req.Ruleset).(*code.Ruleset)
 		stored.Id, stored.RepositoryId = fmt.Sprintf("rs_%d", len(s.rulesets)+1), req.RepositoryId
+		s.storeOptions(stored, nil)
 		s.rulesets = append(s.rulesets, stored)
 		return &code.CreateRepositoryRulesetResponse{Ruleset: stored, Warnings: s.warnings}, nil
 	})
@@ -100,6 +149,7 @@ func newRulesetAPI(t *testing.T) *rulesetAPI {
 		s.writes++
 		stored := proto.Clone(req.Ruleset).(*code.Ruleset)
 		stored.Id, stored.RepositoryId = req.RulesetId, req.RepositoryId
+		s.storeOptions(stored, s.rulesets[i])
 		s.rulesets[i] = stored
 		return &code.UpdateRepositoryRulesetResponse{Ruleset: stored, Warnings: s.warnings}, nil
 	})
@@ -487,5 +537,259 @@ func TestRulesetReviewRuleUnderEitherName(t *testing.T) {
 	writes := s.writes
 	if out, err := ruleset(t, "create", "--file", both); err == nil || !strings.Contains(err.Error(), "keep one") || s.writes != writes {
 		t.Fatalf("a file naming the review rule both ways was saved: %q %v", out, err)
+	}
+}
+
+// optionsSent lists the approval options a review rule carries, as "name=value", in field order.
+func optionsSent(rule *code.MergeRequestRule) string {
+	sent := make([]string, 0, 4)
+	if rule != nil && rule.AuthorCanApprove != nil {
+		sent = append(sent, fmt.Sprintf("author=%t", rule.GetAuthorCanApprove()))
+	}
+	if rule != nil && rule.RequiredApprovalsFromPeople != nil {
+		sent = append(sent, fmt.Sprintf("people=%d", rule.GetRequiredApprovalsFromPeople()))
+	}
+	if rule != nil && rule.AgentsCanApprove != nil {
+		sent = append(sent, fmt.Sprintf("agents=%t", rule.GetAgentsCanApprove()))
+	}
+	if rule != nil && rule.AppsCanApprove != nil {
+		sent = append(sent, fmt.Sprintf("apps=%t", rule.GetAppsCanApprove()))
+	}
+	return strings.Join(sent, " ")
+}
+
+// The four approval options are sent only when named: the API stores false and 0 for a new rule and keeps what an
+// update leaves out, so a flag that was not passed must not reach it.
+func TestRulesetApprovalOptionsAreSentOnlyWhenNamed(t *testing.T) {
+	s := newRulesetAPI(t)
+	s.options = true
+	for _, c := range []struct {
+		args []string
+		sent string
+	}{
+		{nil, ""},
+		{[]string{"--author-can-approve"}, "author=true"},
+		{[]string{"--author-can-approve=false"}, "author=false"},
+		{[]string{"--required-approvals-from-people", "1"}, "people=1"},
+		{[]string{"--agents-can-approve"}, "agents=true"},
+		{[]string{"--agents-can-approve=false"}, "agents=false"},
+		{[]string{"--apps-can-approve"}, "apps=true"},
+		{[]string{"--apps-can-approve=false"}, "apps=false"},
+		{[]string{"--author-can-approve", "--required-approvals-from-people", "2", "--agents-can-approve", "--apps-can-approve"}, "author=true people=2 agents=true apps=true"},
+	} {
+		if out, err := ruleset(t, append([]string{"create", "--name", "Reviewed", "--required-approvals", "2"}, c.args...)...); err != nil || optionsSent(s.sent) != c.sent {
+			t.Fatalf("create %v sent %q, want %q: %q %v", c.args, optionsSent(s.sent), c.sent, out, err)
+		}
+	}
+	// One of the four alone makes a review rule, as every flag of that rule does.
+	if out, err := ruleset(t, "create", "--name", "Agents", "--agents-can-approve"); err != nil || !strings.Contains(out, "  merge_request: 0 approvals, 0 from people, author can approve: no, agents can approve: yes, apps can approve: no\n") {
+		t.Fatalf("create with one option: %q %v", out, err)
+	}
+
+	// rs_9 has all four on. view prints them, in text and as the API names them in JSON.
+	text := "  merge_request: 2 approvals, 2 from people, author can approve: yes, agents can approve: yes, apps can approve: yes\n"
+	out, err := ruleset(t, "view", "rs_9")
+	if err != nil || !strings.Contains(out, text) {
+		t.Fatalf("view: %q %v", out, err)
+	}
+	viewed, err := ruleset(t, "view", "rs_9", "--output", "json")
+	for _, field := range []string{`"authorCanApprove": true`, `"requiredApprovalsFromPeople": 2`, `"agentsCanApprove": true`, `"appsCanApprove": true`} {
+		if err != nil || !strings.Contains(strings.Join(strings.Fields(viewed), " "), field) {
+			t.Fatalf("view as JSON lacks %s: %q %v", field, viewed, err)
+		}
+	}
+
+	// An edit that names none of the four sends none, whatever else of the rule it changes.
+	for _, args := range [][]string{{"--name", "Renamed"}, {"--required-approvals", "3"}, {"--dismiss-stale-reviews"}} {
+		if out, err = ruleset(t, append([]string{"edit", "rs_9"}, args...)...); err != nil || optionsSent(s.sent) != "" || !strings.Contains(out, "2 from people, author can approve: yes, agents can approve: yes, apps can approve: yes") {
+			t.Fatalf("edit %v sent %q: %q %v", args, optionsSent(s.sent), out, err)
+		}
+	}
+	// An edit that names one sends that one, and the others stay as stored.
+	for _, c := range []struct {
+		args       []string
+		sent, text string
+	}{
+		{[]string{"--agents-can-approve=false"}, "agents=false", "3 approvals, 2 from people, author can approve: yes, agents can approve: no, apps can approve: yes"},
+		{[]string{"--required-approvals-from-people", "0"}, "people=0", "3 approvals, 0 from people, author can approve: yes, agents can approve: no, apps can approve: yes"},
+		{[]string{"--author-can-approve=false", "--name", "Strict"}, "author=false", "3 approvals, 0 from people, author can approve: no, agents can approve: no, apps can approve: yes"},
+		{[]string{"--apps-can-approve=false"}, "apps=false", "3 approvals, 0 from people, author can approve: no, agents can approve: no, apps can approve: no"},
+	} {
+		if out, err = ruleset(t, append([]string{"edit", "rs_9"}, c.args...)...); err != nil || optionsSent(s.sent) != c.sent || !strings.Contains(out, c.text) {
+			t.Fatalf("edit %v sent %q, want %q: %q %v", c.args, optionsSent(s.sent), c.sent, out, err)
+		}
+	}
+
+	// A file sends the options it holds: all four from view's JSON, and none or one from a file that leaves them out.
+	write := func(body string) string {
+		file := filepath.Join(t.TempDir(), "ruleset.json")
+		if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+	if out, err = ruleset(t, "edit", "rs_9", "--file", write(viewed)); err != nil || optionsSent(s.sent) != "author=true people=2 agents=true apps=true" || !strings.Contains(out, text) {
+		t.Fatalf("edit from view's JSON sent %q: %q %v", optionsSent(s.sent), out, err)
+	}
+	for _, c := range []struct{ options, flag, sent, text string }{
+		{"", "", "", "2 approvals, 2 from people, author can approve: yes, agents can approve: yes, apps can approve: yes"},
+		{`,"agentsCanApprove":false`, "", "agents=false", "2 approvals, 2 from people, author can approve: yes, agents can approve: no, apps can approve: yes"},
+		{`,"required_approvals_from_people":1`, "--apps-can-approve=false", "people=1 apps=false", "2 approvals, 1 from people, author can approve: yes, agents can approve: no, apps can approve: no"},
+	} {
+		args := []string{"edit", "rs_9", "--file", write(`{"name":"From a file","rules":[{"mergeRequest":{"requiredApprovingReviewCount":2` + c.options + `}}]}`)}
+		if c.flag != "" {
+			args = append(args, c.flag)
+		}
+		if out, err = ruleset(t, args...); err != nil || optionsSent(s.sent) != c.sent || !strings.Contains(out, c.text) {
+			t.Fatalf("edit from a file with %q sent %q, want %q: %q %v", c.options, optionsSent(s.sent), c.sent, out, err)
+		}
+	}
+	if out, err = ruleset(t, "create", "--file", write(viewed), "--name", "Copy"); err != nil || optionsSent(s.sent) != "author=true people=2 agents=true apps=true" {
+		t.Fatalf("create from view's JSON sent %q: %q %v", optionsSent(s.sent), out, err)
+	}
+
+	for _, command := range []string{"create", "edit"} {
+		help, err := execute(t, "ruleset", command, "--help")
+		for _, flag := range []string{"--author-can-approve", "--required-approvals-from-people uint32", "--agents-can-approve", "--apps-can-approve"} {
+			if err != nil || !strings.Contains(help, flag) {
+				t.Fatalf("%s --help does not list %s: %v\n%s", command, flag, err, help)
+			}
+		}
+	}
+}
+
+// Requiring the merge queue where it is already required keeps the queue's stored settings.
+func TestRulesetRequireMergeQueueKeepsItsSettings(t *testing.T) {
+	s := newRulesetAPI(t)
+	queue := &code.MergeQueueRule{MergeMethod: code.MergeQueueRule_MERGE_METHOD_SQUASH, MaxEntriesToMerge: proto.Uint32(5)}
+	s.rulesets = []*code.Ruleset{{Id: "rs_1", RepositoryId: "repo1", Name: "Queued", Rules: []*code.RulesetRule{{Rule: &code.RulesetRule_MergeQueue{MergeQueue: queue}}}}}
+	if out, err := ruleset(t, "edit", "rs_1", "--require-merge-queue", "--block-deletion"); err != nil || !proto.Equal(s.rulesets[0].Rules[0].GetMergeQueue(), queue) || len(s.rulesets[0].Rules) != 2 {
+		t.Fatalf("edit: %q %v, stored %v", out, err, s.rulesets[0].Rules)
+	}
+	if out, err := ruleset(t, "edit", "rs_1", "--require-merge-queue=false"); err != nil || len(s.rulesets[0].Rules) != 1 || ruleType(s.rulesets[0].Rules[0]) != "deletion" {
+		t.Fatalf("remove: %q %v", out, err)
+	}
+}
+
+// The push confirmation is sent only when named: the API turns it on for a new ruleset and keeps what an update
+// leaves out, and stores it only while organization owners can bypass.
+func TestRulesetPushConfirmationIsSentOnlyWhenNamed(t *testing.T) {
+	s := newRulesetAPI(t)
+	s.options = true
+	const on, off = "Bypass: organization owners, on the record; a push needs `git push -o confirm_bypass`\n", "Bypass: organization owners, on the record; a push goes through without asking\n"
+	for _, c := range []struct {
+		args       []string
+		sent, text string
+	}{
+		{nil, "unsent", on},
+		{[]string{"--confirm-push-bypass"}, "true", on},
+		{[]string{"--confirm-push-bypass=false"}, "false", off},
+		{[]string{"--confirm-push-bypass=false", "--owner-bypass"}, "false", off},
+		{[]string{"--owner-bypass=false"}, "unsent", "Bypass: nobody\n"},
+	} {
+		if out, err := ruleset(t, append([]string{"create", "--name", "Pushes", "--block-push"}, c.args...)...); err != nil || s.confirm != c.sent || !strings.Contains(out, c.text) {
+			t.Fatalf("create %v sent %q, want %q: %q %v", c.args, s.confirm, c.sent, out, err)
+		}
+	}
+
+	// rs_3 has it off. view prints that, in text and as the API names it in JSON.
+	out, err := ruleset(t, "view", "rs_3")
+	if err != nil || !strings.Contains(out, off) {
+		t.Fatalf("view: %q %v", out, err)
+	}
+	viewed, err := ruleset(t, "view", "rs_3", "--output", "json")
+	if err != nil || !strings.Contains(viewed, `"requirePushBypassConfirmation":`) || !strings.Contains(strings.Join(strings.Fields(viewed), " "), `"requirePushBypassConfirmation": false`) {
+		t.Fatalf("view as JSON: %q %v", viewed, err)
+	}
+
+	// An edit that does not name it sends nothing and the stored value stays; one that names it sends that value.
+	for _, c := range []struct {
+		args       []string
+		sent, text string
+	}{
+		{[]string{"--name", "Renamed"}, "unsent", off},
+		{[]string{"--owner-bypass"}, "unsent", off},
+		{[]string{"--confirm-push-bypass"}, "true", on},
+		{[]string{"--block-deletion"}, "unsent", on},
+		{[]string{"--confirm-push-bypass=false", "--name", "Quiet"}, "false", off},
+	} {
+		if out, err = ruleset(t, append([]string{"edit", "rs_3"}, c.args...)...); err != nil || s.confirm != c.sent || !strings.Contains(out, c.text) {
+			t.Fatalf("edit %v sent %q, want %q: %q %v", c.args, s.confirm, c.sent, out, err)
+		}
+	}
+
+	// A file sends the value it holds, a file without one sends none, and the flag applies on top of either.
+	write := func(body string) string {
+		file := filepath.Join(t.TempDir(), "ruleset.json")
+		if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+	before := proto.Clone(s.rulesets[2]).(*code.Ruleset)
+	if viewed, err = ruleset(t, "view", "rs_3", "--output", "json"); err != nil {
+		t.Fatal(err)
+	}
+	if out, err = ruleset(t, "edit", "rs_3", "--file", write(viewed)); err != nil || s.confirm != "false" || !strings.Contains(out, off) || !proto.Equal(s.rulesets[2], before) {
+		t.Fatalf("edit from view's JSON sent %q: %q %v, stored %v, want %v", s.confirm, out, err, s.rulesets[2], before)
+	}
+	const bare = `{"name":"From a file","bypassActors":[{"actorType":"ACTOR_TYPE_ORGANIZATION_ADMIN","bypassMode":"BYPASS_MODE_ALWAYS"}],"rules":[{"update":{}}]}`
+	for _, c := range []struct {
+		command    []string
+		flag       string
+		sent, text string
+	}{
+		{[]string{"edit", "rs_3"}, "", "unsent", off},
+		{[]string{"edit", "rs_3"}, "--confirm-push-bypass", "true", on},
+		{[]string{"create"}, "", "unsent", on},
+		{[]string{"create"}, "--confirm-push-bypass=false", "false", off},
+	} {
+		args := append(c.command, "--file", write(bare))
+		if c.flag != "" {
+			args = append(args, c.flag)
+		}
+		if out, err = ruleset(t, args...); err != nil || s.confirm != c.sent || !strings.Contains(out, c.text) {
+			t.Fatalf("%v from a file with %q sent %q, want %q: %q %v", c.command, c.flag, s.confirm, c.sent, out, err)
+		}
+	}
+	if out, err = ruleset(t, "create", "--file", write(viewed), "--name", "Copy"); err != nil || s.confirm != "false" || !strings.Contains(out, off) {
+		t.Fatalf("create from view's JSON sent %q: %q %v", s.confirm, out, err)
+	}
+
+	// The setting is the owners' bypass's: naming it where nobody can bypass is refused, and nothing is saved.
+	writes := s.writes
+	const nobody = `{"name":"Nobody","rules":[{"update":{}}]}`
+	for _, args := range [][]string{
+		{"create", "--name", "Closed", "--block-push", "--owner-bypass=false", "--confirm-push-bypass=false"},
+		{"create", "--name", "Closed", "--block-push", "--owner-bypass=false", "--confirm-push-bypass"},
+		{"edit", "rs_3", "--owner-bypass=false", "--confirm-push-bypass=false"},
+		{"edit", "rs_3", "--owner-bypass=false", "--confirm-push-bypass"},
+		{"edit", "rs_5", "--confirm-push-bypass=false"},
+		{"edit", "rs_3", "--file", write(nobody), "--confirm-push-bypass=false"},
+		{"create", "--file", write(nobody), "--confirm-push-bypass"},
+	} {
+		if out, err = ruleset(t, args...); err == nil || !strings.Contains(err.Error(), "--confirm-push-bypass only applies while organization owners can bypass the ruleset") || s.writes != writes {
+			t.Fatalf("%v: %q %v, %d writes", args, out, err, s.writes-writes)
+		}
+	}
+
+	// An API from before the setting sends none, and view says nothing about it.
+	s.options = false
+	if out, err = ruleset(t, "create", "--name", "Older", "--block-push"); err != nil || !strings.Contains(out, "Bypass: organization owners, on the record\nRules:") {
+		t.Fatalf("an API without the setting: %q %v", out, err)
+	}
+	// The save happened, so the ruleset is printed, and the error says the setting alone was not stored.
+	for _, args := range [][]string{{"edit", "rs_3", "--confirm-push-bypass"}, {"create", "--name", "Older too", "--block-push", "--confirm-push-bypass=false"}} {
+		writes = s.writes
+		if out, err = ruleset(t, args...); err == nil || !strings.Contains(err.Error(), "was saved, but without --confirm-push-bypass") || !strings.Contains(out, "d ruleset rs_") || s.writes != writes+1 {
+			t.Fatalf("%v on an API without the setting: %q %v", args, out, err)
+		}
+	}
+
+	for _, command := range []string{"create", "edit"} {
+		help, err := execute(t, "ruleset", command, "--help")
+		if err != nil || !strings.Contains(help, "--confirm-push-bypass ") || !strings.Contains(help, "--confirm-push-bypass=false\n") {
+			t.Fatalf("%s --help does not list --confirm-push-bypass and an example of turning it off: %v\n%s", command, err, help)
+		}
 	}
 }

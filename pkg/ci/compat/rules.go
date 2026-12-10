@@ -258,7 +258,7 @@ var JobFeatureRules = map[string]CompatibilityRule{
 		Feature:    "runs-on (custom labels)",
 		Supported:  Partial,
 		Note:       "Custom, unsupported, or conflicting runner labels may not run as expected on Depot CI.",
-		Suggestion: "Use one supported Depot Ubuntu runner label (for example depot-ubuntu-latest) for predictable behavior.",
+		Suggestion: "Use one supported Depot runner label (for example depot-ubuntu-latest or depot-macos-latest) for predictable behavior.",
 	},
 	"runs-on (unavailable labels)": {
 		Feature:    "runs-on (unavailable labels)",

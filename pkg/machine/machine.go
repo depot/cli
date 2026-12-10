@@ -48,6 +48,9 @@ type Machine struct {
 	reportHealthDone chan struct{}
 	releaseOnce      sync.Once
 	releaseErr       error
+	allowOnce        sync.Once
+	// allowBuilder replaces allowRejectedBuilderIP in tests.
+	allowBuilder func(ctx context.Context, endpoint string) error
 }
 
 // Platform can be "amd64" or "arm64".
@@ -217,9 +220,37 @@ func (m *Machine) dialOptions() ([]grpc.DialOption, error) {
 	return opts, nil
 }
 
-func dialTCP(ctx context.Context, addr string) (net.Conn, error) {
-	var d net.Dialer
-	return d.DialContext(ctx, "tcp", strings.TrimPrefix(addr, "tcp://"))
+func (m *Machine) dialTCP(ctx context.Context, addr string) (net.Conn, error) {
+	return m.DialBuilder(ctx, func(ctx context.Context) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "tcp", strings.TrimPrefix(addr, "tcp://"))
+	})
+}
+
+// DialBuilder runs dial to connect to the builder. When an egress filter on the host rejects the first
+// connection, DialBuilder asks the filter to allow the builder and runs dial again. A container on a
+// Depot runner cannot detect the runner, so the CLI asks only after a rejection.
+func (m *Machine) DialBuilder(ctx context.Context, dial func(context.Context) (net.Conn, error)) (net.Conn, error) {
+	conn, err := dial(ctx)
+	if err == nil || !rejectedByEgressFilter(err) || !m.requestAllow(ctx) {
+		return conn, err
+	}
+	return dial(ctx)
+}
+
+// requestAllow asks the egress filter to allow the builder, once for each machine.
+// It reports whether this call sent the request.
+func (m *Machine) requestAllow(ctx context.Context) bool {
+	sent := false
+	m.allowOnce.Do(func() {
+		sent = true
+		allow := m.allowBuilder
+		if allow == nil {
+			allow = allowRejectedBuilderIP
+		}
+		_ = allow(ctx, m.Addr)
+	})
+	return sent
 }
 
 func (m *Machine) Client(ctx context.Context) (*client.Client, error) {
@@ -233,7 +264,7 @@ func (m *Machine) Client(ctx context.Context) (*client.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	opts := []client.ClientOpt{client.WithContextDialer(dialTCP)}
+	opts := []client.ClientOpt{client.WithContextDialer(m.dialTCP)}
 	for _, o := range dialOpts {
 		opts = append(opts, client.WithGRPCDialOption(o))
 	}
@@ -263,7 +294,7 @@ func (m *Machine) Conn(ctx context.Context) (*grpc.ClientConn, error) {
 	if m.Cert == "" {
 		dialOpts = append(dialOpts, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	}
-	dialOpts = append(dialOpts, grpc.WithContextDialer(dialTCP))
+	dialOpts = append(dialOpts, grpc.WithContextDialer(m.dialTCP))
 	conn, err := grpc.NewClient("passthrough:///"+strings.TrimPrefix(m.Addr, "tcp://"), dialOpts...)
 	if err != nil {
 		return nil, err

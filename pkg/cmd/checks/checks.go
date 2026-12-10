@@ -89,17 +89,34 @@ func parseRepo(value string) (*checksv1.RepositorySelector, error) {
 	return &checksv1.RepositorySelector{Forge: forge, Name: name}, nil
 }
 
+// forges lists each accepted forge name with the canonical name the API takes, which is also accepted.
+var forges = []struct{ name, canonical string }{
+	{"github", "github"},
+	{"origin", "cursor-origin"},
+	{"depot", "code"},
+	{"entire", "entire"},
+}
+
 func parseForge(value string) (string, error) {
-	switch value {
-	case "github", "cursor-origin", "code":
-		return value, nil
-	case "origin":
-		return "cursor-origin", nil
-	case "depot":
-		return "code", nil
-	default:
-		return "", fmt.Errorf("unsupported repository forge %q; use github, origin (cursor-origin), or depot (code)", value)
+	for _, forge := range forges {
+		if value == forge.name || value == forge.canonical {
+			return forge.canonical, nil
+		}
 	}
+	return "", fmt.Errorf("unsupported repository forge %q; use %s", value, forgeNames())
+}
+
+// forgeNames reads like "github, origin (cursor-origin), depot (code), or entire".
+func forgeNames() string {
+	names := make([]string, len(forges))
+	for i, forge := range forges {
+		names[i] = forge.name
+		if forge.canonical != forge.name {
+			names[i] += " (" + forge.canonical + ")"
+		}
+	}
+	names[len(names)-1] = "or " + names[len(names)-1]
+	return strings.Join(names, ", ")
 }
 
 // Only a not-found response permits probing the other identity type.

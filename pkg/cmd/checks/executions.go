@@ -96,7 +96,7 @@ func newList(o *options) *cobra.Command {
 	p.flags(cmd)
 	cmd.Flags().StringVar(&req.AgentId, "agent", "", "Filter by review agent ID")
 	cmd.Flags().StringVar(&repo, "repo", "", "Repository name across forges, or <forge>:<repository>")
-	cmd.Flags().StringVar(&forge, "forge", "", "Repository forge: github, origin (cursor-origin), or depot (code)")
+	cmd.Flags().StringVar(&forge, "forge", "", "Repository forge: "+forgeNames())
 	cmd.Flags().StringVar(&req.Branch, "branch", "", "Exact branch name (requires --repo)")
 	cmd.Flags().StringVar(&req.Sha, "sha", "", "Head or base commit SHA prefix")
 	cmd.Flags().StringVar(&req.Outcome, "outcome", "", "Filter: running, done, passed, findings, rejected, resolved, failed, cancelled, superseded")

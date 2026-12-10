@@ -368,11 +368,11 @@ the file is saved successfully. API errors include the failed operation while pr
 `checks list`, `checks agents list`, and `checks attempts` use `-n` as a positive total result limit (default 50), matching CI run listing.
 The CLI follows API pages internally until that limit is reached or there are no more matches; no `--all` or `--page-token` is exposed.
 
-`checks list --repo owner/repo` matches that full name across forges. Add `--forge github`, `--forge origin`, or
-`--forge depot` to narrow the results, or use `--forge` alone to list checks from that forge.
+`checks list --repo owner/repo` matches that full name across forges. Add `--forge github`, `--forge origin`,
+`--forge depot`, or `--forge entire` to narrow the results, or use `--forge` alone to list checks from that forge.
 `cursor-origin` and `code` remain accepted aliases for `origin` and `depot`.
-Qualified repository selectors also work: `github:owner/repo`, `origin:owner/repo`, or `depot:name`
-(including the legacy `cursor-origin:owner/repo` and `code:name`). If `--forge` is also supplied, the forges must agree.
+Qualified repository selectors also work: `github:owner/repo`, `origin:owner/repo`, `depot:name`, or
+`entire:namespace/project/name` (including the legacy `cursor-origin:owner/repo` and `code:name`). If `--forge` is also supplied, the forges must agree.
 `run` and agent create/update still require a qualified repository selector.
 `run` accepts `--ref` with an optional full `--commit-sha`, or `--head`, plus an optional `--base` for either mode.
 By default it reviews the default branch's HEAD against its first parent (or the empty tree for an initial commit).
@@ -381,7 +381,7 @@ creates a new attempt under the same check, and only accepts checks whose curren
 selected historical attempt cannot be retried or have its findings changed.
 
 Agent create/update supports `--name`, `--instructions` or `--instructions-file` (`-` reads stdin), `--model`, repeatable
-`--repo`, and repeatable `--event` (for example `github:opened`, `github:synchronize`, or `code:push`). Omitted update
+`--repo`, and repeatable `--event` (for example `github:opened`, `github:synchronize`, `code:push`, or `entire:push`). Omitted update
 fields are preserved; supplied repositories/events replace that selection. Use `--clear-repos` to remove all watches,
 `--clear-events` to disable automatic checks, and `--model default` to follow the current default model. Creation defaults
 to no watched repositories and the supported events except `github:push`.

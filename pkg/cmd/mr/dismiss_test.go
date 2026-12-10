@@ -30,7 +30,7 @@ func TestDismissReviewSendsTheReasonAndConfirmsTheDismissal(t *testing.T) {
 		return &code.DismissReviewResponse{Review: &code.Review{Id: req.ReviewId, MergeRequestId: req.MergeRequestId, State: state, Verdict: code.Review_VERDICT_REQUEST_CHANGES,
 			Reviewer: user, Dismissal: dismissal}}, nil
 	})
-	for _, args := range [][]string{{}, {"--head", "feature"}, {"--id", "mr_1"}} {
+	for _, args := range [][]string{{}, {"feature"}, {"--head", "feature"}, {"--id", "mr_1"}} {
 		out, err := execute(t, append([]string{"dismiss-review", "rev_1", "--reason", "Stale"}, args...)...)
 		if want := "Dismissed review rev_1 (request changes by user user_1)\n"; err != nil || out != want {
 			t.Fatalf("%v: %q %v", args, out, err)
@@ -54,7 +54,7 @@ func TestDismissReviewSendsTheReasonAndConfirmsTheDismissal(t *testing.T) {
 		}
 	}
 	before := calls
-	for _, args := range [][]string{{"rev_1"}, {"rev_1", "--reason", " "}, {" ", "--reason", "Stale"}, {"rev_1", "--reason", "Stale", "--id", "mr_1", "--head", "feature"}, {"--reason", "Stale"}} {
+	for _, args := range [][]string{{"rev_1"}, {"rev_1", "--reason", " "}, {" ", "--reason", "Stale"}, {"rev_1", "--reason", "Stale", "--id", "mr_1", "--head", "feature"}, {"rev_1", "feature", "--reason", "Stale", "--head", "feature"}, {"rev_1", "feature", "--reason", "Stale", "--id", "mr_1"}, {"rev_1", "feature", "extra", "--reason", "Stale"}, {"--reason", "Stale"}} {
 		if out, err := execute(t, append([]string{"dismiss-review"}, args...)...); err == nil || out != "" {
 			t.Fatalf("%v: %q %v", args, out, err)
 		}

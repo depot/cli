@@ -96,11 +96,13 @@ type rulesetFlags struct {
 	file, name, enforcement               string
 	include, exclude                      []string
 	checks, jobs, agentChecks, reported   []string
-	approvals                             uint32
+	approvals, fromPeople                 uint32
 	dismissStale, lastPush, threads       bool
+	authorApproves, agentsApprove         bool
+	appsApprove                           bool
 	methods                               []string
 	forcePush, deletion, creation, update bool
-	mergeQueue, ownerBypass               bool
+	mergeQueue, ownerBypass, confirmPush  bool
 }
 
 var presenceRules = []struct {
@@ -126,7 +128,8 @@ var presenceRules = []struct {
 
 var (
 	checkFlags       = []string{"require-check", "require-job", "require-agent-check", "require-reported-check"}
-	pullRequestFlags = []string{"required-approvals", "dismiss-stale-reviews", "require-last-push-approval", "require-thread-resolution", "allow-merge-method"}
+	pullRequestFlags = []string{"required-approvals", "dismiss-stale-reviews", "require-last-push-approval", "require-thread-resolution", "allow-merge-method",
+		"required-approvals-from-people", "author-can-approve", "agents-can-approve", "apps-can-approve"}
 )
 
 func (f *rulesetFlags) register(cmd *cobra.Command) {
@@ -137,11 +140,16 @@ func (f *rulesetFlags) register(cmd *cobra.Command) {
 	flags.StringArrayVar(&f.include, "include", nil, `Branch the ruleset applies to (repeatable: a full ref name such as refs/heads/main, a pattern such as "refs/heads/release/*", "~DEFAULT_BRANCH" or "~ALL")`)
 	flags.StringArrayVar(&f.exclude, "exclude", nil, "Branch or pattern left out of the ruleset, in the form --include takes (repeatable)")
 	flags.BoolVar(&f.ownerBypass, "owner-bypass", true, "Let organization owners go past the rules, on the record")
+	flags.BoolVar(&f.confirmPush, "confirm-push-bypass", true, `Refuse an organization owner's push past the rules until it is run again as "git push -o confirm_bypass"`)
 	flags.StringArrayVar(&f.checks, "require-check", nil, "Depot CI workflow that must pass, by workflow name (repeatable)")
 	flags.StringArrayVar(&f.jobs, "require-job", nil, `Depot CI job that must pass, as "<workflow name> / <job name>" (repeatable)`)
 	flags.StringArrayVar(&f.agentChecks, "require-agent-check", nil, "Agent check that must pass, by agent name (repeatable)")
 	flags.StringArrayVar(&f.reported, "require-reported-check", nil, "Check reported by an installed app or an organization token that must pass, by check name (repeatable)")
-	flags.Uint32Var(&f.approvals, "required-approvals", 0, "Approvals a merge request needs; the author's own does not count")
+	flags.Uint32Var(&f.approvals, "required-approvals", 0, "Approvals a merge request needs; the author's own counts only with --author-can-approve")
+	flags.Uint32Var(&f.fromPeople, "required-approvals-from-people", 0, "Approvals, out of --required-approvals, that must come from people rather than agents or apps")
+	flags.BoolVar(&f.authorApproves, "author-can-approve", false, "Count a person's approval of a merge request they or their agent opened")
+	flags.BoolVar(&f.agentsApprove, "agents-can-approve", false, "Count an agent's approval of a merge request")
+	flags.BoolVar(&f.appsApprove, "apps-can-approve", false, "Count an installed app's approval of a merge request")
 	flags.BoolVar(&f.dismissStale, "dismiss-stale-reviews", false, "Stop counting an approval when the source branch gets a new commit")
 	flags.BoolVar(&f.lastPush, "require-last-push-approval", false, "Require the newest push to be approved by someone other than its pusher")
 	flags.BoolVar(&f.threads, "require-thread-resolution", false, "Require every review thread to be resolved")
@@ -176,7 +184,7 @@ func anyChanged(cmd *cobra.Command, names ...string) bool {
 
 // changed reports whether any ruleset flag was passed.
 func (f *rulesetFlags) changed(cmd *cobra.Command) bool {
-	names := append([]string{"file", "name", "enforcement", "include", "exclude", "owner-bypass"}, checkFlags...)
+	names := append([]string{"file", "name", "enforcement", "include", "exclude", "owner-bypass", "confirm-push-bypass"}, checkFlags...)
 	names = append(names, pullRequestFlags...)
 	for _, p := range presenceRules {
 		names = append(names, p.flag)
@@ -241,6 +249,12 @@ func (f *rulesetFlags) build(cmd *cobra.Command, base *code.Ruleset) (*code.Rule
 			r.BypassActors = []*code.RulesetBypassActor{ownerBypass()}
 		}
 	}
+	if cmd.Flags().Changed("confirm-push-bypass") {
+		if cmd.Flags().Changed("owner-bypass") && !f.ownerBypass {
+			return nil, fmt.Errorf("--confirm-push-bypass only applies while organization owners can bypass the ruleset, so it cannot be set with --owner-bypass=false")
+		}
+		r.RequirePushBypassConfirmation = proto.Bool(f.confirmPush)
+	}
 	if anyChanged(cmd, checkFlags...) {
 		rule, err := f.statusChecks(cmd, findRule(r.Rules, "required_status_checks").GetRequiredStatusChecks())
 		if err != nil {
@@ -259,8 +273,11 @@ func (f *rulesetFlags) build(cmd *cobra.Command, base *code.Ruleset) (*code.Rule
 		if !cmd.Flags().Changed(p.flag) {
 			continue
 		}
-		r.Rules = withoutRule(r.Rules, p.rule)
-		if *f.presence(p.rule) {
+		// A rule already there is kept as stored: the merge queue's carries settings no flag names.
+		switch {
+		case !*f.presence(p.rule):
+			r.Rules = withoutRule(r.Rules, p.rule)
+		case findRule(r.Rules, p.rule) == nil:
 			r.Rules = append(r.Rules, p.make())
 		}
 	}
@@ -342,6 +359,18 @@ func (f *rulesetFlags) pullRequest(cmd *cobra.Command, current *code.MergeReques
 	if flags.Changed("require-thread-resolution") {
 		rule.RequiredReviewThreadResolution = f.threads
 	}
+	if flags.Changed("required-approvals-from-people") {
+		rule.RequiredApprovalsFromPeople = proto.Uint32(f.fromPeople)
+	}
+	if flags.Changed("author-can-approve") {
+		rule.AuthorCanApprove = proto.Bool(f.authorApproves)
+	}
+	if flags.Changed("agents-can-approve") {
+		rule.AgentsCanApprove = proto.Bool(f.agentsApprove)
+	}
+	if flags.Changed("apps-can-approve") {
+		rule.AppsCanApprove = proto.Bool(f.appsApprove)
+	}
 	if flags.Changed("allow-merge-method") {
 		rule.AllowedMergeMethods = nil
 		for _, method := range f.methods {
@@ -356,6 +385,26 @@ func (f *rulesetFlags) pullRequest(cmd *cobra.Command, current *code.MergeReques
 		}
 	}
 	return rule, nil
+}
+
+// unsendOptions clears the push confirmation and the four approval options of a ruleset that was read, so a save
+// sends only the ones its flags name: the API keeps an option a save leaves out.
+func unsendOptions(r *code.Ruleset) {
+	r.RequirePushBypassConfirmation = nil
+	rule := findRule(r.GetRules(), "merge_request").GetMergeRequest()
+	if rule == nil {
+		return
+	}
+	rule.RequiredApprovalsFromPeople, rule.AuthorCanApprove, rule.AgentsCanApprove, rule.AppsCanApprove = nil, nil, nil, nil
+}
+
+// confirmNeedsOwners refuses --confirm-push-bypass on a ruleset nobody can go past: the API stores the setting with
+// the owners' bypass and would drop it.
+func confirmNeedsOwners(cmd *cobra.Command, r *code.Ruleset) error {
+	if cmd.Flags().Changed("confirm-push-bypass") && len(r.GetBypassActors()) == 0 {
+		return fmt.Errorf("--confirm-push-bypass only applies while organization owners can bypass the ruleset, and nobody can bypass this one; pass --owner-bypass with it")
+	}
+	return nil
 }
 
 // clean replaces control and format characters, so a stored name cannot break or reorder a line.
@@ -394,6 +443,10 @@ func rulesetText(r *code.Ruleset) string {
 	bypass := "nobody"
 	if len(r.BypassActors) > 0 {
 		bypass = "organization owners, on the record"
+		// An API from before the setting does not send it, and nothing is printed for it.
+		if r.RequirePushBypassConfirmation != nil {
+			bypass += map[bool]string{true: "; a push needs `git push -o confirm_bypass`", false: "; a push goes through without asking"}[r.GetRequirePushBypassConfirmation()]
+		}
 	}
 	fmt.Fprintf(&b, "\nBypass: %s\nRules:\n", bypass)
 	for _, rule := range r.Rules {
@@ -424,6 +477,22 @@ func ruleDetail(rule *code.RulesetRule) string {
 			approvals = "1 approval"
 		}
 		parts = append(parts, approvals)
+		// An API from before these options sends none of them, and nothing is printed for it.
+		if pr.RequiredApprovalsFromPeople != nil {
+			parts = append(parts, fmt.Sprintf("%d from people", pr.GetRequiredApprovalsFromPeople()))
+		}
+		for _, who := range []struct {
+			can  *bool
+			text string
+		}{
+			{pr.AuthorCanApprove, "author can approve"},
+			{pr.AgentsCanApprove, "agents can approve"},
+			{pr.AppsCanApprove, "apps can approve"},
+		} {
+			if who.can != nil {
+				parts = append(parts, fmt.Sprintf("%s: %s", who.text, map[bool]string{true: "yes", false: "no"}[*who.can]))
+			}
+		}
 		for _, option := range []struct {
 			on   bool
 			text string

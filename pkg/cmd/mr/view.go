@@ -21,11 +21,11 @@ func (o *options) getWithReadiness(cmd *cobra.Command, name, id string) (*code.G
 }
 
 // queued is the merge queue line, empty when the merge request is not queued.
-func writeView(cmd *cobra.Command, response *code.GetMergeRequestResponse, reviews *code.ListReviewsResponse, queued string) error {
+func writeView(cmd *cobra.Command, response *code.GetMergeRequestResponse, reviews *code.ListReviewsResponse, webURL, queued string) error {
 	summary := proto.Clone(response.MergeRequest).(*code.MergeRequest)
 	summary.Body = ""
 	summary.Title, summary.HeadRef, summary.BaseRef = printable(summary.Title), printable(summary.HeadRef), printable(summary.BaseRef)
-	if err := writeMR(cmd, summary); err != nil {
+	if err := writeMR(cmd, summary, webURL); err != nil {
 		return err
 	}
 	out := cmd.OutOrStdout()
@@ -77,7 +77,7 @@ func writeReadiness(out io.Writer, r *code.MergeRequestReadiness, org string) er
 	for _, w := range r.CiWorkflows {
 		fmt.Fprintf(&b, "  %s: %s\n", checkState(w.State), printable(w.Name))
 	}
-	fmt.Fprintf(&b, "Agent checks: %s\n", checkState(r.AgentChecksState))
+	fmt.Fprintf(&b, "Review agents: %s\n", checkState(r.AgentChecksState))
 	for _, c := range r.AgentChecks {
 		fmt.Fprintf(&b, "  %s: %s", checkState(c.State), printable(c.AgentName))
 		if c.OpenFindings > 0 {

@@ -86,7 +86,7 @@ func TestMergeAnOwnerBypassesRulesOnlyWhenAsked(t *testing.T) {
 		t.Fatalf("%q %v", out, err)
 	}
 	out, err = execute(t, "merge", "--bypass-rules")
-	want := "Merged mr_1: " + strings.Repeat("c", 40) + "\nMerged past unmet rules; the bypass is recorded. `depot mr view --id mr_1` lists the rules\n"
+	want := "Merged mr_1: " + strings.Repeat("c", 40) + "\n" + linkLine("mr_1") + "Merged past unmet rules; the bypass is recorded. `depot mr view --id mr_1` lists the rules\n"
 	if err != nil || out != want || len(*calls) != 1 || !(*calls)[0].BypassRules || (*calls)[0].GetExpectedHeadOid() != head {
 		t.Fatalf("%q %v %v", out, err, *calls)
 	}
@@ -95,7 +95,7 @@ func TestMergeAnOwnerBypassesRulesOnlyWhenAsked(t *testing.T) {
 	}
 	// With nothing unmet, or an API without rulesets, --bypass-rules merges and claims no bypass.
 	for _, outcome = range []code.RuleResults_Outcome{code.RuleResults_OUTCOME_ALLOWED, code.RuleResults_OUTCOME_UNSPECIFIED} {
-		if out, err = execute(t, "merge", "--bypass-rules"); err != nil || out != "Merged mr_1: "+strings.Repeat("c", 40)+"\n" {
+		if out, err = execute(t, "merge", "--bypass-rules"); err != nil || out != "Merged mr_1: "+strings.Repeat("c", 40)+"\n"+linkLine("mr_1") {
 			t.Fatalf("%s: %q %v", outcome, out, err)
 		}
 	}
@@ -105,7 +105,7 @@ func TestViewShowsWhatTheRulesSay(t *testing.T) {
 	head := checkout(t)
 	outcome := code.RuleResults_OUTCOME_UNSPECIFIED
 	rulesServer(t, head, &outcome)
-	before := "mr_1: Test change\nState: open\nHead: feature (" + head + ")\nBase: main\n"
+	before := "mr_1: Test change\nState: open\nHead: feature (" + head + ")\nBase: main\n" + linkLine("mr_1")
 	for _, c := range []struct {
 		outcome code.RuleResults_Outcome
 		want    string

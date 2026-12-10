@@ -151,3 +151,31 @@ func TestRepositoryViewReportsLookupFailuresWithoutInferenceAdvice(t *testing.T)
 		})
 	}
 }
+
+func TestRepositoryListInAnAgentTurnCallsAsTheTurn(t *testing.T) {
+	token := turnSandbox(t, "spiffe://depot.dev/org/turn-org/sandbox/sandbox-1")
+	mux := readServer(t)
+	path := codev1beta2connect.CodeServiceListRepositoriesProcedure
+	mux.Handle(path, connect.NewUnaryHandler(path, func(_ context.Context, req *connect.Request[code.ListRepositoriesRequest]) (*connect.Response[code.ListRepositoriesResponse], error) {
+		if req.Header().Get("Authorization") != "Bearer "+token || req.Header().Get("X-Depot-Org") != "turn-org" {
+			t.Error("not called as the turn in its organization")
+		}
+		return connect.NewResponse(&code.ListRepositoriesResponse{Repositories: []*code.Repository{{RepositoryId: "repo1", Name: "widgets", DefaultBranch: "main"}}}), nil
+	}))
+	out, err := execute(t, "repo", "list", "--output", "json")
+	if err != nil || !strings.Contains(out, `"cloneUrl":"https://turn-org.code.depot.dev/widgets"`) || !strings.Contains(out, `"orgId":"turn-org"`) {
+		t.Fatalf("list: %q %v", out, err)
+	}
+}
+
+func TestRepositoryViewInAnAgentTurnStaysRefusedBeforeAnyCall(t *testing.T) {
+	turnSandbox(t, "spiffe://depot.dev/org/turn-org/sandbox/sandbox-1")
+	mux := readServer(t)
+	mux.HandleFunc("/", func(http.ResponseWriter, *http.Request) { t.Error("unexpected API call") })
+	for _, args := range [][]string{{"repo", "view", "widgets"}, {"repo", "view", "--id", "repo1"}} {
+		out, err := execute(t, args...)
+		if err == nil || err.Error() != "repository commands require a user credential; use the session's Depot Code tools" || out != "" {
+			t.Fatalf("view: %q %v", out, err)
+		}
+	}
+}

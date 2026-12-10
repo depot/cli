@@ -11,10 +11,13 @@ import (
 
 func newDismissReview(o *options) *cobra.Command {
 	var mrID, head, reason string
-	cmd := &cobra.Command{Use: "dismiss-review <review-id>", Short: "Dismiss someone else's review, with a reason", Args: cobra.ExactArgs(1),
-		Long: "Dismiss a review of a merge request with a written reason.\nThe review stays in `depot mr reviews`, marked dismissed with who dismissed it and why, and no longer counts toward where its reviewer stands.\nOrganization owners can dismiss any review; other members can dismiss reviews on merge requests they did not open.\nThe merge request is the current branch's unless --head or --id names another. `depot mr reviews` prints the review IDs.",
+	cmd := &cobra.Command{Use: "dismiss-review <review-id> [branch]", Short: "Dismiss someone else's review, with a reason", Args: cobra.RangeArgs(1, 2),
+		Long: "Dismiss a review of a merge request with a written reason.\nThe review stays in `depot mr reviews`, marked dismissed with who dismissed it and why, and no longer counts toward where its reviewer stands.\nOrganization owners can dismiss any review; other members can dismiss reviews on merge requests they did not open.\nThe merge request is the current branch's unless a branch or --id names another; --head also names the branch. `depot mr reviews` prints the review IDs.",
 		Example: `  # Dismiss a review on the current branch's merge request
   depot mr dismiss-review <review-id> --reason "Addressed in the latest push"
+
+  # Dismiss a review on another branch's merge request
+  depot mr dismiss-review <review-id> <branch> --reason "Superseded"
 
   # Dismiss a review without a checkout
   depot mr dismiss-review <review-id> --id <merge-request-id> --reason "Reviewer is away"`,
@@ -27,8 +30,11 @@ func newDismissReview(o *options) *cobra.Command {
 				return fmt.Errorf("--reason is required and must not be blank")
 			}
 			t := target{id: mrID}
-			var branchArgs []string
+			branchArgs := args[1:]
 			if cmd.Flags().Changed("head") {
+				if len(branchArgs) > 0 {
+					return fmt.Errorf("pass a branch or --head, not both")
+				}
 				branchArgs = []string{head}
 			}
 			name, err := t.check(cmd, branchArgs)
@@ -66,7 +72,7 @@ func newDismissReview(o *options) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&mrID, "id", "", "Merge request ID, instead of a branch")
-	cmd.Flags().StringVar(&head, "head", "", "Source branch of the merge request (defaults to the current branch)")
+	cmd.Flags().StringVar(&head, "head", "", "Source branch of the merge request; the same as the branch argument")
 	cmd.MarkFlagsMutuallyExclusive("id", "head")
 	cmd.Flags().StringVar(&reason, "reason", "", "Why the review is dismissed (required)")
 	return cmd
