@@ -255,6 +255,8 @@ func newRulesetCreate() *cobra.Command {
 
 A new ruleset applies to the default branch unless --include names other branches, lets organization owners go past it
 on the record unless --owner-bypass=false, and is stored disabled, refusing nothing, unless --enforcement active is set.
+An owner's push past it is refused until they run it again as ` + "`git push -o confirm_bypass`" + `, unless
+--confirm-push-bypass=false: then the push goes through without asking. Merging is not affected.
 A ruleset from --file is stored disabled too, whatever the file says, and keeps the bypass the file gives it.
 Store it disabled first, check the required check names against recent runs, then enable it with
 ` + "`depot code ruleset edit <ruleset-id> --enforcement active`" + `.
@@ -273,6 +275,9 @@ A required check that has never run on a commit blocks every merge into the bran
 
   # Require two approvals, one of them from a person, and count approvals from agents
   depot code ruleset create --name Reviewed --required-approvals 2 --required-approvals-from-people 1 --agents-can-approve
+
+  # Block pushes to the default branch, and let an owner's push go past without asking for ` + "`-o confirm_bypass`" + `
+  depot code ruleset create --name "Owners only" --block-push --confirm-push-bypass=false
 
   # Create a ruleset from a file written by ` + "`depot code ruleset view --output json`" + `
   depot code ruleset create --file ruleset.json`,
@@ -297,6 +302,9 @@ A required check that has never run on a commit blocks every merge into the bran
 				if len(ruleset.GetConditions().GetRefName().GetInclude()) == 0 {
 					ruleset.Conditions = &code.RulesetConditions{RefName: &code.RulesetConditions_RefName{Include: []string{defaultBranchRef}, Exclude: ruleset.GetConditions().GetRefName().GetExclude()}}
 				}
+			}
+			if err := confirmNeedsOwners(cmd, ruleset); err != nil {
+				return err
 			}
 			if strings.TrimSpace(ruleset.Name) == "" {
 				return fmt.Errorf("--name is required and must not be blank")
@@ -331,7 +339,7 @@ func newRulesetEdit() *cobra.Command {
 A flag for a rule replaces that rule's setting, and --remove-rule drops a whole rule.
 With --file the file is the whole ruleset as it should be stored, and flags apply on top of it.
 The file may leave out the approval options authorCanApprove, requiredApprovalsFromPeople, agentsCanApprove and
-appsCanApprove: each one left out is kept as stored.
+appsCanApprove, and requirePushBypassConfirmation: each one left out is kept as stored.
 
 Disable a ruleset with --enforcement disabled: it stays stored and refuses nothing.
 
@@ -346,7 +354,10 @@ Disable a ruleset with --enforcement disabled: it stays stored and refuses nothi
   depot code ruleset edit <ruleset-id> --required-approvals 2 --remove-rule merge_queue
 
   # Stop counting approvals from agents, and leave the other approval settings as they are
-  depot code ruleset edit <ruleset-id> --agents-can-approve=false`,
+  depot code ruleset edit <ruleset-id> --agents-can-approve=false
+
+  # Let an owner's push go past the ruleset without asking for ` + "`-o confirm_bypass`" + `
+  depot code ruleset edit <ruleset-id> --confirm-push-bypass=false`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := rulesetID(args)
 			if err != nil {
@@ -374,10 +385,13 @@ Disable a ruleset with --enforcement disabled: it stays stored and refuses nothi
 				if err != nil {
 					return rulesetsUnavailable(err, "nothing was changed")
 				}
-				unsendApprovalOptions(current)
+				unsendOptions(current)
 				if ruleset, err = f.build(cmd, current); err != nil {
 					return err
 				}
+			}
+			if err := confirmNeedsOwners(cmd, ruleset); err != nil {
+				return err
 			}
 			for _, name := range remove {
 				ruleset.Rules = withoutRule(ruleset.Rules, ruleTypeOf(name))

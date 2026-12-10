@@ -102,7 +102,7 @@ type rulesetFlags struct {
 	appsApprove                           bool
 	methods                               []string
 	forcePush, deletion, creation, update bool
-	mergeQueue, ownerBypass               bool
+	mergeQueue, ownerBypass, confirmPush  bool
 }
 
 var presenceRules = []struct {
@@ -140,6 +140,7 @@ func (f *rulesetFlags) register(cmd *cobra.Command) {
 	flags.StringArrayVar(&f.include, "include", nil, `Branch the ruleset applies to (repeatable: a full ref name such as refs/heads/main, a pattern such as "refs/heads/release/*", "~DEFAULT_BRANCH" or "~ALL")`)
 	flags.StringArrayVar(&f.exclude, "exclude", nil, "Branch or pattern left out of the ruleset, in the form --include takes (repeatable)")
 	flags.BoolVar(&f.ownerBypass, "owner-bypass", true, "Let organization owners go past the rules, on the record")
+	flags.BoolVar(&f.confirmPush, "confirm-push-bypass", true, `Refuse an organization owner's push past the rules until it is run again as "git push -o confirm_bypass"`)
 	flags.StringArrayVar(&f.checks, "require-check", nil, "Depot CI workflow that must pass, by workflow name (repeatable)")
 	flags.StringArrayVar(&f.jobs, "require-job", nil, `Depot CI job that must pass, as "<workflow name> / <job name>" (repeatable)`)
 	flags.StringArrayVar(&f.agentChecks, "require-agent-check", nil, "Agent check that must pass, by agent name (repeatable)")
@@ -183,7 +184,7 @@ func anyChanged(cmd *cobra.Command, names ...string) bool {
 
 // changed reports whether any ruleset flag was passed.
 func (f *rulesetFlags) changed(cmd *cobra.Command) bool {
-	names := append([]string{"file", "name", "enforcement", "include", "exclude", "owner-bypass"}, checkFlags...)
+	names := append([]string{"file", "name", "enforcement", "include", "exclude", "owner-bypass", "confirm-push-bypass"}, checkFlags...)
 	names = append(names, pullRequestFlags...)
 	for _, p := range presenceRules {
 		names = append(names, p.flag)
@@ -247,6 +248,12 @@ func (f *rulesetFlags) build(cmd *cobra.Command, base *code.Ruleset) (*code.Rule
 		if f.ownerBypass {
 			r.BypassActors = []*code.RulesetBypassActor{ownerBypass()}
 		}
+	}
+	if cmd.Flags().Changed("confirm-push-bypass") {
+		if cmd.Flags().Changed("owner-bypass") && !f.ownerBypass {
+			return nil, fmt.Errorf("--confirm-push-bypass only applies while organization owners can bypass the ruleset, so it cannot be set with --owner-bypass=false")
+		}
+		r.RequirePushBypassConfirmation = proto.Bool(f.confirmPush)
 	}
 	if anyChanged(cmd, checkFlags...) {
 		rule, err := f.statusChecks(cmd, findRule(r.Rules, "required_status_checks").GetRequiredStatusChecks())
@@ -380,14 +387,24 @@ func (f *rulesetFlags) pullRequest(cmd *cobra.Command, current *code.MergeReques
 	return rule, nil
 }
 
-// unsendApprovalOptions clears the four approval options of a ruleset that was read, so a save sends only the ones
-// its flags name: the API keeps an option a save leaves out.
-func unsendApprovalOptions(r *code.Ruleset) {
+// unsendOptions clears the push confirmation and the four approval options of a ruleset that was read, so a save
+// sends only the ones its flags name: the API keeps an option a save leaves out.
+func unsendOptions(r *code.Ruleset) {
+	r.RequirePushBypassConfirmation = nil
 	rule := findRule(r.GetRules(), "merge_request").GetMergeRequest()
 	if rule == nil {
 		return
 	}
 	rule.RequiredApprovalsFromPeople, rule.AuthorCanApprove, rule.AgentsCanApprove, rule.AppsCanApprove = nil, nil, nil, nil
+}
+
+// confirmNeedsOwners refuses --confirm-push-bypass on a ruleset nobody can go past: the API stores the setting with
+// the owners' bypass and would drop it.
+func confirmNeedsOwners(cmd *cobra.Command, r *code.Ruleset) error {
+	if cmd.Flags().Changed("confirm-push-bypass") && len(r.GetBypassActors()) == 0 {
+		return fmt.Errorf("--confirm-push-bypass only applies while organization owners can bypass the ruleset, and nobody can bypass this one; pass --owner-bypass with it")
+	}
+	return nil
 }
 
 // clean replaces control and format characters, so a stored name cannot break or reorder a line.
@@ -426,6 +443,10 @@ func rulesetText(r *code.Ruleset) string {
 	bypass := "nobody"
 	if len(r.BypassActors) > 0 {
 		bypass = "organization owners, on the record"
+		// An API from before the setting does not send it, and nothing is printed for it.
+		if r.RequirePushBypassConfirmation != nil {
+			bypass += map[bool]string{true: "; a push needs `git push -o confirm_bypass`", false: "; a push goes through without asking"}[r.GetRequirePushBypassConfirmation()]
+		}
 	}
 	fmt.Fprintf(&b, "\nBypass: %s\nRules:\n", bypass)
 	for _, rule := range r.Rules {
