@@ -13,8 +13,8 @@ import (
 
 func newQueue(o *options) *cobra.Command {
 	var base string
-	list := &cobra.Command{Use: "list", Short: "List a branch's merge queue in landing order", Args: cobra.NoArgs,
-		Long: "List the merge requests queued to land on a branch, in landing order: place in line, merge request, state, source branch, Depot CI run, the user who queued it, and the merge requests ahead that it is tested with.\nA state marked stale is merged and tested again, because the queue ahead of it changed.\nWithout --branch, lists the queue of the repository default branch. --json also includes recently finished entries.",
+	list := &cobra.Command{Use: "list", Short: "List a branch's merge queue in merge order", Args: cobra.NoArgs,
+		Long: "List the merge requests queued to merge into a branch, in merge order: place in line, merge request, state, source branch, Depot CI run, the user who queued it, and the merge requests ahead that it is tested with.\nA state marked stale is merged and tested again, because the queue ahead of it changed.\nWithout --branch, lists the queue of the repository default branch. --json also includes recently finished entries.",
 		Example: `  # List the merge queue of the default branch
   depot mr queue list
 
@@ -140,7 +140,7 @@ func (o *options) queueMerge(cmd *cobra.Command, q queueChange) error {
 			return fmt.Errorf("merge request %s is at %s, not the %s you reviewed; nothing was queued. Update your local branch and review it before retrying", mr.Id, printable(mr.HeadOid), q.head)
 		}
 		if q.baseRef != "" && mr.BaseRef != q.baseRef {
-			return fmt.Errorf("merge request %s lands on %q, not %q; nothing was queued", mr.Id, printable(mr.BaseRef), q.baseRef)
+			return fmt.Errorf("merge request %s merges into %q, not %q; nothing was queued", mr.Id, printable(mr.BaseRef), q.baseRef)
 		}
 		// The API queues only this head, and records a request to queue it later only for this head.
 		resp, err := client.EnqueueMergeQueueEntry(cmd.Context(), request(o, &code.EnqueueMergeQueueEntryRequest{RepositoryId: mr.RepositoryId, MergeRequestId: mr.Id, WhenReady: true, ExpectedHeadOid: &q.head}))
@@ -150,14 +150,21 @@ func (o *options) queueMerge(cmd *cobra.Command, q queueChange) error {
 		if err != nil {
 			return asRuleRefusal(err)
 		}
+		// The API guards the head only: an entry queued onto another branch, after a retarget, is taken back out.
+		if e := resp.Msg.Entry; e != nil && e.BaseBranch != mr.BaseRef {
+			if _, err := client.CancelMergeQueueEntry(cmd.Context(), request(o, &code.CancelMergeQueueEntryRequest{RepositoryId: mr.RepositoryId, EntryId: e.EntryId})); err != nil {
+				return fmt.Errorf("merge request %s was queued to merge into %q, not %q, and taking it back out failed (%s); run `depot mr merge --id %s --dequeue`, then review it before retrying", mr.Id, printable(e.BaseBranch), mr.BaseRef, connect.CodeOf(err), mr.Id)
+			}
+			return fmt.Errorf("merge request %s was retargeted to %q while it was being queued, so it was taken back out; review it before retrying", mr.Id, printable(e.BaseBranch))
+		}
 		if o.json {
 			return o.writeJSON(cmd, resp.Msg)
 		}
 		if resp.Msg.Entry == nil {
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s will be queued to land on %s once its rules are met\n", mr.Id, printable(mr.BaseRef))
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s will be queued to merge into %s once its rules are met\n", mr.Id, printable(mr.BaseRef))
 			return err
 		}
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "Queued %s to land on %s\n", mr.Id, printable(resp.Msg.GetEntry().GetBaseBranch()))
+		_, err = fmt.Fprintf(cmd.OutOrStdout(), "Queued %s to merge into %s\n", mr.Id, printable(resp.Msg.GetEntry().GetBaseBranch()))
 		return err
 	}
 	entry, _, err := o.queueEntry(cmd.Context(), mr)

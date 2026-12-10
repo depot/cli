@@ -96,8 +96,8 @@ func TestMergeQueueEnqueueDequeueListAndView(t *testing.T) {
 	queue := "merge --id mr_1 --queue --expected-head-oid " + head
 	for args, want := range map[string]string{
 		"merge --id mr_1 --jump":            "Moved mr_1 to the front of the main merge queue\n",
-		queue:                               "Queued mr_1 to land on main\n",
-		queue + " --expected-base-ref main": "Queued mr_1 to land on main\n",
+		queue:                               "Queued mr_1 to merge into main\n",
+		queue + " --expected-base-ref main": "Queued mr_1 to merge into main\n",
 		"merge --id mr_1 --dequeue":         "Removed mr_1 from the main merge queue\n",
 		// The place in line is the row's index, and an entry is named by its merge request where it is tested with one.
 		"queue list --branch main": "1\tmr_0\tpassed\tother\trun_1\tu_1\t-\n2\tmr_1\ttesting (stale)\tfeature\t-\tu_2\tmr_0\n",
@@ -163,15 +163,15 @@ func TestQueueRefusesAHeadNobodyReviewed(t *testing.T) {
 		t.Fatalf("branch mode took an expected head: %q %v", out, err)
 	}
 	heads = []string{local}
-	if out, err := execute(t, "merge", "--id", "mr_1", "--queue", "--expected-head-oid", local, "--expected-base-ref", "release"); err == nil || out != "" || !strings.Contains(err.Error(), `lands on "main", not "release"; nothing was queued`) || len(server.calls) != 0 {
+	if out, err := execute(t, "merge", "--id", "mr_1", "--queue", "--expected-head-oid", local, "--expected-base-ref", "release"); err == nil || out != "" || !strings.Contains(err.Error(), `merges into "main", not "release"; nothing was queued`) || len(server.calls) != 0 {
 		t.Fatalf("retargeted: %q %v, calls %v", out, err, server.calls)
 	}
 	// The API is told the reviewed head, so a push after the lookup is its refusal: nothing is queued or removed.
 	for _, tc := range []struct {
 		name, queued, head, out, refused string
 	}{
-		{name: "reviewed head", queued: local, head: local, out: "Queued mr_1 to land on main\n"},
-		{name: "request", head: local, out: "mr_1 will be queued to land on main once its rules are met\n"},
+		{name: "reviewed head", queued: local, head: local, out: "Queued mr_1 to merge into main\n"},
+		{name: "request", head: local, out: "mr_1 will be queued to merge into main once its rules are met\n"},
 		{name: "pushed after the lookup", queued: pushed, head: pushed, refused: "moved past the " + local + " you reviewed; nothing was queued"},
 		{name: "request, pushed after the lookup", head: pushed, refused: "moved past the " + local + " you reviewed; nothing was queued"},
 	} {
@@ -181,6 +181,21 @@ func TestQueueRefusesAHeadNobodyReviewed(t *testing.T) {
 		if out != tc.out || (err != nil) != refused || (tc.refused != "") != refused || strings.Join(server.calls, ",") != "enqueue "+local {
 			t.Errorf("%s: %q %v, calls %v", tc.name, out, err, server.calls)
 		}
+	}
+}
+
+// The API guards the head, not the destination: an entry on another branch than the one read is taken back out.
+func TestQueueTakesBackAnEntryOfARetargetedMergeRequest(t *testing.T) {
+	head := checkout(t)
+	mux := apiServer(t)
+	rpc(t, mux, codev1beta2connect.MergeRequestServiceGetMergeRequestProcedure, func(*code.GetMergeRequestRequest) (*code.GetMergeRequestResponse, error) {
+		return &code.GetMergeRequestResponse{MergeRequest: fixture(head)}, nil
+	})
+	server := &queueServer{queued: head, onto: "release"}
+	serveQueue(t, mux, server)
+	out, err := execute(t, "merge", "--queue")
+	if err == nil || out != "" || !strings.Contains(err.Error(), `retargeted to "release"`) || strings.Join(server.calls, ",") != "enqueue "+head+",cancel mqe_2" {
+		t.Fatalf("got %q %v, calls %v", out, err, server.calls)
 	}
 }
 
