@@ -4,6 +4,7 @@ syntax = "proto3";
 
 package depot.code.v1beta2;
 
+import "depot/code/v1beta2/merge_request.proto";
 import "depot/git/v1/storage.proto";
 import "google/protobuf/timestamp.proto";
 
@@ -39,6 +40,11 @@ service MergeQueueService {
   }
   // Returns one entry, including a finished one. Returns NotFound when the entry does not exist.
   rpc GetMergeQueueEntry(GetMergeQueueEntryRequest) returns (GetMergeQueueEntryResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // Returns a repository's merge queues: each base branch that has entries, whose rules require the queue, or whose
+  // queue was used and whose branch still exists. The default branch comes first, then the others by name.
+  rpc ListMergeQueues(ListMergeQueuesRequest) returns (ListMergeQueuesResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
 }
@@ -93,9 +99,13 @@ message MergeQueueEntry {
   // Unique identifier for the user who queued the entry.
   string enqueued_by_user_id = 12;
   // Why the entry failed. Empty unless the state is STATE_FAILED. For example, "merge_conflict", "ci_failed",
-  // "no_merge_group_workflows", "ci_not_admitted", "source_changed", or "upstream_rejected".
+  // "required_check_failed", "required_check_timeout", "rule_unmet", "no_merge_group_workflows", "ci_not_admitted",
+  // "source_changed", or "upstream_rejected".
   string failure_reason = 13;
-  // Human-readable failure detail. For a rejected mirror landing, the upstream's message.
+  // Human-readable failure detail. For "required_check_failed" and "required_check_timeout", it names the checks, for
+  // example "CI / Type-check failed while testing this change with the changes ahead of it."; for "ci_failed", the
+  // failing jobs or workflows when they are known; for "rule_unmet", the unmet rules; for a rejected mirror landing,
+  // the upstream's message.
   string failure_message = 14;
   google.protobuf.Timestamp created_at = 15;
   google.protobuf.Timestamp updated_at = 16;
@@ -103,6 +113,74 @@ message MergeQueueEntry {
   google.protobuf.Timestamp finished_at = 17;
   // Unique identifier for the queued merge request.
   string merge_request_id = 18;
+  // How many times the entry was merged. Each build is a new merge commit with its own Depot CI run.
+  uint32 build_count = 19;
+  // Who took the entry out of the queue: whoever cancelled it, or KIND_SYSTEM with `id` "merge-queue" when the queue
+  // removed it. Unset unless the state is STATE_FAILED or STATE_CANCELLED. `displayName` is empty.
+  MergeRequestActor removed_by = 20;
+  // The base branch's required Depot CI workflow and job checks on the merge commit. Set by `ListMergeQueueEntries`,
+  // for the first 100 entries it returns, and `GetMergeQueueEntry`, while the state is STATE_TESTING or STATE_PASSED
+  // and the entry has a merge commit of its own. Empty when no workflow or job check is required, or when the checks
+  // could not be read.
+  repeated RequiredCheck required_checks = 21;
+  // How many of `requiredChecks` passed.
+  uint32 required_checks_passed = 22;
+  // How many checks `requiredChecks` holds.
+  uint32 required_checks_total = 23;
+  // Workflows of the Depot CI run `ciRunId`, oldest first. Set by `ListMergeQueueEntries`, for the first 100 entries
+  // it returns, and `GetMergeQueueEntry`. Empty before the run starts its workflows, or when they could not be read.
+  repeated Workflow ci_workflows = 24;
+
+  // A check the base branch's rules require, as reported on the entry's merge commit.
+  message RequiredCheck {
+    enum Source {
+      // Never returned.
+      SOURCE_UNSPECIFIED = 0;
+      // A Depot CI workflow, named as the workflow is.
+      SOURCE_WORKFLOW = 1;
+      // A Depot CI job, named as GitHub names its check. For example, "CI / Test".
+      SOURCE_JOB = 2;
+    }
+    enum State {
+      // Never returned.
+      STATE_UNSPECIFIED = 0;
+      // Queued, or not reported yet while the entry is testing.
+      STATE_PENDING = 1;
+      STATE_RUNNING = 2;
+      STATE_PASSED = 3;
+      // Failed or was cancelled. The queue removes the entry.
+      STATE_FAILED = 4;
+      // Not reported on a passed entry's merge commit, as when it became required after the entry passed. The queue
+      // removes the entry once its run ends.
+      STATE_MISSING = 5;
+    }
+    // Name of the check, as the rule requires it.
+    string name = 1;
+    Source source = 2;
+    // Current state of the check on the merge commit.
+    State state = 3;
+  }
+
+  // A workflow of the entry's Depot CI run.
+  message Workflow {
+    enum State {
+      // Never returned.
+      STATE_UNSPECIFIED = 0;
+      STATE_QUEUED = 1;
+      STATE_RUNNING = 2;
+      STATE_PASSED = 3;
+      STATE_FAILED = 4;
+      STATE_CANCELLED = 5;
+    }
+    // Unique identifier for the workflow. Use it with `depot.ci.v1.CIService` workflow methods.
+    string workflow_id = 1;
+    // Name of the workflow, or of its file when it has none.
+    string name = 2;
+    // The workflow's run number, as `github.run_number` gives it. 0 when the workflow has none.
+    uint32 run_number = 3;
+    // Current state of the workflow.
+    State state = 4;
+  }
 }
 
 message EnqueueMergeQueueEntryRequest {
@@ -163,4 +241,27 @@ message GetMergeQueueEntryRequest {
 
 message GetMergeQueueEntryResponse {
   MergeQueueEntry entry = 1;
+}
+
+message ListMergeQueuesRequest {
+  string repository_id = 1;
+}
+
+message ListMergeQueuesResponse {
+  // Queues of the repository. Every queue with entries is listed; of the queues used before, at most 100 are read.
+  repeated MergeQueue queues = 1;
+}
+
+// A base branch's merge queue.
+message MergeQueue {
+  // Branch the queue lands on, without the "refs/heads/" prefix.
+  string base_branch = 1;
+  // How many entries are in the queue, landing ones included.
+  uint32 live_entry_count = 2;
+  // Whether an active ruleset's `merge_queue` rule covers the branch, so a change reaches it only through the queue.
+  // Rules naming the branch only by a pattern count once the queue has been used.
+  bool required = 3;
+  // Whether `EnqueueMergeQueueEntry` can queue onto the branch now: merge queues are enabled for the organization and
+  // the branch exists.
+  bool available = 4;
 }

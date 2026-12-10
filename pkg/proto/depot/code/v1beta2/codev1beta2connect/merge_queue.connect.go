@@ -50,6 +50,9 @@ const (
 	// MergeQueueServiceGetMergeQueueEntryProcedure is the fully-qualified name of the
 	// MergeQueueService's GetMergeQueueEntry RPC.
 	MergeQueueServiceGetMergeQueueEntryProcedure = "/depot.code.v1beta2.MergeQueueService/GetMergeQueueEntry"
+	// MergeQueueServiceListMergeQueuesProcedure is the fully-qualified name of the MergeQueueService's
+	// ListMergeQueues RPC.
+	MergeQueueServiceListMergeQueuesProcedure = "/depot.code.v1beta2.MergeQueueService/ListMergeQueues"
 )
 
 // MergeQueueServiceClient is a client for the depot.code.v1beta2.MergeQueueService service.
@@ -74,6 +77,9 @@ type MergeQueueServiceClient interface {
 	ListMergeQueueEntries(context.Context, *connect.Request[v1beta2.ListMergeQueueEntriesRequest]) (*connect.Response[v1beta2.ListMergeQueueEntriesResponse], error)
 	// Returns one entry, including a finished one. Returns NotFound when the entry does not exist.
 	GetMergeQueueEntry(context.Context, *connect.Request[v1beta2.GetMergeQueueEntryRequest]) (*connect.Response[v1beta2.GetMergeQueueEntryResponse], error)
+	// Returns a repository's merge queues: each base branch that has entries, whose rules require the queue, or whose
+	// queue was used and whose branch still exists. The default branch comes first, then the others by name.
+	ListMergeQueues(context.Context, *connect.Request[v1beta2.ListMergeQueuesRequest]) (*connect.Response[v1beta2.ListMergeQueuesResponse], error)
 }
 
 // NewMergeQueueServiceClient constructs a client for the depot.code.v1beta2.MergeQueueService
@@ -113,6 +119,12 @@ func NewMergeQueueServiceClient(httpClient connect.HTTPClient, baseURL string, o
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		listMergeQueues: connect.NewClient[v1beta2.ListMergeQueuesRequest, v1beta2.ListMergeQueuesResponse](
+			httpClient,
+			baseURL+MergeQueueServiceListMergeQueuesProcedure,
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -123,6 +135,7 @@ type mergeQueueServiceClient struct {
 	jumpMergeQueueEntry    *connect.Client[v1beta2.JumpMergeQueueEntryRequest, v1beta2.JumpMergeQueueEntryResponse]
 	listMergeQueueEntries  *connect.Client[v1beta2.ListMergeQueueEntriesRequest, v1beta2.ListMergeQueueEntriesResponse]
 	getMergeQueueEntry     *connect.Client[v1beta2.GetMergeQueueEntryRequest, v1beta2.GetMergeQueueEntryResponse]
+	listMergeQueues        *connect.Client[v1beta2.ListMergeQueuesRequest, v1beta2.ListMergeQueuesResponse]
 }
 
 // EnqueueMergeQueueEntry calls depot.code.v1beta2.MergeQueueService.EnqueueMergeQueueEntry.
@@ -150,6 +163,11 @@ func (c *mergeQueueServiceClient) GetMergeQueueEntry(ctx context.Context, req *c
 	return c.getMergeQueueEntry.CallUnary(ctx, req)
 }
 
+// ListMergeQueues calls depot.code.v1beta2.MergeQueueService.ListMergeQueues.
+func (c *mergeQueueServiceClient) ListMergeQueues(ctx context.Context, req *connect.Request[v1beta2.ListMergeQueuesRequest]) (*connect.Response[v1beta2.ListMergeQueuesResponse], error) {
+	return c.listMergeQueues.CallUnary(ctx, req)
+}
+
 // MergeQueueServiceHandler is an implementation of the depot.code.v1beta2.MergeQueueService
 // service.
 type MergeQueueServiceHandler interface {
@@ -173,6 +191,9 @@ type MergeQueueServiceHandler interface {
 	ListMergeQueueEntries(context.Context, *connect.Request[v1beta2.ListMergeQueueEntriesRequest]) (*connect.Response[v1beta2.ListMergeQueueEntriesResponse], error)
 	// Returns one entry, including a finished one. Returns NotFound when the entry does not exist.
 	GetMergeQueueEntry(context.Context, *connect.Request[v1beta2.GetMergeQueueEntryRequest]) (*connect.Response[v1beta2.GetMergeQueueEntryResponse], error)
+	// Returns a repository's merge queues: each base branch that has entries, whose rules require the queue, or whose
+	// queue was used and whose branch still exists. The default branch comes first, then the others by name.
+	ListMergeQueues(context.Context, *connect.Request[v1beta2.ListMergeQueuesRequest]) (*connect.Response[v1beta2.ListMergeQueuesResponse], error)
 }
 
 // NewMergeQueueServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -208,6 +229,12 @@ func NewMergeQueueServiceHandler(svc MergeQueueServiceHandler, opts ...connect.H
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	mergeQueueServiceListMergeQueuesHandler := connect.NewUnaryHandler(
+		MergeQueueServiceListMergeQueuesProcedure,
+		svc.ListMergeQueues,
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/depot.code.v1beta2.MergeQueueService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case MergeQueueServiceEnqueueMergeQueueEntryProcedure:
@@ -220,6 +247,8 @@ func NewMergeQueueServiceHandler(svc MergeQueueServiceHandler, opts ...connect.H
 			mergeQueueServiceListMergeQueueEntriesHandler.ServeHTTP(w, r)
 		case MergeQueueServiceGetMergeQueueEntryProcedure:
 			mergeQueueServiceGetMergeQueueEntryHandler.ServeHTTP(w, r)
+		case MergeQueueServiceListMergeQueuesProcedure:
+			mergeQueueServiceListMergeQueuesHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -247,4 +276,8 @@ func (UnimplementedMergeQueueServiceHandler) ListMergeQueueEntries(context.Conte
 
 func (UnimplementedMergeQueueServiceHandler) GetMergeQueueEntry(context.Context, *connect.Request[v1beta2.GetMergeQueueEntryRequest]) (*connect.Response[v1beta2.GetMergeQueueEntryResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.code.v1beta2.MergeQueueService.GetMergeQueueEntry is not implemented"))
+}
+
+func (UnimplementedMergeQueueServiceHandler) ListMergeQueues(context.Context, *connect.Request[v1beta2.ListMergeQueuesRequest]) (*connect.Response[v1beta2.ListMergeQueuesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.code.v1beta2.MergeQueueService.ListMergeQueues is not implemented"))
 }
