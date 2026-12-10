@@ -2,6 +2,7 @@ package code
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -103,6 +104,8 @@ type rulesetFlags struct {
 	methods                               []string
 	forcePush, deletion, creation, update bool
 	mergeQueue, ownerBypass, confirmPush  bool
+	queueMethod, queueStrategy            string
+	queueLimits                           [5]uint32
 }
 
 var presenceRules = []struct {
@@ -124,6 +127,41 @@ var presenceRules = []struct {
 	{"require-merge-queue", "merge_queue", "Require merges to reach the branch through the merge queue", func() *code.RulesetRule {
 		return &code.RulesetRule{Rule: &code.RulesetRule_MergeQueue{MergeQueue: &code.MergeQueueRule{}}}
 	}},
+}
+
+// queueLimits are the merge queue's numeric settings, with the API's ranges and the value an unset one takes.
+var queueLimits = []struct {
+	flag            string
+	min, max, unset uint32
+	usage           string
+	field           func(*code.MergeQueueRule) **uint32
+}{
+	{"queue-max-entries-to-build", 0, 100, 0, "How many entries the merge queue tests at once (0 to 100; 0 means no limit, the default)",
+		func(q *code.MergeQueueRule) **uint32 { return &q.MaxEntriesToBuild }},
+	{"queue-min-entries-to-merge", 0, 100, 1, "Fewest entries the merge queue merges together (0 to 100; default 1)",
+		func(q *code.MergeQueueRule) **uint32 { return &q.MinEntriesToMerge }},
+	{"queue-max-entries-to-merge", 0, 100, 0, "Most entries the merge queue merges together (0 to 100; 0 means no limit, the default)",
+		func(q *code.MergeQueueRule) **uint32 { return &q.MaxEntriesToMerge }},
+	{"queue-min-entries-to-merge-wait-minutes", 0, 360, 0, "Minutes the merge queue waits for the fewest entries before merging fewer (0 to 360; default 0)",
+		func(q *code.MergeQueueRule) **uint32 { return &q.MinEntriesToMergeWaitMinutes }},
+	{"queue-check-response-timeout-minutes", 1, 360, 60, "Minutes a required check may take on a queued entry (1 to 360; default 60)",
+		func(q *code.MergeQueueRule) **uint32 { return &q.CheckResponseTimeoutMinutes }},
+}
+
+var queueMethods = map[string]code.MergeQueueRule_MergeMethod{
+	"merge": code.MergeQueueRule_MERGE_METHOD_MERGE, "squash": code.MergeQueueRule_MERGE_METHOD_SQUASH, "rebase": code.MergeQueueRule_MERGE_METHOD_REBASE,
+}
+
+var queueStrategies = map[string]code.MergeQueueRule_GroupingStrategy{
+	"allgreen": code.MergeQueueRule_GROUPING_STRATEGY_ALLGREEN, "headgreen": code.MergeQueueRule_GROUPING_STRATEGY_HEADGREEN,
+}
+
+func queueFlags() []string {
+	names := []string{"queue-merge-method", "queue-grouping-strategy"}
+	for _, limit := range queueLimits {
+		names = append(names, limit.flag)
+	}
+	return names
 }
 
 var (
@@ -153,9 +191,14 @@ func (f *rulesetFlags) register(cmd *cobra.Command) {
 	flags.BoolVar(&f.dismissStale, "dismiss-stale-reviews", false, "Stop counting an approval when the source branch gets a new commit")
 	flags.BoolVar(&f.lastPush, "require-last-push-approval", false, "Require the newest push to be approved by someone other than its pusher")
 	flags.BoolVar(&f.threads, "require-thread-resolution", false, "Require every review thread to be resolved")
-	flags.StringArrayVar(&f.methods, "allow-merge-method", nil, "Merge method allowed (repeatable: merge, squash; every method when omitted)")
+	flags.StringArrayVar(&f.methods, "allow-merge-method", nil, "Merge method allowed (repeatable: merge, squash, rebase; every method when omitted)")
 	for _, p := range presenceRules {
 		flags.BoolVar(f.presence(p.rule), p.flag, false, p.usage)
+	}
+	flags.StringVar(&f.queueMethod, "queue-merge-method", "", "How the merge queue merges each entry (merge, squash, rebase; default merge)")
+	flags.StringVar(&f.queueStrategy, "queue-grouping-strategy", "", "Which entries of a merge queue group must pass to merge: allgreen for every entry, headgreen for only the last (default allgreen)")
+	for i, limit := range queueLimits {
+		flags.Uint32Var(&f.queueLimits[i], limit.flag, 0, limit.usage)
 	}
 }
 
@@ -189,6 +232,7 @@ func (f *rulesetFlags) changed(cmd *cobra.Command) bool {
 	for _, p := range presenceRules {
 		names = append(names, p.flag)
 	}
+	names = append(names, queueFlags()...)
 	return anyChanged(cmd, names...)
 }
 
@@ -273,7 +317,7 @@ func (f *rulesetFlags) build(cmd *cobra.Command, base *code.Ruleset) (*code.Rule
 		if !cmd.Flags().Changed(p.flag) {
 			continue
 		}
-		// A rule already there is kept as stored: the merge queue's carries settings no flag names.
+		// A rule already there is kept as stored: the merge queue's carries its settings.
 		switch {
 		case !*f.presence(p.rule):
 			r.Rules = withoutRule(r.Rules, p.rule)
@@ -281,7 +325,81 @@ func (f *rulesetFlags) build(cmd *cobra.Command, base *code.Ruleset) (*code.Rule
 			r.Rules = append(r.Rules, p.make())
 		}
 	}
+	if anyChanged(cmd, queueFlags()...) {
+		if cmd.Flags().Changed("require-merge-queue") && !f.mergeQueue {
+			return nil, fmt.Errorf("--require-merge-queue=false removes the merge queue rule, so it cannot be set with a --queue flag")
+		}
+		rule, err := f.queue(cmd, findRule(r.Rules, "merge_queue").GetMergeQueue())
+		if err != nil {
+			return nil, err
+		}
+		r.Rules = setRule(r.Rules, &code.RulesetRule{Rule: &code.RulesetRule_MergeQueue{MergeQueue: rule}})
+	}
 	return r, nil
+}
+
+// queue applies the merge queue flags that were passed and keeps every other setting as current has it. The API
+// reads a setting a save leaves out as its default, so the kept ones are sent back.
+func (f *rulesetFlags) queue(cmd *cobra.Command, current *code.MergeQueueRule) (*code.MergeQueueRule, error) {
+	rule := &code.MergeQueueRule{}
+	if current != nil {
+		rule = proto.Clone(current).(*code.MergeQueueRule)
+	}
+	flags := cmd.Flags()
+	if flags.Changed("queue-merge-method") {
+		method, ok := queueMethods[f.queueMethod]
+		if !ok {
+			return nil, fmt.Errorf("--queue-merge-method must be merge, squash or rebase")
+		}
+		rule.MergeMethod = method
+	}
+	if flags.Changed("queue-grouping-strategy") {
+		strategy, ok := queueStrategies[f.queueStrategy]
+		if !ok {
+			return nil, fmt.Errorf("--queue-grouping-strategy must be allgreen or headgreen")
+		}
+		rule.GroupingStrategy = strategy
+	}
+	for i, limit := range queueLimits {
+		if !flags.Changed(limit.flag) {
+			continue
+		}
+		if value := f.queueLimits[i]; value < limit.min || value > limit.max {
+			return nil, fmt.Errorf("--%s must be %d to %d, not %d", limit.flag, limit.min, limit.max, value)
+		}
+		*limit.field(rule) = proto.Uint32(f.queueLimits[i])
+	}
+	// Checked against the stored one when a flag names only the other; an unset fewest is 1 and an unset most is no limit.
+	fewest, most := uint32(1), rule.GetMaxEntriesToMerge()
+	if rule.MinEntriesToMerge != nil {
+		fewest = *rule.MinEntriesToMerge
+	}
+	if anyChanged(cmd, "queue-min-entries-to-merge", "queue-max-entries-to-merge") && most > 0 && fewest > most {
+		return nil, fmt.Errorf("--queue-min-entries-to-merge is %d, which is more than --queue-max-entries-to-merge, %d; the fewest entries to merge together cannot exceed the most", fewest, most)
+	}
+	return rule, nil
+}
+
+// queueMethodBlocked is the warning for a merge queue whose merge method the ruleset's review rule does not allow,
+// and for a ruleset that allows only rebase without the queue, the one thing that merges with rebase. Otherwise "".
+func queueMethodBlocked(r *code.Ruleset) string {
+	queue, allowed := findRule(r.GetRules(), "merge_queue").GetMergeQueue(), findRule(r.GetRules(), "merge_request").GetMergeRequest().GetAllowedMergeMethods()
+	if queue == nil && len(allowed) > 0 && !slices.ContainsFunc(allowed, func(m code.MergeRequestRule_MergeMethod) bool { return m != code.MergeRequestRule_MERGE_METHOD_REBASE }) {
+		return "this ruleset only allows rebase, and only the merge queue merges with rebase, so no merge request can merge; require the merge queue with --require-merge-queue or allow merge or squash"
+	}
+	if queue == nil || len(allowed) == 0 {
+		return ""
+	}
+	method := max(queue.MergeMethod, code.MergeQueueRule_MERGE_METHOD_MERGE)
+	var names []string
+	for _, a := range allowed {
+		if int32(a) == int32(method) {
+			return ""
+		}
+		names = append(names, strings.ToLower(strings.TrimPrefix(a.String(), "MERGE_METHOD_")))
+	}
+	return fmt.Sprintf("this ruleset only allows %s, so it can block merges the merge queue makes with %s; allow it with --allow-merge-method or change --queue-merge-method",
+		strings.Join(names, " and "), strings.ToLower(strings.TrimPrefix(method.String(), "MERGE_METHOD_")))
 }
 
 // checkSource is the source of a required check: one stored without a source is a workflow.
@@ -348,6 +466,9 @@ func (f *rulesetFlags) pullRequest(cmd *cobra.Command, current *code.MergeReques
 	}
 	flags := cmd.Flags()
 	if flags.Changed("required-approvals") {
+		if f.approvals > 10 {
+			return nil, fmt.Errorf("--required-approvals must be 0 to 10, not %d", f.approvals)
+		}
 		rule.RequiredApprovingReviewCount = f.approvals
 	}
 	if flags.Changed("dismiss-stale-reviews") {
@@ -379,8 +500,10 @@ func (f *rulesetFlags) pullRequest(cmd *cobra.Command, current *code.MergeReques
 				rule.AllowedMergeMethods = append(rule.AllowedMergeMethods, code.MergeRequestRule_MERGE_METHOD_MERGE)
 			case "squash":
 				rule.AllowedMergeMethods = append(rule.AllowedMergeMethods, code.MergeRequestRule_MERGE_METHOD_SQUASH)
+			case "rebase":
+				rule.AllowedMergeMethods = append(rule.AllowedMergeMethods, code.MergeRequestRule_MERGE_METHOD_REBASE)
 			default:
-				return nil, fmt.Errorf("--allow-merge-method must be merge or squash")
+				return nil, fmt.Errorf("--allow-merge-method must be merge, squash or rebase")
 			}
 		}
 	}
@@ -509,8 +632,49 @@ func ruleDetail(rule *code.RulesetRule) string {
 			parts = append(parts, "allows "+strings.ToLower(strings.TrimPrefix(method.String(), "MERGE_METHOD_")))
 		}
 	}
+	if queue := rule.GetMergeQueue(); queue != nil {
+		parts = append(parts, queueDetail(queue)...)
+	}
 	if len(parts) == 0 {
 		return ""
 	}
 	return ": " + strings.Join(parts, ", ")
+}
+
+func minutes(n uint32) string {
+	if n == 1 {
+		return "1 minute"
+	}
+	return fmt.Sprintf("%d minutes", n)
+}
+
+// queueDetail prints the merge queue's settings. One the API left out has its default, as the API reads it.
+func queueDetail(queue *code.MergeQueueRule) []string {
+	value := map[string]uint32{}
+	for _, limit := range queueLimits {
+		value[limit.flag] = limit.unset
+		if set := *limit.field(queue); set != nil {
+			value[limit.flag] = *set
+		}
+	}
+	method := "merge"
+	for name, m := range queueMethods {
+		if m == queue.MergeMethod {
+			method = name
+		}
+	}
+	parts := []string{"method " + method, "every entry must pass"}
+	if queue.GroupingStrategy == code.MergeQueueRule_GROUPING_STRATEGY_HEADGREEN {
+		parts[1] = "only the last entry of a group must pass"
+	}
+	tests, merges := "tests any number of entries at once", fmt.Sprintf("merges %d or more entries together", value["queue-min-entries-to-merge"])
+	if most := value["queue-max-entries-to-build"]; most > 0 {
+		tests = fmt.Sprintf("tests up to %d entries at once", most)
+	}
+	if most := value["queue-max-entries-to-merge"]; most > 0 {
+		merges = fmt.Sprintf("merges %d to %d entries together", value["queue-min-entries-to-merge"], most)
+	}
+	return append(parts, tests, merges,
+		fmt.Sprintf("waits %s before merging fewer", minutes(value["queue-min-entries-to-merge-wait-minutes"])),
+		fmt.Sprintf("a required check may take %s", minutes(value["queue-check-response-timeout-minutes"])))
 }
