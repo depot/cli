@@ -194,8 +194,14 @@ func (o *options) confirmQueued(cmd *cobra.Command, mr *code.MergeRequest, entry
 		case now.MergeRequest.QueueWhenReady != nil:
 			undo.MergeRequestId, queued, onto = mr.Id, now.MergeRequest.HeadOid, now.MergeRequest.BaseRef
 		default:
-			if entry, _, err = o.queueEntry(cmd.Context(), now.MergeRequest); err != nil {
-				return nil, fmt.Errorf("merge request %s could not be confirmed queued at the %s you reviewed: %w; check `depot mr view --id %s` before retrying", mr.Id, head, err, mr.Id)
+			// The entry is in the queue of the branch the merge request had then, which a retarget since has changed.
+			for i, onto := range []string{base, now.MergeRequest.BaseRef} {
+				if entry != nil || (i > 0 && onto == base) {
+					break
+				}
+				if entry, _, err = o.queueEntry(cmd.Context(), &code.MergeRequest{Id: mr.Id, RepositoryId: mr.RepositoryId, BaseRef: onto}); err != nil {
+					return nil, fmt.Errorf("merge request %s could not be confirmed queued at the %s you reviewed: %w; check `depot mr view --id %s` before retrying", mr.Id, head, err, mr.Id)
+				}
 			}
 			if entry == nil {
 				return nil, fmt.Errorf("the request to queue merge request %s was cleared while it was being recorded, as a push to its branch does; nothing is queued. Review its head before retrying", mr.Id)

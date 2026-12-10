@@ -59,10 +59,11 @@ func serveQueue(t *testing.T, mux *http.ServeMux, s *queueServer) {
 		return &code.JumpMergeQueueEntryResponse{Entry: &code.MergeQueueEntry{BaseBranch: "main"}}, nil
 	})
 	rpc(t, mux, codev1beta2connect.MergeQueueServiceListMergeQueueEntriesProcedure, func(req *code.ListMergeQueueEntriesRequest) (*code.ListMergeQueueEntriesResponse, error) {
-		if req.RepositoryId != "repo" || req.BaseBranch != "main" {
+		if req.RepositoryId != "repo" || (req.BaseBranch != "main" && req.BaseBranch != "release") {
 			t.Errorf("wrong list: %v", req)
 		}
-		if s.list == nil {
+		s.calls = append(s.calls, "list "+req.BaseBranch)
+		if s.list == nil || req.BaseBranch != s.list.Entries[len(s.list.Entries)-1].BaseBranch {
 			return &code.ListMergeQueueEntriesResponse{}, nil
 		}
 		return s.list, nil
@@ -126,8 +127,9 @@ func TestQueueRefusesAHeadNobodyReviewed(t *testing.T) {
 	local := checkout(t)
 	mux := apiServer(t)
 	pushed := strings.Repeat("b", 40)
-	// heads are the heads the next lookups report, the last one repeating; waiting marks a request to queue it later.
-	heads, waiting := []string{pushed}, false
+	// heads are the heads the next lookups report, the last one repeating; waiting marks a request to queue it later,
+	// and moved is the branch every lookup after the first reports it retargeted to.
+	heads, waiting, moved, reads := []string{pushed}, false, "", 0
 	rpc(t, mux, codev1beta2connect.MergeRequestServiceGetMergeRequestProcedure, func(*code.GetMergeRequestRequest) (*code.GetMergeRequestResponse, error) {
 		mr := fixture(heads[0])
 		if len(heads) > 1 {
@@ -135,6 +137,9 @@ func TestQueueRefusesAHeadNobodyReviewed(t *testing.T) {
 		}
 		if waiting {
 			mr.QueueWhenReady = &code.QueueWhenReady{}
+		}
+		if reads++; reads > 1 && moved != "" {
+			mr.BaseRef = moved
 		}
 		return &code.GetMergeRequestResponse{MergeRequest: mr}, nil
 	})
@@ -166,6 +171,7 @@ func TestQueueRefusesAHeadNobodyReviewed(t *testing.T) {
 		heads              []string
 		waiting            bool
 		list               *code.ListMergeQueueEntriesResponse
+		moved              string
 		out, refused, want string
 	}{
 		{name: "reviewed head", queued: local, onto: "main", out: "Queued mr_1 to land on main\n", want: "enqueue"},
@@ -175,11 +181,13 @@ func TestQueueRefusesAHeadNobodyReviewed(t *testing.T) {
 		// The same for a request to queue it once its rules are met, which may have become an entry by now.
 		{name: "request", waiting: true, out: "mr_1 will be queued to land on main once its rules are met\n", want: "enqueue"},
 		{name: "raced request", waiting: true, heads: []string{local, pushed}, refused: "moved past the " + local, want: "enqueue,cancel mr_1"},
-		{name: "request became an entry", list: entry(local, "main"), out: "Queued mr_1 to land on main\n", want: "enqueue"},
-		{name: "raced request became an entry", list: entry(pushed, "main"), refused: "moved past the " + local, want: "enqueue,cancel mqe_9"},
-		{name: "request cleared by a push", refused: "nothing is queued", want: "enqueue"},
+		{name: "request became an entry", list: entry(local, "main"), out: "Queued mr_1 to land on main\n", want: "enqueue,list main"},
+		{name: "request became an entry, then retargeted", list: entry(local, "main"), moved: "release", out: "Queued mr_1 to land on main\n", want: "enqueue,list main"},
+		{name: "request retargeted, then became an entry", list: entry(local, "release"), moved: "release", refused: `retargeted from "main"`, want: "enqueue,list main,list release,cancel mqe_9"},
+		{name: "raced request became an entry", list: entry(pushed, "main"), refused: "moved past the " + local, want: "enqueue,list main,cancel mqe_9"},
+		{name: "request cleared by a push", refused: "nothing is queued", want: "enqueue,list main"},
 	} {
-		server.queued, server.onto, server.list, server.calls, waiting, heads = tc.queued, tc.onto, tc.list, nil, tc.waiting, []string{local}
+		server.queued, server.onto, server.list, server.calls, waiting, heads, moved, reads = tc.queued, tc.onto, tc.list, nil, tc.waiting, []string{local}, tc.moved, 0
 		if tc.heads != nil {
 			heads = tc.heads
 		}
