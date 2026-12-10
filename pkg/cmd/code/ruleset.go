@@ -427,11 +427,14 @@ func (o *rulesetOptions) saved(cmd *cobra.Command, response proto.Message, r *co
 		}
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: %s\n", text)
 	}
+	if err := o.write(cmd, response, fmt.Sprintf("%s ruleset %s\n%s", verb, clean(r.Id), rulesetText(r))); err != nil {
+		return err
+	}
 	// The API always sends the setting back, so a response without it is from an API that dropped it.
 	if cmd.Flags().Changed("confirm-push-bypass") && r.RequirePushBypassConfirmation == nil {
-		return fmt.Errorf("this API does not store --confirm-push-bypass, so that setting was not saved; the rest of ruleset %s was", clean(r.Id))
+		return fmt.Errorf("ruleset %s was saved, but without --confirm-push-bypass: this API does not store that setting; do not run the command again", clean(r.Id))
 	}
-	return o.write(cmd, response, fmt.Sprintf("%s ruleset %s\n%s", verb, clean(r.Id), rulesetText(r)))
+	return nil
 }
 
 func newRulesetDelete() *cobra.Command {

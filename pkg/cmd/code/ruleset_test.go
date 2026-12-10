@@ -778,8 +778,12 @@ func TestRulesetPushConfirmationIsSentOnlyWhenNamed(t *testing.T) {
 	if out, err = ruleset(t, "create", "--name", "Older", "--block-push"); err != nil || !strings.Contains(out, "Bypass: organization owners, on the record\nRules:") {
 		t.Fatalf("an API without the setting: %q %v", out, err)
 	}
-	if out, err = ruleset(t, "edit", "rs_3", "--confirm-push-bypass"); err == nil || !strings.Contains(err.Error(), "this API does not store --confirm-push-bypass") {
-		t.Fatalf("an API without the setting took the flag: %q %v", out, err)
+	// The save happened, so the ruleset is printed, and the error says the setting alone was not stored.
+	for _, args := range [][]string{{"edit", "rs_3", "--confirm-push-bypass"}, {"create", "--name", "Older too", "--block-push", "--confirm-push-bypass=false"}} {
+		writes = s.writes
+		if out, err = ruleset(t, args...); err == nil || !strings.Contains(err.Error(), "was saved, but without --confirm-push-bypass") || !strings.Contains(out, "d ruleset rs_") || s.writes != writes+1 {
+			t.Fatalf("%v on an API without the setting: %q %v", args, out, err)
+		}
 	}
 
 	for _, command := range []string{"create", "edit"} {
