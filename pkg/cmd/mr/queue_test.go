@@ -175,7 +175,7 @@ func TestQueueRefusesAHeadNobodyReviewed(t *testing.T) {
 		// The same for a request to queue it once its rules are met, which may have become an entry by now.
 		{name: "request", waiting: true, out: "mr_1 will be queued to land on main once its rules are met\n", want: "enqueue"},
 		{name: "raced request", waiting: true, heads: []string{local, pushed}, refused: "moved past the " + local, want: "enqueue,cancel mr_1"},
-		{name: "request became an entry", list: entry(local, "main"), out: "mr_1 will be queued to land on main once its rules are met\n", want: "enqueue"},
+		{name: "request became an entry", list: entry(local, "main"), out: "Queued mr_1 to land on main\n", want: "enqueue"},
 		{name: "raced request became an entry", list: entry(pushed, "main"), refused: "moved past the " + local, want: "enqueue,cancel mqe_9"},
 		{name: "request cleared by a push", refused: "nothing is queued", want: "enqueue"},
 	} {
