@@ -45,6 +45,7 @@ func (s *rulesetAPI) storeConfirmation(saved, before *code.Ruleset) {
 		s.confirm = fmt.Sprint(saved.GetRequirePushBypassConfirmation())
 	}
 	if !s.options {
+		saved.RequirePushBypassConfirmation = nil
 		return
 	}
 	if saved.RequirePushBypassConfirmation == nil && before != nil {
@@ -776,6 +777,9 @@ func TestRulesetPushConfirmationIsSentOnlyWhenNamed(t *testing.T) {
 	s.options = false
 	if out, err = ruleset(t, "create", "--name", "Older", "--block-push"); err != nil || !strings.Contains(out, "Bypass: organization owners, on the record\nRules:") {
 		t.Fatalf("an API without the setting: %q %v", out, err)
+	}
+	if out, err = ruleset(t, "edit", "rs_3", "--confirm-push-bypass"); err == nil || !strings.Contains(err.Error(), "this API does not store --confirm-push-bypass") {
+		t.Fatalf("an API without the setting took the flag: %q %v", out, err)
 	}
 
 	for _, command := range []string{"create", "edit"} {
