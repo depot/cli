@@ -65,7 +65,7 @@ message Ruleset {
   Enforcement enforcement = 5;
   // Branches the ruleset applies to.
   RulesetConditions conditions = 6;
-  // Who may go past the rules. Each use is recorded.
+  // Who may go past the rules. Each use is recorded. Leave empty and nobody may, organization owners included.
   repeated RulesetBypassActor bypass_actors = 7;
   // Rules of the ruleset. At most one rule of each type.
   repeated RulesetRule rules = 8;
@@ -73,6 +73,12 @@ message Ruleset {
   google.protobuf.Timestamp created_at = 9;
   // Time of the last change. Set by the server.
   google.protobuf.Timestamp updated_at = 10;
+  // Whether a `git push` that goes past this ruleset must be confirmed with `git push -o confirm_bypass`. A push
+  // without the option is refused, with a message that gives the command. Only pushes are affected: a merge through
+  // the API is confirmed with `bypass_rules`. The setting belongs to the bypass actors, so a ruleset with none
+  // stores nothing and reads true. Always set in a response. On an update, leave unset to keep the stored value; a
+  // new ruleset stores true.
+  optional bool require_push_bypass_confirmation = 11;
 }
 
 message RulesetConditions {

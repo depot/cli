@@ -33,10 +33,32 @@ type rulesetAPI struct {
 	options bool
 	// sent is the review rule as the last save sent it.
 	sent *code.MergeRequestRule
+	// confirm is the push confirmation as the last save sent it: "unsent", "true" or "false".
+	confirm string
+}
+
+// storeConfirmation stores the push confirmation as the API does: with the owners' bypass, on unless a save or the
+// stored ruleset turned it off.
+func (s *rulesetAPI) storeConfirmation(saved, before *code.Ruleset) {
+	s.confirm = "unsent"
+	if saved.RequirePushBypassConfirmation != nil {
+		s.confirm = fmt.Sprint(saved.GetRequirePushBypassConfirmation())
+	}
+	if !s.options {
+		saved.RequirePushBypassConfirmation = nil
+		return
+	}
+	if saved.RequirePushBypassConfirmation == nil && before != nil {
+		saved.RequirePushBypassConfirmation = before.RequirePushBypassConfirmation
+	}
+	if saved.RequirePushBypassConfirmation == nil || len(saved.BypassActors) == 0 {
+		saved.RequirePushBypassConfirmation = proto.Bool(true)
+	}
 }
 
 // storeOptions fills the approval options a save left out, from the stored rule or with the defaults of a new one.
 func (s *rulesetAPI) storeOptions(saved, before *code.Ruleset) {
+	s.storeConfirmation(saved, before)
 	rule := findRule(saved.Rules, "merge_request").GetMergeRequest()
 	s.sent = proto.Clone(rule).(*code.MergeRequestRule)
 	if !s.options || rule == nil {
@@ -646,5 +668,128 @@ func TestRulesetRequireMergeQueueKeepsItsSettings(t *testing.T) {
 	}
 	if out, err := ruleset(t, "edit", "rs_1", "--require-merge-queue=false"); err != nil || len(s.rulesets[0].Rules) != 1 || ruleType(s.rulesets[0].Rules[0]) != "deletion" {
 		t.Fatalf("remove: %q %v", out, err)
+	}
+}
+
+// The push confirmation is sent only when named: the API turns it on for a new ruleset and keeps what an update
+// leaves out, and stores it only while organization owners can bypass.
+func TestRulesetPushConfirmationIsSentOnlyWhenNamed(t *testing.T) {
+	s := newRulesetAPI(t)
+	s.options = true
+	const on, off = "Bypass: organization owners, on the record; a push needs `git push -o confirm_bypass`\n", "Bypass: organization owners, on the record; a push goes through without asking\n"
+	for _, c := range []struct {
+		args       []string
+		sent, text string
+	}{
+		{nil, "unsent", on},
+		{[]string{"--confirm-push-bypass"}, "true", on},
+		{[]string{"--confirm-push-bypass=false"}, "false", off},
+		{[]string{"--confirm-push-bypass=false", "--owner-bypass"}, "false", off},
+		{[]string{"--owner-bypass=false"}, "unsent", "Bypass: nobody\n"},
+	} {
+		if out, err := ruleset(t, append([]string{"create", "--name", "Pushes", "--block-push"}, c.args...)...); err != nil || s.confirm != c.sent || !strings.Contains(out, c.text) {
+			t.Fatalf("create %v sent %q, want %q: %q %v", c.args, s.confirm, c.sent, out, err)
+		}
+	}
+
+	// rs_3 has it off. view prints that, in text and as the API names it in JSON.
+	out, err := ruleset(t, "view", "rs_3")
+	if err != nil || !strings.Contains(out, off) {
+		t.Fatalf("view: %q %v", out, err)
+	}
+	viewed, err := ruleset(t, "view", "rs_3", "--output", "json")
+	if err != nil || !strings.Contains(viewed, `"requirePushBypassConfirmation":`) || !strings.Contains(strings.Join(strings.Fields(viewed), " "), `"requirePushBypassConfirmation": false`) {
+		t.Fatalf("view as JSON: %q %v", viewed, err)
+	}
+
+	// An edit that does not name it sends nothing and the stored value stays; one that names it sends that value.
+	for _, c := range []struct {
+		args       []string
+		sent, text string
+	}{
+		{[]string{"--name", "Renamed"}, "unsent", off},
+		{[]string{"--owner-bypass"}, "unsent", off},
+		{[]string{"--confirm-push-bypass"}, "true", on},
+		{[]string{"--block-deletion"}, "unsent", on},
+		{[]string{"--confirm-push-bypass=false", "--name", "Quiet"}, "false", off},
+	} {
+		if out, err = ruleset(t, append([]string{"edit", "rs_3"}, c.args...)...); err != nil || s.confirm != c.sent || !strings.Contains(out, c.text) {
+			t.Fatalf("edit %v sent %q, want %q: %q %v", c.args, s.confirm, c.sent, out, err)
+		}
+	}
+
+	// A file sends the value it holds, a file without one sends none, and the flag applies on top of either.
+	write := func(body string) string {
+		file := filepath.Join(t.TempDir(), "ruleset.json")
+		if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+	before := proto.Clone(s.rulesets[2]).(*code.Ruleset)
+	if viewed, err = ruleset(t, "view", "rs_3", "--output", "json"); err != nil {
+		t.Fatal(err)
+	}
+	if out, err = ruleset(t, "edit", "rs_3", "--file", write(viewed)); err != nil || s.confirm != "false" || !strings.Contains(out, off) || !proto.Equal(s.rulesets[2], before) {
+		t.Fatalf("edit from view's JSON sent %q: %q %v, stored %v, want %v", s.confirm, out, err, s.rulesets[2], before)
+	}
+	const bare = `{"name":"From a file","bypassActors":[{"actorType":"ACTOR_TYPE_ORGANIZATION_ADMIN","bypassMode":"BYPASS_MODE_ALWAYS"}],"rules":[{"update":{}}]}`
+	for _, c := range []struct {
+		command    []string
+		flag       string
+		sent, text string
+	}{
+		{[]string{"edit", "rs_3"}, "", "unsent", off},
+		{[]string{"edit", "rs_3"}, "--confirm-push-bypass", "true", on},
+		{[]string{"create"}, "", "unsent", on},
+		{[]string{"create"}, "--confirm-push-bypass=false", "false", off},
+	} {
+		args := append(c.command, "--file", write(bare))
+		if c.flag != "" {
+			args = append(args, c.flag)
+		}
+		if out, err = ruleset(t, args...); err != nil || s.confirm != c.sent || !strings.Contains(out, c.text) {
+			t.Fatalf("%v from a file with %q sent %q, want %q: %q %v", c.command, c.flag, s.confirm, c.sent, out, err)
+		}
+	}
+	if out, err = ruleset(t, "create", "--file", write(viewed), "--name", "Copy"); err != nil || s.confirm != "false" || !strings.Contains(out, off) {
+		t.Fatalf("create from view's JSON sent %q: %q %v", s.confirm, out, err)
+	}
+
+	// The setting is the owners' bypass's: naming it where nobody can bypass is refused, and nothing is saved.
+	writes := s.writes
+	const nobody = `{"name":"Nobody","rules":[{"update":{}}]}`
+	for _, args := range [][]string{
+		{"create", "--name", "Closed", "--block-push", "--owner-bypass=false", "--confirm-push-bypass=false"},
+		{"create", "--name", "Closed", "--block-push", "--owner-bypass=false", "--confirm-push-bypass"},
+		{"edit", "rs_3", "--owner-bypass=false", "--confirm-push-bypass=false"},
+		{"edit", "rs_3", "--owner-bypass=false", "--confirm-push-bypass"},
+		{"edit", "rs_5", "--confirm-push-bypass=false"},
+		{"edit", "rs_3", "--file", write(nobody), "--confirm-push-bypass=false"},
+		{"create", "--file", write(nobody), "--confirm-push-bypass"},
+	} {
+		if out, err = ruleset(t, args...); err == nil || !strings.Contains(err.Error(), "--confirm-push-bypass only applies while organization owners can bypass the ruleset") || s.writes != writes {
+			t.Fatalf("%v: %q %v, %d writes", args, out, err, s.writes-writes)
+		}
+	}
+
+	// An API from before the setting sends none, and view says nothing about it.
+	s.options = false
+	if out, err = ruleset(t, "create", "--name", "Older", "--block-push"); err != nil || !strings.Contains(out, "Bypass: organization owners, on the record\nRules:") {
+		t.Fatalf("an API without the setting: %q %v", out, err)
+	}
+	// The save happened, so the ruleset is printed, and the error says the setting alone was not stored.
+	for _, args := range [][]string{{"edit", "rs_3", "--confirm-push-bypass"}, {"create", "--name", "Older too", "--block-push", "--confirm-push-bypass=false"}} {
+		writes = s.writes
+		if out, err = ruleset(t, args...); err == nil || !strings.Contains(err.Error(), "was saved, but without --confirm-push-bypass") || !strings.Contains(out, "d ruleset rs_") || s.writes != writes+1 {
+			t.Fatalf("%v on an API without the setting: %q %v", args, out, err)
+		}
+	}
+
+	for _, command := range []string{"create", "edit"} {
+		help, err := execute(t, "ruleset", command, "--help")
+		if err != nil || !strings.Contains(help, "--confirm-push-bypass ") || !strings.Contains(help, "--confirm-push-bypass=false\n") {
+			t.Fatalf("%s --help does not list --confirm-push-bypass and an example of turning it off: %v\n%s", command, err, help)
+		}
 	}
 }
