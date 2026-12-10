@@ -145,7 +145,7 @@ func (o *options) queueMerge(cmd *cobra.Command, q queueChange) error {
 		if err != nil {
 			return asRuleRefusal(err)
 		}
-		if err := o.confirmQueued(cmd, mr, resp.Msg.Entry, q.head); err != nil {
+		if err := o.confirmQueued(cmd, mr, resp.Msg.Entry, q.head, mr.BaseRef); err != nil {
 			return err
 		}
 		if o.json {
@@ -177,25 +177,41 @@ func (o *options) queueMerge(cmd *cobra.Command, q queueChange) error {
 	return err
 }
 
-// confirmQueued takes the merge request back out of the queue when the commit queued is not head, the one the caller
-// reviewed: the API queues the head it sees, and a push can land between the lookup and the enqueue.
-// With no entry the API recorded a request to queue the head once its rules are met, so the head is read again.
-func (o *options) confirmQueued(cmd *cobra.Command, mr *code.MergeRequest, entry *code.MergeQueueEntry, head string) error {
-	queued := hexOID(entry.GetSourceOid())
-	undo := &code.CancelMergeQueueEntryRequest{RepositoryId: mr.RepositoryId, EntryId: entry.GetEntryId()}
+// confirmQueued takes the merge request back out of the queue when what was queued is not the head the caller
+// reviewed, or lands on another branch than base: the API queues what it sees, and a push or a retarget can land
+// between the lookup and the enqueue.
+// With no entry the API recorded a request to queue the merge request once its rules are met, which a later push
+// clears (QueueWhenReady). By now that request may already have become an entry, so both are looked for.
+func (o *options) confirmQueued(cmd *cobra.Command, mr *code.MergeRequest, entry *code.MergeQueueEntry, head, base string) error {
+	undo := &code.CancelMergeQueueEntryRequest{RepositoryId: mr.RepositoryId}
+	queued, onto := "", ""
 	if entry == nil {
-		undo.MergeRequestId = mr.Id
 		now, err := o.fetch(cmd, &code.GetMergeRequestRequest{Lookup: &code.GetMergeRequestRequest_MergeRequestId{MergeRequestId: mr.Id}})
-		if err == nil {
-			queued = now.MergeRequest.HeadOid
+		switch {
+		case err != nil:
+			undo.MergeRequestId = mr.Id
+		case now.MergeRequest.QueueWhenReady != nil:
+			undo.MergeRequestId, queued, onto = mr.Id, now.MergeRequest.HeadOid, now.MergeRequest.BaseRef
+		default:
+			if entry, _, err = o.queueEntry(cmd.Context(), now.MergeRequest); err != nil {
+				return fmt.Errorf("merge request %s could not be confirmed queued at the %s you reviewed: %w; check `depot mr view --id %s` before retrying", mr.Id, head, err, mr.Id)
+			}
+			if entry == nil {
+				return fmt.Errorf("the request to queue merge request %s was cleared while it was being recorded, as a push to its branch does; nothing is queued. Review its head before retrying", mr.Id)
+			}
 		}
 	}
-	if queued == head {
+	if entry != nil {
+		undo.EntryId, queued, onto = entry.EntryId, hexOID(entry.SourceOid), entry.BaseBranch
+	}
+	if queued == head && onto == base {
 		return nil
 	}
-	remove := fmt.Sprintf("`depot mr merge --id %s --dequeue`", mr.Id)
 	if _, err := api.NewMergeQueueClient().CancelMergeQueueEntry(cmd.Context(), request(o, undo)); err != nil {
-		return fmt.Errorf("merge request %s could not be confirmed queued at the %s you reviewed, and taking it back out failed (%s); run %s, then review its head before retrying", mr.Id, head, connect.CodeOf(err), remove)
+		return fmt.Errorf("merge request %s could not be confirmed queued at the %s you reviewed to land on %q, and taking it back out failed (%s); run `depot mr merge --id %s --dequeue`, then review it before retrying", mr.Id, head, base, connect.CodeOf(err), mr.Id)
+	}
+	if queued == head {
+		return fmt.Errorf("merge request %s was retargeted from %q while it was being queued, so it was taken back out; review it before retrying", mr.Id, base)
 	}
 	return fmt.Errorf("merge request %s moved past the %s you reviewed while it was being queued, so it was taken back out; update your local branch and review it before retrying", mr.Id, head)
 }
@@ -210,7 +226,13 @@ func (o *options) queueLine(cmd *cobra.Command, mr *code.MergeRequest) string {
 	if err != nil && !api.Unserved(err) {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Merge queue could not be read: %v\n", err)
 	}
-	if err != nil || entry == nil {
+	if err != nil {
+		return ""
+	}
+	if entry == nil {
+		if mr.QueueWhenReady != nil {
+			return "Queue: will be queued once its rules are met\n"
+		}
 		return ""
 	}
 	return fmt.Sprintf("Queue: %s, position %d\n", label(entry.State, "STATE_"), place)

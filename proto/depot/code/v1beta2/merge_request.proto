@@ -123,6 +123,23 @@ message MergeRequest {
   bool head_branch_deleted = 16;
   // Tip of `baseRef` when `headOid` was last recorded. Empty for merge requests opened before this was tracked.
   string base_oid = 17;
+  // Counts up per repository from 1, like a GitHub pull request number, and never changes.
+  uint32 number = 18;
+  // Set while a member's request to queue this merge request once it can be merged waits
+  // (`MergeQueueService.EnqueueMergeQueueEntry` with `whenReady`). `readiness` says what it waits for.
+  QueueWhenReady queue_when_ready = 19;
+  // Whether the merge request is in a merge queue now (`MergeQueueService`). Set by `ListMergeRequests` and
+  // `GetMergeRequest`; other methods leave it false. Always false when merge queues are not enabled for the
+  // organization, and for an app without the `merge_queues:read` permission.
+  bool queued = 20;
+}
+
+// A member's request to queue a merge request once its rules are met. A push to its head branch, closing it, or
+// `MergeQueueService.CancelMergeQueueEntry` with `mergeRequestId` clears it.
+message QueueWhenReady {
+  // The member it will be queued as.
+  MergeRequestActor requested_by = 1;
+  google.protobuf.Timestamp requested_at = 2;
 }
 
 // One move of a merge request's head, oldest first in `GetMergeRequest`.

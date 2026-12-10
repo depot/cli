@@ -25,10 +25,12 @@ func oid(t *testing.T, head string) *gitv1.ObjectId {
 }
 
 // queueServer serves the merge queue of mr_1. queued is the commit an enqueue reports, "" for a request to queue the
-// merge request once its rules are met; the calls are recorded by name.
+// merge request once its rules are met; onto is the branch its entry lands on, and list the queue. The calls are
+// recorded by name.
 type queueServer struct {
-	queued string
-	calls  []string
+	queued, onto string
+	list         *code.ListMergeQueueEntriesResponse
+	calls        []string
 }
 
 func serveQueue(t *testing.T, mux *http.ServeMux, s *queueServer) {
@@ -41,7 +43,7 @@ func serveQueue(t *testing.T, mux *http.ServeMux, s *queueServer) {
 		if s.queued == "" {
 			return &code.EnqueueMergeQueueEntryResponse{}, nil
 		}
-		return &code.EnqueueMergeQueueEntryResponse{Entry: &code.MergeQueueEntry{EntryId: "mqe_2", BaseBranch: "main", SourceOid: oid(t, s.queued)}}, nil
+		return &code.EnqueueMergeQueueEntryResponse{Entry: &code.MergeQueueEntry{EntryId: "mqe_2", BaseBranch: s.onto, SourceOid: oid(t, s.queued)}}, nil
 	})
 	rpc(t, mux, codev1beta2connect.MergeQueueServiceCancelMergeQueueEntryProcedure, func(req *code.CancelMergeQueueEntryRequest) (*code.CancelMergeQueueEntryResponse, error) {
 		if req.RepositoryId != "repo" || (req.EntryId == "") == (req.MergeRequestId == "") {
@@ -55,6 +57,15 @@ func serveQueue(t *testing.T, mux *http.ServeMux, s *queueServer) {
 			t.Errorf("wrong jump: %v", req)
 		}
 		return &code.JumpMergeQueueEntryResponse{Entry: &code.MergeQueueEntry{BaseBranch: "main"}}, nil
+	})
+	rpc(t, mux, codev1beta2connect.MergeQueueServiceListMergeQueueEntriesProcedure, func(req *code.ListMergeQueueEntriesRequest) (*code.ListMergeQueueEntriesResponse, error) {
+		if req.RepositoryId != "repo" || req.BaseBranch != "main" {
+			t.Errorf("wrong list: %v", req)
+		}
+		if s.list == nil {
+			return &code.ListMergeQueueEntriesResponse{}, nil
+		}
+		return s.list, nil
 	})
 }
 
@@ -75,14 +86,8 @@ func TestMergeQueueEnqueueDequeueListAndView(t *testing.T) {
 		return &code.GetMergeRequestResponse{MergeRequest: fixture(head)}, nil
 	})
 	mux.Handle(codev1beta2connect.MergeRequestReviewServiceListReviewsProcedure, http.NotFoundHandler())
-	server := &queueServer{queued: head}
+	server := &queueServer{queued: head, onto: "main", list: queueEntries()}
 	serveQueue(t, mux, server)
-	rpc(t, mux, codev1beta2connect.MergeQueueServiceListMergeQueueEntriesProcedure, func(req *code.ListMergeQueueEntriesRequest) (*code.ListMergeQueueEntriesResponse, error) {
-		if req.RepositoryId != "repo" || req.BaseBranch != "main" {
-			t.Errorf("wrong list: %v", req)
-		}
-		return queueEntries(), nil
-	})
 	queue := "merge --id mr_1 --queue --expected-head-oid " + head
 	for args, want := range map[string]string{
 		"merge --id mr_1 --jump":            "Moved mr_1 to the front of the main merge queue\n",
@@ -121,16 +126,19 @@ func TestQueueRefusesAHeadNobodyReviewed(t *testing.T) {
 	local := checkout(t)
 	mux := apiServer(t)
 	pushed := strings.Repeat("b", 40)
-	// heads are the heads the next lookups report; the last one repeats.
-	heads := []string{pushed}
+	// heads are the heads the next lookups report, the last one repeating; waiting marks a request to queue it later.
+	heads, waiting := []string{pushed}, false
 	rpc(t, mux, codev1beta2connect.MergeRequestServiceGetMergeRequestProcedure, func(*code.GetMergeRequestRequest) (*code.GetMergeRequestResponse, error) {
-		head := heads[0]
+		mr := fixture(heads[0])
 		if len(heads) > 1 {
 			heads = heads[1:]
 		}
-		return &code.GetMergeRequestResponse{MergeRequest: fixture(head)}, nil
+		if waiting {
+			mr.QueueWhenReady = &code.QueueWhenReady{}
+		}
+		return &code.GetMergeRequestResponse{MergeRequest: mr}, nil
 	})
-	server := &queueServer{queued: pushed}
+	server := &queueServer{queued: pushed, onto: "main"}
 	serveQueue(t, mux, server)
 	for _, args := range [][]string{
 		{"merge", "--queue"},
@@ -149,24 +157,37 @@ func TestQueueRefusesAHeadNobodyReviewed(t *testing.T) {
 	if out, err := execute(t, "merge", "--id", "mr_1", "--queue", "--expected-head-oid", local, "--expected-base-ref", "release"); err == nil || out != "" || !strings.Contains(err.Error(), `lands on "main", not "release"; nothing was queued`) || len(server.calls) != 0 {
 		t.Fatalf("retargeted: %q %v, calls %v", out, err, server.calls)
 	}
-	// A push between the lookup and the enqueue: the entry holds the pushed commit, so it is taken back out.
-	out, err := execute(t, "merge", "--queue")
-	if err == nil || out != "" || !strings.Contains(err.Error(), "so it was taken back out") || strings.Join(server.calls, ",") != "enqueue,cancel mqe_2" {
-		t.Fatalf("raced entry: %q %v, calls %v", out, err, server.calls)
+	entry := func(head, onto string) *code.ListMergeQueueEntriesResponse {
+		return &code.ListMergeQueueEntriesResponse{Entries: []*code.MergeQueueEntry{{EntryId: "mqe_9", MergeRequestId: "mr_1", SourceOid: oid(t, head), BaseBranch: onto}}}
 	}
-	// The same race for a request to queue it once its rules are met, which the push is seen to have moved.
-	server.queued, server.calls, heads = "", nil, []string{local, pushed}
-	out, err = execute(t, "merge", "--queue")
-	if err == nil || out != "" || !strings.Contains(err.Error(), "so it was taken back out") || strings.Join(server.calls, ",") != "enqueue,cancel mr_1" {
-		t.Fatalf("raced request: %q %v, calls %v", out, err, server.calls)
-	}
-	server.calls, heads = nil, []string{local}
-	if out, err = execute(t, "merge", "--queue"); err != nil || out != "mr_1 will be queued to land on main once its rules are met\n" || strings.Join(server.calls, ",") != "enqueue" {
-		t.Fatalf("request at the reviewed head: %q %v, calls %v", out, err, server.calls)
-	}
-	server.queued, server.calls = local, nil
-	if out, err = execute(t, "merge", "--queue"); err != nil || out != "Queued mr_1 to land on main\n" || strings.Join(server.calls, ",") != "enqueue" {
-		t.Fatalf("reviewed head: %q %v, calls %v", out, err, server.calls)
+	for _, tc := range []struct {
+		name               string
+		queued, onto       string
+		heads              []string
+		waiting            bool
+		list               *code.ListMergeQueueEntriesResponse
+		out, refused, want string
+	}{
+		{name: "reviewed head", queued: local, onto: "main", out: "Queued mr_1 to land on main\n", want: "enqueue"},
+		// A push or a retarget between the lookup and the enqueue: the entry is taken back out.
+		{name: "raced entry", queued: pushed, onto: "main", refused: "moved past the " + local, want: "enqueue,cancel mqe_2"},
+		{name: "retargeted entry", queued: local, onto: "release", refused: `retargeted from "main"`, want: "enqueue,cancel mqe_2"},
+		// The same for a request to queue it once its rules are met, which may have become an entry by now.
+		{name: "request", waiting: true, out: "mr_1 will be queued to land on main once its rules are met\n", want: "enqueue"},
+		{name: "raced request", waiting: true, heads: []string{local, pushed}, refused: "moved past the " + local, want: "enqueue,cancel mr_1"},
+		{name: "request became an entry", list: entry(local, "main"), out: "mr_1 will be queued to land on main once its rules are met\n", want: "enqueue"},
+		{name: "raced request became an entry", list: entry(pushed, "main"), refused: "moved past the " + local, want: "enqueue,cancel mqe_9"},
+		{name: "request cleared by a push", refused: "nothing is queued", want: "enqueue"},
+	} {
+		server.queued, server.onto, server.list, server.calls, waiting, heads = tc.queued, tc.onto, tc.list, nil, tc.waiting, []string{local}
+		if tc.heads != nil {
+			heads = tc.heads
+		}
+		out, err := execute(t, "merge", "--queue")
+		refused := err != nil && tc.refused != "" && strings.Contains(err.Error(), tc.refused)
+		if out != tc.out || (err != nil) != refused || (tc.refused != "") != refused || strings.Join(server.calls, ",") != tc.want {
+			t.Errorf("%s: %q %v, calls %v", tc.name, out, err, server.calls)
+		}
 	}
 }
 
@@ -237,5 +258,22 @@ func TestViewSurvivesAMergeQueueThatCannotBeRead(t *testing.T) {
 	slow = stall
 	if out, notes := view(); out != want || !strings.HasPrefix(notes, "Merge queue could not be read: ") {
 		t.Fatalf("stalled: %q, notes %q", out, notes)
+	}
+}
+
+func TestViewShowsARequestToQueueOnceRulesAreMet(t *testing.T) {
+	head := checkout(t)
+	mux := apiServer(t)
+	rpc(t, mux, codev1beta2connect.MergeRequestServiceGetMergeRequestProcedure, func(*code.GetMergeRequestRequest) (*code.GetMergeRequestResponse, error) {
+		mr := fixture(head)
+		mr.QueueWhenReady = &code.QueueWhenReady{RequestedBy: &code.MergeRequestActor{Kind: code.MergeRequestActor_KIND_USER, Id: "u_1"}}
+		return &code.GetMergeRequestResponse{MergeRequest: mr}, nil
+	})
+	serveQueue(t, mux, &queueServer{})
+	if out, err := execute(t, "view"); err != nil || !strings.Contains(out, "\nQueue: will be queued once its rules are met\n") {
+		t.Fatalf("got %q %v", out, err)
+	}
+	if out, err := execute(t, "view", "--json"); err != nil || !strings.Contains(out, `"queueWhenReady"`) {
+		t.Fatalf("--json lost the request: %q %v", out, err)
 	}
 }
