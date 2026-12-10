@@ -13,8 +13,8 @@ import (
 
 func newQueue(o *options) *cobra.Command {
 	var base string
-	list := &cobra.Command{Use: "list", Short: "List a branch's merge queue in landing order", Args: cobra.NoArgs,
-		Long: "List the merge requests queued to land on a branch, in landing order: place in line, merge request, state, source branch, Depot CI run, the user who queued it, and the merge requests ahead that it is tested with.\nA state marked stale is merged and tested again, because the queue ahead of it changed.\nWithout --branch, lists the queue of the repository default branch. --json also includes recently finished entries.",
+	list := &cobra.Command{Use: "list", Short: "List a branch's merge queue in merge order", Args: cobra.NoArgs,
+		Long: "List the merge requests queued to merge into a branch, in merge order: place in line, merge request, state, source branch, Depot CI run, the user who queued it, and the merge requests ahead that it is tested with.\nA state marked stale is merged and tested again, because the queue ahead of it changed.\nWithout --branch, lists the queue of the repository default branch. --json also includes recently finished entries.",
 		Example: `  # List the merge queue of the default branch
   depot mr queue list
 
@@ -100,7 +100,8 @@ func (o *options) defaultBranch(cmd *cobra.Command) (string, error) {
 type queueChange struct {
 	id, name      string
 	dequeue, jump bool
-	// head is the commit the caller reviewed and baseRef the destination they expect, checked before queueing.
+	// head is the commit the caller reviewed, the only one the API is asked to queue; baseRef is the destination they
+	// expect, checked before queueing.
 	head, baseRef string
 }
 
@@ -139,23 +140,43 @@ func (o *options) queueMerge(cmd *cobra.Command, q queueChange) error {
 			return fmt.Errorf("merge request %s is at %s, not the %s you reviewed; nothing was queued. Update your local branch and review it before retrying", mr.Id, printable(mr.HeadOid), q.head)
 		}
 		if q.baseRef != "" && mr.BaseRef != q.baseRef {
-			return fmt.Errorf("merge request %s lands on %q, not %q; nothing was queued", mr.Id, printable(mr.BaseRef), q.baseRef)
+			return fmt.Errorf("merge request %s merges into %q, not %q; nothing was queued", mr.Id, printable(mr.BaseRef), q.baseRef)
 		}
-		resp, err := client.EnqueueMergeQueueEntry(cmd.Context(), request(o, &code.EnqueueMergeQueueEntryRequest{RepositoryId: mr.RepositoryId, MergeRequestId: mr.Id, WhenReady: true}))
+		// The API queues only this head, and records a request to queue it later only for this head.
+		resp, err := client.EnqueueMergeQueueEntry(cmd.Context(), request(o, &code.EnqueueMergeQueueEntryRequest{RepositoryId: mr.RepositoryId, MergeRequestId: mr.Id, WhenReady: true, ExpectedHeadOid: &q.head}))
+		if connect.CodeOf(err) == connect.CodeAborted {
+			return fmt.Errorf("merge request %s moved past the %s you reviewed; nothing was queued. Update your local branch and review it before retrying: %w", mr.Id, q.head, err)
+		}
 		if err != nil {
 			return asRuleRefusal(err)
 		}
-		if resp.Msg.Entry, err = o.confirmQueued(cmd, mr, resp.Msg.Entry, q.head, mr.BaseRef); err != nil {
-			return err
+		// The API guards the head only (DEP-10055): an entry or a request for another branch, after a retarget, is undone.
+		onto, undo := "", &code.CancelMergeQueueEntryRequest{RepositoryId: mr.RepositoryId, MergeRequestId: mr.Id}
+		if e := resp.Msg.Entry; e != nil {
+			onto, undo.EntryId, undo.MergeRequestId = e.BaseBranch, e.EntryId, ""
+		} else if now, err := o.fetch(cmd, &code.GetMergeRequestRequest{Lookup: &code.GetMergeRequestRequest_MergeRequestId{MergeRequestId: mr.Id}}); err == nil {
+			onto = now.MergeRequest.BaseRef
+			if onto != mr.BaseRef && now.MergeRequest.QueueWhenReady == nil {
+				// The rules were met meanwhile and the request became an entry, which only its own id removes.
+				if e, _, _ := o.queueEntry(cmd.Context(), now.MergeRequest); e != nil {
+					undo.EntryId, undo.MergeRequestId = e.EntryId, ""
+				}
+			}
+		}
+		if onto != mr.BaseRef {
+			if _, err := client.CancelMergeQueueEntry(cmd.Context(), request(o, undo)); err != nil {
+				return fmt.Errorf("merge request %s could not be confirmed to merge into %q (now %q), and taking it back out failed (%s); run `depot mr merge --id %s --dequeue`, then review it before retrying", mr.Id, mr.BaseRef, printable(onto), connect.CodeOf(err), mr.Id)
+			}
+			return fmt.Errorf("merge request %s could not be confirmed to merge into %q (now %q), so it was taken back out; review it before retrying", mr.Id, mr.BaseRef, printable(onto))
 		}
 		if o.json {
 			return o.writeJSON(cmd, resp.Msg)
 		}
 		if resp.Msg.Entry == nil {
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s will be queued to land on %s once its rules are met\n", mr.Id, printable(mr.BaseRef))
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s will be queued to merge into %s once its rules are met\n", mr.Id, printable(mr.BaseRef))
 			return err
 		}
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "Queued %s to land on %s\n", mr.Id, printable(resp.Msg.GetEntry().GetBaseBranch()))
+		_, err = fmt.Fprintf(cmd.OutOrStdout(), "Queued %s to merge into %s\n", mr.Id, printable(resp.Msg.GetEntry().GetBaseBranch()))
 		return err
 	}
 	entry, _, err := o.queueEntry(cmd.Context(), mr)
@@ -175,52 +196,6 @@ func (o *options) queueMerge(cmd *cobra.Command, q queueChange) error {
 	}
 	_, err = fmt.Fprintf(cmd.OutOrStdout(), "Removed %s from the %s merge queue\n", mr.Id, printable(mr.BaseRef))
 	return err
-}
-
-// confirmQueued takes the merge request back out of the queue when what was queued is not the head the caller
-// reviewed, or lands on another branch than base: the API queues what it sees, and a push or a retarget can land
-// between the lookup and the enqueue.
-// With no entry the API recorded a request to queue the merge request once its rules are met, which a later push
-// clears (QueueWhenReady). By now that request may already have become an entry, so both are looked for, and the
-// entry found is returned.
-func (o *options) confirmQueued(cmd *cobra.Command, mr *code.MergeRequest, entry *code.MergeQueueEntry, head, base string) (*code.MergeQueueEntry, error) {
-	undo := &code.CancelMergeQueueEntryRequest{RepositoryId: mr.RepositoryId}
-	queued, onto := "", ""
-	if entry == nil {
-		now, err := o.fetch(cmd, &code.GetMergeRequestRequest{Lookup: &code.GetMergeRequestRequest_MergeRequestId{MergeRequestId: mr.Id}})
-		switch {
-		case err != nil:
-			undo.MergeRequestId = mr.Id
-		case now.MergeRequest.QueueWhenReady != nil:
-			undo.MergeRequestId, queued, onto = mr.Id, now.MergeRequest.HeadOid, now.MergeRequest.BaseRef
-		default:
-			// The entry is in the queue of the branch the merge request had then, which a retarget since has changed.
-			for i, onto := range []string{base, now.MergeRequest.BaseRef} {
-				if entry != nil || (i > 0 && onto == base) {
-					break
-				}
-				if entry, _, err = o.queueEntry(cmd.Context(), &code.MergeRequest{Id: mr.Id, RepositoryId: mr.RepositoryId, BaseRef: onto}); err != nil {
-					return nil, fmt.Errorf("merge request %s could not be confirmed queued at the %s you reviewed: %w; check `depot mr view --id %s` before retrying", mr.Id, head, err, mr.Id)
-				}
-			}
-			if entry == nil {
-				return nil, fmt.Errorf("the request to queue merge request %s was cleared while it was being recorded, as a push to its branch does; nothing is queued. Review its head before retrying", mr.Id)
-			}
-		}
-	}
-	if entry != nil {
-		undo.EntryId, queued, onto = entry.EntryId, hexOID(entry.SourceOid), entry.BaseBranch
-	}
-	if queued == head && onto == base {
-		return entry, nil
-	}
-	if _, err := api.NewMergeQueueClient().CancelMergeQueueEntry(cmd.Context(), request(o, undo)); err != nil {
-		return nil, fmt.Errorf("merge request %s could not be confirmed queued at the %s you reviewed to land on %q, and taking it back out failed (%s); run `depot mr merge --id %s --dequeue`, then review it before retrying", mr.Id, head, base, connect.CodeOf(err), mr.Id)
-	}
-	if queued == head {
-		return nil, fmt.Errorf("merge request %s was retargeted from %q while it was being queued, so it was taken back out; review it before retrying", mr.Id, base)
-	}
-	return nil, fmt.Errorf("merge request %s moved past the %s you reviewed while it was being queued, so it was taken back out; update your local branch and review it before retrying", mr.Id, head)
 }
 
 // queueLine is the merge queue line of `depot mr view`, empty when the merge request is not queued.

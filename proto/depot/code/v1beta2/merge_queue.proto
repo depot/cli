@@ -222,6 +222,10 @@ message EnqueueMergeQueueEntryRequest {
   // When only the merge request's rules are unmet, wait for them and queue it then (`MergeRequest.queueWhenReady`),
   // as GitHub's "Merge when ready" does. Only for a user credential.
   bool when_ready = 3;
+  // Expected head commit of the merge request, as a lowercase hexadecimal SHA-1 or SHA-256 object ID: the commit
+  // that was reviewed. A mismatch returns Aborted and queues nothing, nor records a `whenReady` request. Leave unset
+  // to queue the head observed by the server.
+  optional string expected_head_oid = 4;
 }
 
 message EnqueueMergeQueueEntryResponse {
