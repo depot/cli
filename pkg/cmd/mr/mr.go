@@ -503,9 +503,7 @@ func newView(o *options) *cobra.Command {
 			}
 			queued := ""
 			if response.MergeRequest.State == code.MergeRequest_STATE_OPEN {
-				if entry, position, err := o.queueEntry(cmd, response.MergeRequest); err == nil && entry != nil {
-					queued = fmt.Sprintf("Queue: %s, position %d\n", label(entry.State, "STATE_"), position)
-				}
+				queued = o.queueLine(cmd, response.MergeRequest)
 			}
 			return writeView(cmd, response, o.standings(cmd, response.MergeRequest.Id), o.webURL(cmd, response.MergeRequest), queued)
 		},

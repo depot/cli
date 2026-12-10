@@ -130,6 +130,38 @@ message MergeQueueEntry {
   // Workflows of the Depot CI run `ciRunId`, oldest first. Set by `ListMergeQueueEntries`, for the first 100 entries
   // it returns, and `GetMergeQueueEntry`. Empty before the run starts its workflows, or when they could not be read.
   repeated Workflow ci_workflows = 24;
+  // The entries ahead whose changes the entry's current merge commit was built on, in landing order: the entries it
+  // is tested with and would land with or after. Empty when it was built on the base branch alone, has no merge
+  // commit yet, or sits on an entry that has left the queue. Set by `ListMergeQueueEntries` and `GetMergeQueueEntry`
+  // for unfinished entries.
+  repeated string tested_with_entry_ids = 30;
+  // Whether the entry's current merge commit no longer sits on the queue ahead of it, so the queue will merge and
+  // test it again: the base branch moved outside the queue, or an entry ahead failed, was removed or was rebuilt.
+  // False for an entry not merged yet, and for an entry in STATE_LANDING; when the base branch moves away from a
+  // landing, the entries behind it are stale. Set by `ListMergeQueueEntries` and `GetMergeQueueEntry` for unfinished
+  // entries; false when the base branch could not be read.
+  bool stale = 31;
+  // The checks that failed the entry, for the failure reasons "required_check_failed", "required_check_timeout" and
+  // "ci_failed". Read from the merge commit's checks as they stand now, for the first 100 entries of a list. Empty
+  // when no check is to blame or they could not be read; `failureMessage` still says why.
+  repeated FailedCheck failed_checks = 32;
+
+  // A check that failed an entry.
+  message FailedCheck {
+    enum Reason {
+      // Never returned.
+      REASON_UNSPECIFIED = 0;
+      // The check failed or was cancelled.
+      REASON_FAILED = 1;
+      // A required check did not report within the queue's check timeout.
+      REASON_TIMED_OUT = 2;
+      // A required check's workflow did not run on "merge_group" for the base branch.
+      REASON_DID_NOT_RUN = 3;
+    }
+    // Name of the check: a required check as the rule names it, or a failed job or workflow of the run.
+    string name = 1;
+    Reason reason = 2;
+  }
 
   // A check the base branch's rules require, as reported on the entry's merge commit.
   message RequiredCheck {

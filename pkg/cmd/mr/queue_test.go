@@ -1,40 +1,53 @@
 package mr
 
 import (
+	"bytes"
+	"encoding/hex"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
+	"connectrpc.com/connect"
 	code "github.com/depot/cli/pkg/proto/depot/code/v1beta2"
 	"github.com/depot/cli/pkg/proto/depot/code/v1beta2/codev1beta2connect"
+	gitv1 "github.com/depot/cli/pkg/proto/depot/git/v1"
 )
 
-func TestMergeQueueEnqueueDequeueListAndView(t *testing.T) {
-	t.Chdir(t.TempDir())
-	mux := apiServer(t)
-	rpc(t, mux, codev1beta2connect.MergeRequestServiceGetMergeRequestProcedure, func(*code.GetMergeRequestRequest) (*code.GetMergeRequestResponse, error) {
-		return &code.GetMergeRequestResponse{MergeRequest: fixture("abc")}, nil
-	})
-	mux.Handle(codev1beta2connect.MergeRequestReviewServiceListReviewsProcedure, http.NotFoundHandler())
+func oid(t *testing.T, head string) *gitv1.ObjectId {
+	t.Helper()
+	b, err := hex.DecodeString(head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &gitv1.ObjectId{Value: &gitv1.ObjectId_Sha1{Sha1: b}}
+}
+
+// queueServer serves the merge queue of mr_1. queued is the commit an enqueue reports, "" for a request to queue the
+// merge request once its rules are met; the calls are recorded by name.
+type queueServer struct {
+	queued string
+	calls  []string
+}
+
+func serveQueue(t *testing.T, mux *http.ServeMux, s *queueServer) {
+	t.Helper()
 	rpc(t, mux, codev1beta2connect.MergeQueueServiceEnqueueMergeQueueEntryProcedure, func(req *code.EnqueueMergeQueueEntryRequest) (*code.EnqueueMergeQueueEntryResponse, error) {
 		if req.RepositoryId != "repo" || req.MergeRequestId != "mr_1" || !req.WhenReady {
 			t.Errorf("wrong enqueue: %v", req)
 		}
-		return &code.EnqueueMergeQueueEntryResponse{Entry: &code.MergeQueueEntry{EntryId: "mqe_2", BaseBranch: "main"}}, nil
-	})
-	rpc(t, mux, codev1beta2connect.MergeQueueServiceListMergeQueueEntriesProcedure, func(req *code.ListMergeQueueEntriesRequest) (*code.ListMergeQueueEntriesResponse, error) {
-		if req.RepositoryId != "repo" || req.BaseBranch != "main" {
-			t.Errorf("wrong list: %v", req)
+		s.calls = append(s.calls, "enqueue")
+		if s.queued == "" {
+			return &code.EnqueueMergeQueueEntryResponse{}, nil
 		}
-		return &code.ListMergeQueueEntriesResponse{Entries: []*code.MergeQueueEntry{
-			{EntryId: "mqe_1", MergeRequestId: "mr_0", State: code.MergeQueueEntry_STATE_PASSED, SourceBranch: "other", CiRunId: "run_1", EnqueuedByUserId: "u_1"},
-			{EntryId: "mqe_2", MergeRequestId: "mr_1", State: code.MergeQueueEntry_STATE_QUEUED, SourceBranch: "feature", EnqueuedByUserId: "u_2", BaseBranch: "main"},
-		}}, nil
+		return &code.EnqueueMergeQueueEntryResponse{Entry: &code.MergeQueueEntry{EntryId: "mqe_2", BaseBranch: "main", SourceOid: oid(t, s.queued)}}, nil
 	})
 	rpc(t, mux, codev1beta2connect.MergeQueueServiceCancelMergeQueueEntryProcedure, func(req *code.CancelMergeQueueEntryRequest) (*code.CancelMergeQueueEntryResponse, error) {
-		if req.RepositoryId != "repo" || req.EntryId != "mqe_2" || req.MergeRequestId != "" {
+		if req.RepositoryId != "repo" || (req.EntryId == "") == (req.MergeRequestId == "") {
 			t.Errorf("wrong cancel: %v", req)
 		}
+		s.calls = append(s.calls, "cancel "+req.EntryId+req.MergeRequestId)
 		return &code.CancelMergeQueueEntryResponse{}, nil
 	})
 	rpc(t, mux, codev1beta2connect.MergeQueueServiceJumpMergeQueueEntryProcedure, func(req *code.JumpMergeQueueEntryRequest) (*code.JumpMergeQueueEntryResponse, error) {
@@ -43,21 +56,186 @@ func TestMergeQueueEnqueueDequeueListAndView(t *testing.T) {
 		}
 		return &code.JumpMergeQueueEntryResponse{Entry: &code.MergeQueueEntry{BaseBranch: "main"}}, nil
 	})
+}
+
+func queueEntries() *code.ListMergeQueueEntriesResponse {
+	return &code.ListMergeQueueEntriesResponse{Entries: []*code.MergeQueueEntry{
+		{EntryId: "mqe_1", MergeRequestId: "mr_0", State: code.MergeQueueEntry_STATE_PASSED, SourceBranch: "other", CiRunId: "run_1", EnqueuedByUserId: "u_1", Position: 40},
+		{EntryId: "mqe_2", MergeRequestId: "mr_1", State: code.MergeQueueEntry_STATE_TESTING, SourceBranch: "feature", EnqueuedByUserId: "u_2", BaseBranch: "main", Position: 70,
+			TestedWithEntryIds: []string{"mqe_1"}, Stale: true},
+	}, RecentEntries: []*code.MergeQueueEntry{{EntryId: "mqe_0", State: code.MergeQueueEntry_STATE_FAILED,
+		FailedChecks: []*code.MergeQueueEntry_FailedCheck{{Name: "CI / Test", Reason: code.MergeQueueEntry_FailedCheck_REASON_TIMED_OUT}}}}}
+}
+
+func TestMergeQueueEnqueueDequeueListAndView(t *testing.T) {
+	t.Chdir(t.TempDir())
+	mux := apiServer(t)
+	head := strings.Repeat("a", 40)
+	rpc(t, mux, codev1beta2connect.MergeRequestServiceGetMergeRequestProcedure, func(*code.GetMergeRequestRequest) (*code.GetMergeRequestResponse, error) {
+		return &code.GetMergeRequestResponse{MergeRequest: fixture(head)}, nil
+	})
+	mux.Handle(codev1beta2connect.MergeRequestReviewServiceListReviewsProcedure, http.NotFoundHandler())
+	server := &queueServer{queued: head}
+	serveQueue(t, mux, server)
+	rpc(t, mux, codev1beta2connect.MergeQueueServiceListMergeQueueEntriesProcedure, func(req *code.ListMergeQueueEntriesRequest) (*code.ListMergeQueueEntriesResponse, error) {
+		if req.RepositoryId != "repo" || req.BaseBranch != "main" {
+			t.Errorf("wrong list: %v", req)
+		}
+		return queueEntries(), nil
+	})
+	queue := "merge --id mr_1 --queue --expected-head-oid " + head
 	for args, want := range map[string]string{
-		"merge --id mr_1 --jump":           "Moved mr_1 to the front of the main merge queue\n",
-		"merge --id mr_1 --queue":          "Queued mr_1 to land on main\n",
-		"merge --id mr_1 --dequeue":        "Removed mr_1 from the main merge queue\n",
-		"queue list --branch main":         "1\tmr_0\tpassed\tother\trun_1\tu_1\n2\tmr_1\tqueued\tfeature\t-\tu_2\n",
-		"view --id mr_1":                   "Queue: queued, position 2\n",
-		"merge --id mr_1 --queue --squash": "",
+		"merge --id mr_1 --jump":            "Moved mr_1 to the front of the main merge queue\n",
+		queue:                               "Queued mr_1 to land on main\n",
+		queue + " --expected-base-ref main": "Queued mr_1 to land on main\n",
+		"merge --id mr_1 --dequeue":         "Removed mr_1 from the main merge queue\n",
+		// The place in line is the row's index, and an entry is named by its merge request where it is tested with one.
+		"queue list --branch main": "1\tmr_0\tpassed\tother\trun_1\tu_1\t-\n2\tmr_1\ttesting (stale)\tfeature\t-\tu_2\tmr_0\n",
+		"view --id mr_1":           "Queue: testing, position 2\n",
 	} {
-		out, err := execute(t, strings.Fields(args)...)
-		if want == "" {
-			if err == nil || !strings.Contains(err.Error(), "--squash does not apply") {
-				t.Errorf("%s: %q %v", args, out, err)
-			}
-		} else if err != nil || !strings.Contains(out, want) {
+		if out, err := execute(t, strings.Fields(args)...); err != nil || !strings.Contains(out, want) {
 			t.Errorf("%s: %q %v", args, out, err)
 		}
+	}
+	out, err := execute(t, "queue", "list", "--branch", "main", "--json")
+	for _, want := range []string{`"position": 70`, `"testedWithEntryIds"`, `"stale": true`, `"failedChecks"`, `"REASON_TIMED_OUT"`} {
+		if err != nil || !strings.Contains(out, want) {
+			t.Errorf("--json lost %s: %q %v", want, out, err)
+		}
+	}
+	for args, want := range map[string]string{
+		queue + " --squash":                                     "--squash does not apply to --queue",
+		"merge --id mr_1 --queue":                               "--id with --queue requires --expected-head-oid",
+		"merge --id mr_1 --queue --expected-head-oid HEAD":      "must be a lowercase hexadecimal",
+		"merge --id mr_1 --dequeue --expected-head-oid " + head: "--expected-head-oid does not apply to --dequeue or --jump",
+		"merge --id mr_1 --jump --expected-base-ref main":       "--expected-base-ref does not apply to --dequeue or --jump",
+	} {
+		if out, err := execute(t, strings.Fields(args)...); err == nil || !strings.Contains(err.Error(), want) || out != "" {
+			t.Errorf("%s: %q %v", args, out, err)
+		}
+	}
+}
+
+// A merge request whose head is not the reviewed one is not queued, as a direct merge refuses it.
+func TestQueueRefusesAHeadNobodyReviewed(t *testing.T) {
+	local := checkout(t)
+	mux := apiServer(t)
+	pushed := strings.Repeat("b", 40)
+	// heads are the heads the next lookups report; the last one repeats.
+	heads := []string{pushed}
+	rpc(t, mux, codev1beta2connect.MergeRequestServiceGetMergeRequestProcedure, func(*code.GetMergeRequestRequest) (*code.GetMergeRequestResponse, error) {
+		head := heads[0]
+		if len(heads) > 1 {
+			heads = heads[1:]
+		}
+		return &code.GetMergeRequestResponse{MergeRequest: fixture(head)}, nil
+	})
+	server := &queueServer{queued: pushed}
+	serveQueue(t, mux, server)
+	for _, args := range [][]string{
+		{"merge", "--queue"},
+		{"merge", "feature", "--queue"},
+		{"merge", "--id", "mr_1", "--queue", "--expected-head-oid", local},
+	} {
+		out, err := execute(t, args...)
+		if err == nil || out != "" || !strings.Contains(err.Error(), "is at "+pushed+", not the "+local+" you reviewed; nothing was queued") || len(server.calls) != 0 {
+			t.Fatalf("%v: %q %v, calls %v", args, out, err, server.calls)
+		}
+	}
+	if out, err := execute(t, "merge", "--queue", "--expected-head-oid", local); err == nil || out != "" || !strings.Contains(err.Error(), "requires --id") {
+		t.Fatalf("branch mode took an expected head: %q %v", out, err)
+	}
+	heads = []string{local}
+	if out, err := execute(t, "merge", "--id", "mr_1", "--queue", "--expected-head-oid", local, "--expected-base-ref", "release"); err == nil || out != "" || !strings.Contains(err.Error(), `lands on "main", not "release"; nothing was queued`) || len(server.calls) != 0 {
+		t.Fatalf("retargeted: %q %v, calls %v", out, err, server.calls)
+	}
+	// A push between the lookup and the enqueue: the entry holds the pushed commit, so it is taken back out.
+	out, err := execute(t, "merge", "--queue")
+	if err == nil || out != "" || !strings.Contains(err.Error(), "so it was taken back out") || strings.Join(server.calls, ",") != "enqueue,cancel mqe_2" {
+		t.Fatalf("raced entry: %q %v, calls %v", out, err, server.calls)
+	}
+	// The same race for a request to queue it once its rules are met, which the push is seen to have moved.
+	server.queued, server.calls, heads = "", nil, []string{local, pushed}
+	out, err = execute(t, "merge", "--queue")
+	if err == nil || out != "" || !strings.Contains(err.Error(), "so it was taken back out") || strings.Join(server.calls, ",") != "enqueue,cancel mr_1" {
+		t.Fatalf("raced request: %q %v, calls %v", out, err, server.calls)
+	}
+	server.calls, heads = nil, []string{local}
+	if out, err = execute(t, "merge", "--queue"); err != nil || out != "mr_1 will be queued to land on main once its rules are met\n" || strings.Join(server.calls, ",") != "enqueue" {
+		t.Fatalf("request at the reviewed head: %q %v, calls %v", out, err, server.calls)
+	}
+	server.queued, server.calls = local, nil
+	if out, err = execute(t, "merge", "--queue"); err != nil || out != "Queued mr_1 to land on main\n" || strings.Join(server.calls, ",") != "enqueue" {
+		t.Fatalf("reviewed head: %q %v, calls %v", out, err, server.calls)
+	}
+}
+
+// With --repo and no organization selected, as in a CI job, the default branch is still found.
+func TestQueueListFindsTheDefaultBranchWithNoOrganization(t *testing.T) {
+	t.Chdir(t.TempDir())
+	mux := apiServer(t)
+	orgless(t, mux, codev1beta2connect.CodeServiceGetRepositoryProcedure, func(req *code.GetRepositoryRequest) (*code.GetRepositoryResponse, error) {
+		if req.GetRepositoryId() != "repo" {
+			t.Errorf("wrong repository lookup: %v", req)
+		}
+		return &code.GetRepositoryResponse{Repository: &code.Repository{RepositoryId: "repo", Name: "widgets", DefaultBranch: "trunk"}}, nil
+	})
+	orgless(t, mux, codev1beta2connect.MergeQueueServiceListMergeQueueEntriesProcedure, func(req *code.ListMergeQueueEntriesRequest) (*code.ListMergeQueueEntriesResponse, error) {
+		if req.RepositoryId != "repo" || req.BaseBranch != "trunk" {
+			t.Errorf("wrong list: %v", req)
+		}
+		return queueEntries(), nil
+	})
+	if out, err := executeInJob(t, "queue", "list", "--repo", "repo"); err != nil || !strings.HasPrefix(out, "1\tmr_0\tpassed") {
+		t.Fatalf("got %q %v", out, err)
+	}
+}
+
+// The queue read of view is optional: only an API without merge queues is passed over in silence.
+func TestViewSurvivesAMergeQueueThatCannotBeRead(t *testing.T) {
+	head := checkout(t)
+	mux := apiServer(t)
+	rpc(t, mux, codev1beta2connect.MergeRequestServiceGetMergeRequestProcedure, func(*code.GetMergeRequestRequest) (*code.GetMergeRequestResponse, error) {
+		return &code.GetMergeRequestResponse{MergeRequest: fixture(head)}, nil
+	})
+	mux.Handle(codev1beta2connect.MergeRequestReviewServiceListReviewsProcedure, http.NotFoundHandler())
+	var refusal connect.Code
+	var slow chan struct{}
+	rpc(t, mux, codev1beta2connect.MergeQueueServiceListMergeQueueEntriesProcedure, func(*code.ListMergeQueueEntriesRequest) (*code.ListMergeQueueEntriesResponse, error) {
+		if slow != nil {
+			<-slow
+		}
+		return nil, connect.NewError(refusal, errors.New("refused"))
+	})
+	view := func() (string, string) {
+		t.Helper()
+		cmd := NewCmdMR()
+		cmd.SilenceErrors, cmd.SilenceUsage = true, true
+		var out, notes bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(&notes)
+		cmd.SetArgs([]string{"view", "--repo", "repo", "--org", "test-org", "--token", "local-test-token"})
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("view failed: %v", err)
+		}
+		return out.String(), notes.String()
+	}
+	want := "mr_1: Test change\nState: open\nHead: feature (" + head + ")\nBase: main\n" + linkLine("mr_1") + "\nDescription\n"
+	refusal = connect.CodeUnimplemented
+	if out, notes := view(); out != want || notes != "" {
+		t.Fatalf("no merge queue API: %q, notes %q", out, notes)
+	}
+	refusal = connect.CodeUnavailable
+	if out, notes := view(); out != want || notes != "Merge queue could not be read: unavailable: refused\n" {
+		t.Fatalf("unavailable: %q, notes %q", out, notes)
+	}
+	// A read that never answers is given up on.
+	standingsTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { standingsTimeout = 10 * time.Second })
+	stall := make(chan struct{})
+	t.Cleanup(func() { close(stall) })
+	slow = stall
+	if out, notes := view(); out != want || !strings.HasPrefix(notes, "Merge queue could not be read: ") {
+		t.Fatalf("stalled: %q, notes %q", out, notes)
 	}
 }
