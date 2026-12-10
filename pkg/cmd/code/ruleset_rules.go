@@ -138,11 +138,11 @@ var queueLimits = []struct {
 }{
 	{"queue-max-entries-to-build", 0, 100, 0, "How many entries the merge queue tests at once (0 to 100; 0 means no limit, the default)",
 		func(q *code.MergeQueueRule) **uint32 { return &q.MaxEntriesToBuild }},
-	{"queue-min-entries-to-merge", 0, 100, 1, "Fewest entries the merge queue lands together (0 to 100; default 1)",
+	{"queue-min-entries-to-merge", 0, 100, 1, "Fewest entries the merge queue merges together (0 to 100; default 1)",
 		func(q *code.MergeQueueRule) **uint32 { return &q.MinEntriesToMerge }},
-	{"queue-max-entries-to-merge", 0, 100, 0, "Most entries the merge queue lands together (0 to 100; 0 means no limit, the default)",
+	{"queue-max-entries-to-merge", 0, 100, 0, "Most entries the merge queue merges together (0 to 100; 0 means no limit, the default)",
 		func(q *code.MergeQueueRule) **uint32 { return &q.MaxEntriesToMerge }},
-	{"queue-min-entries-to-merge-wait-minutes", 0, 360, 0, "Minutes the merge queue waits for the fewest entries before landing fewer (0 to 360; default 0)",
+	{"queue-min-entries-to-merge-wait-minutes", 0, 360, 0, "Minutes the merge queue waits for the fewest entries before merging fewer (0 to 360; default 0)",
 		func(q *code.MergeQueueRule) **uint32 { return &q.MinEntriesToMergeWaitMinutes }},
 	{"queue-check-response-timeout-minutes", 1, 360, 60, "Minutes a required check may take on a queued entry (1 to 360; default 60)",
 		func(q *code.MergeQueueRule) **uint32 { return &q.CheckResponseTimeoutMinutes }},
@@ -196,7 +196,7 @@ func (f *rulesetFlags) register(cmd *cobra.Command) {
 		flags.BoolVar(f.presence(p.rule), p.flag, false, p.usage)
 	}
 	flags.StringVar(&f.queueMethod, "queue-merge-method", "", "How the merge queue merges each entry (merge, squash, rebase; default merge)")
-	flags.StringVar(&f.queueStrategy, "queue-grouping-strategy", "", "Which entries of a merge queue group must pass to land: allgreen for every entry, headgreen for only the last (default allgreen)")
+	flags.StringVar(&f.queueStrategy, "queue-grouping-strategy", "", "Which entries of a merge queue group must pass to merge: allgreen for every entry, headgreen for only the last (default allgreen)")
 	for i, limit := range queueLimits {
 		flags.Uint32Var(&f.queueLimits[i], limit.flag, 0, limit.usage)
 	}
@@ -375,17 +375,17 @@ func (f *rulesetFlags) queue(cmd *cobra.Command, current *code.MergeQueueRule) (
 		fewest = *rule.MinEntriesToMerge
 	}
 	if anyChanged(cmd, "queue-min-entries-to-merge", "queue-max-entries-to-merge") && most > 0 && fewest > most {
-		return nil, fmt.Errorf("--queue-min-entries-to-merge is %d, which is more than --queue-max-entries-to-merge, %d; the fewest entries to land together cannot exceed the most", fewest, most)
+		return nil, fmt.Errorf("--queue-min-entries-to-merge is %d, which is more than --queue-max-entries-to-merge, %d; the fewest entries to merge together cannot exceed the most", fewest, most)
 	}
 	return rule, nil
 }
 
 // queueMethodBlocked is the warning for a merge queue whose merge method the ruleset's review rule does not allow,
-// and for a ruleset that allows only rebase without the queue, the one thing that lands a rebase. Otherwise "".
+// and for a ruleset that allows only rebase without the queue, the one thing that merges with rebase. Otherwise "".
 func queueMethodBlocked(r *code.Ruleset) string {
 	queue, allowed := findRule(r.GetRules(), "merge_queue").GetMergeQueue(), findRule(r.GetRules(), "merge_request").GetMergeRequest().GetAllowedMergeMethods()
 	if queue == nil && len(allowed) > 0 && !slices.ContainsFunc(allowed, func(m code.MergeRequestRule_MergeMethod) bool { return m != code.MergeRequestRule_MERGE_METHOD_REBASE }) {
-		return "this ruleset only allows rebase, and only the merge queue lands a rebase, so no merge request can merge; require the queue with --require-merge-queue or allow merge or squash"
+		return "this ruleset only allows rebase, and only the merge queue merges with rebase, so no merge request can merge; require the merge queue with --require-merge-queue or allow merge or squash"
 	}
 	if queue == nil || len(allowed) == 0 {
 		return ""
@@ -398,7 +398,7 @@ func queueMethodBlocked(r *code.Ruleset) string {
 		}
 		names = append(names, strings.ToLower(strings.TrimPrefix(a.String(), "MERGE_METHOD_")))
 	}
-	return fmt.Sprintf("this ruleset only allows %s, so it can block merges the queue makes with %s; allow it with --allow-merge-method or change --queue-merge-method",
+	return fmt.Sprintf("this ruleset only allows %s, so it can block merges the merge queue makes with %s; allow it with --allow-merge-method or change --queue-merge-method",
 		strings.Join(names, " and "), strings.ToLower(strings.TrimPrefix(method.String(), "MERGE_METHOD_")))
 }
 
@@ -667,14 +667,14 @@ func queueDetail(queue *code.MergeQueueRule) []string {
 	if queue.GroupingStrategy == code.MergeQueueRule_GROUPING_STRATEGY_HEADGREEN {
 		parts[1] = "only the last entry of a group must pass"
 	}
-	tests, lands := "tests any number of entries at once", fmt.Sprintf("lands %d or more entries together", value["queue-min-entries-to-merge"])
+	tests, merges := "tests any number of entries at once", fmt.Sprintf("merges %d or more entries together", value["queue-min-entries-to-merge"])
 	if most := value["queue-max-entries-to-build"]; most > 0 {
 		tests = fmt.Sprintf("tests up to %d entries at once", most)
 	}
 	if most := value["queue-max-entries-to-merge"]; most > 0 {
-		lands = fmt.Sprintf("lands %d to %d entries together", value["queue-min-entries-to-merge"], most)
+		merges = fmt.Sprintf("merges %d to %d entries together", value["queue-min-entries-to-merge"], most)
 	}
-	return append(parts, tests, lands,
-		fmt.Sprintf("waits %s before landing fewer", minutes(value["queue-min-entries-to-merge-wait-minutes"])),
+	return append(parts, tests, merges,
+		fmt.Sprintf("waits %s before merging fewer", minutes(value["queue-min-entries-to-merge-wait-minutes"])),
 		fmt.Sprintf("a required check may take %s", minutes(value["queue-check-response-timeout-minutes"])))
 }

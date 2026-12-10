@@ -16,7 +16,7 @@ func storedQueue(s *rulesetAPI, i int) *code.MergeQueueRule {
 func TestRulesetQueueSettingsOnCreate(t *testing.T) {
 	s := newRulesetAPI(t)
 	out, err := ruleset(t, "create", "--name", "Defaults", "--require-merge-queue")
-	want := "  merge_queue: method merge, every entry must pass, tests any number of entries at once, lands 1 or more entries together, waits 0 minutes before landing fewer, a required check may take 60 minutes\n"
+	want := "  merge_queue: method merge, every entry must pass, tests any number of entries at once, merges 1 or more entries together, waits 0 minutes before merging fewer, a required check may take 60 minutes\n"
 	if err != nil || !strings.HasSuffix(out, want) || !proto.Equal(storedQueue(s, 0), &code.MergeQueueRule{}) {
 		t.Fatalf("create with defaults: %q %v, stored %v", out, err, storedQueue(s, 0))
 	}
@@ -24,7 +24,7 @@ func TestRulesetQueueSettingsOnCreate(t *testing.T) {
 	// A --queue flag requires the queue without --require-merge-queue.
 	out, err = ruleset(t, "create", "--name", "Set", "--queue-merge-method", "squash", "--queue-max-entries-to-build", "5")
 	sent := &code.MergeQueueRule{MergeMethod: code.MergeQueueRule_MERGE_METHOD_SQUASH, MaxEntriesToBuild: proto.Uint32(5)}
-	if err != nil || !strings.Contains(out, "merge_queue: method squash, every entry must pass, tests up to 5 entries at once, lands 1 or more entries together,") || !proto.Equal(storedQueue(s, 1), sent) {
+	if err != nil || !strings.Contains(out, "merge_queue: method squash, every entry must pass, tests up to 5 entries at once, merges 1 or more entries together,") || !proto.Equal(storedQueue(s, 1), sent) {
 		t.Fatalf("create with two settings: %q %v, stored %v", out, err, storedQueue(s, 1))
 	}
 
@@ -46,7 +46,7 @@ func TestRulesetQueueSettingsOnCreate(t *testing.T) {
 		}
 	}
 	out, err = ruleset(t, "view", "rs_3")
-	want = "  merge_queue: method rebase, only the last entry of a group must pass, tests any number of entries at once, lands 2 to 10 entries together, waits 1 minute before landing fewer, a required check may take 360 minutes\n"
+	want = "  merge_queue: method rebase, only the last entry of a group must pass, tests any number of entries at once, merges 2 to 10 entries together, waits 1 minute before merging fewer, a required check may take 360 minutes\n"
 	if err != nil || !strings.HasSuffix(out, want) {
 		t.Fatalf("view: %q %v", out, err)
 	}
@@ -69,7 +69,7 @@ func TestRulesetQueueEditKeepsTheOtherSettings(t *testing.T) {
 	want.CheckResponseTimeoutMinutes = proto.Uint32(120)
 	out, err := ruleset(t, "edit", "rs_1", "--queue-check-response-timeout-minutes", "120")
 	if err != nil || !proto.Equal(storedQueue(s, 0), want) || len(s.rulesets[0].Rules) != 2 ||
-		!strings.Contains(out, "merge_queue: method squash, only the last entry of a group must pass, tests up to 5 entries at once, lands 2 to 10 entries together, waits 15 minutes before landing fewer, a required check may take 120 minutes\n") {
+		!strings.Contains(out, "merge_queue: method squash, only the last entry of a group must pass, tests up to 5 entries at once, merges 2 to 10 entries together, waits 15 minutes before merging fewer, a required check may take 120 minutes\n") {
 		t.Fatalf("edit one setting: %q %v, stored %v", out, err, storedQueue(s, 0))
 	}
 
@@ -130,7 +130,7 @@ func TestRulesetQueueRefusesBadSettingsBeforeAnyCall(t *testing.T) {
 	}
 }
 
-// The fewest entries to land together cannot exceed the most, checked against the stored one when a flag names only
+// The fewest entries to merge together cannot exceed the most, checked against the stored one when a flag names only
 // the other. No limit on the most, unset or 0, allows any fewest.
 func TestRulesetQueueFewestCannotExceedMost(t *testing.T) {
 	s := newRulesetAPI(t)
@@ -173,21 +173,21 @@ func TestRulesetAllowsRebaseAndWarnsWhenTheQueueMethodIsNotAllowed(t *testing.T)
 	if _, err = ruleset(t, "edit", "rs_1", "--queue-merge-method", "merge"); err != nil {
 		t.Fatal(err)
 	}
-	want := "this ruleset only allows rebase and squash, so it can block merges the queue makes with merge; allow it with --allow-merge-method or change --queue-merge-method"
+	want := "this ruleset only allows rebase and squash, so it can block merges the merge queue makes with merge; allow it with --allow-merge-method or change --queue-merge-method"
 	if text := queueMethodBlocked(s.rulesets[0]); text != want {
 		t.Fatalf("warning: %q, want %q", text, want)
 	}
 	// A queue with no method set merges with a merge commit; a review rule that names no method allows every one.
 	unset := &code.Ruleset{Rules: []*code.RulesetRule{presenceRules[4].make(), {Rule: &code.RulesetRule_MergeRequest{MergeRequest: &code.MergeRequestRule{AllowedMergeMethods: []code.MergeRequestRule_MergeMethod{code.MergeRequestRule_MERGE_METHOD_SQUASH}}}}}}
-	if text := queueMethodBlocked(unset); !strings.Contains(text, "only allows squash, so it can block merges the queue makes with merge;") {
+	if text := queueMethodBlocked(unset); !strings.Contains(text, "only allows squash, so it can block merges the merge queue makes with merge;") {
 		t.Fatalf("warning for an unset method: %q", text)
 	}
-	// Rebase alone, without the queue that lands it, lets nothing merge.
+	// Rebase alone, without the merge queue that makes it, lets nothing merge.
 	unset.Rules[1].GetMergeRequest().AllowedMergeMethods = []code.MergeRequestRule_MergeMethod{code.MergeRequestRule_MERGE_METHOD_REBASE}
-	if text := queueMethodBlocked(&code.Ruleset{Rules: unset.Rules[1:]}); !strings.Contains(text, "only the merge queue lands a rebase, so no merge request can merge") {
+	if text := queueMethodBlocked(&code.Ruleset{Rules: unset.Rules[1:]}); !strings.Contains(text, "only the merge queue merges with rebase, so no merge request can merge") {
 		t.Fatalf("warning for rebase without the queue: %q", text)
 	}
-	if text := queueMethodBlocked(unset); !strings.Contains(text, "only allows rebase, so it can block merges the queue makes with merge;") {
+	if text := queueMethodBlocked(unset); !strings.Contains(text, "only allows rebase, so it can block merges the merge queue makes with merge;") {
 		t.Fatalf("warning for rebase with a merge queue: %q", text)
 	}
 	unset.Rules[1].GetMergeRequest().AllowedMergeMethods = nil

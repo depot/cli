@@ -264,7 +264,7 @@ Store it disabled first, check the required check names against recent runs, the
 A required check that has never run on a commit blocks every merge into the branch until it runs.
 
 --require-merge-queue requires the merge queue with its default settings. Each --queue flag sets one of the settings,
-and requires the queue too.
+and requires the merge queue too.
 
 ` + branchPatternHelp,
 		Example: `  # Require the CI workflow and one approval on the default branch, enforced now
@@ -344,7 +344,7 @@ func newRulesetEdit() *cobra.Command {
 		Long: `Change a ruleset. Only what the flags name changes; everything else is kept as stored.
 A flag for a rule replaces that rule's setting, and --remove-rule drops a whole rule.
 A --queue flag changes that one setting of the merge queue and keeps the others; where the ruleset does not require
-the queue yet, it starts to, with the default for every setting no flag names.
+the merge queue yet, it starts to, with the default for every setting no flag names.
 With --file the file is the whole ruleset as it should be stored, and flags apply on top of it.
 The file may leave out the approval options authorCanApprove, requiredApprovalsFromPeople, agentsCanApprove and
 appsCanApprove, and requirePushBypassConfirmation: each one left out is kept as stored.
