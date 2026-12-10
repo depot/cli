@@ -8,7 +8,7 @@ const receiptPattern = /^[0-9a-f]{64}$/
 const actionsBotID = 41898282
 
 async function request(url, options = {}) {
-  const res = await fetch(url, {...options, redirect: 'error', signal: AbortSignal.timeout(35_000)})
+  const res = await fetch(url, {...options, redirect: 'manual', signal: AbortSignal.timeout(35_000)})
   if (!res.ok) {
     // Response bodies can contain the message itself. Keep public workflow logs to status codes.
     const error = new Error(`${new URL(url).hostname} returned HTTP ${res.status}`)
@@ -23,7 +23,12 @@ async function retry(operation) {
     try {
       return await operation()
     } catch (error) {
-      if (attempt === 4 || (error.status && error.status < 500 && ![408, 429].includes(error.status))) throw error
+      if (
+        attempt === 4 ||
+        error.cause === 'target-changed' ||
+        (error.status && error.status < 500 && ![408, 429].includes(error.status))
+      )
+        throw error
       await delay(2000 * attempt)
     }
   }
@@ -88,6 +93,7 @@ async function publish(id, reply) {
     if (previous) return previous.id
     if (comments.length < 100) break
   }
+  if (repo.archived || issue.locked) throw new Error('Issue is read-only', {cause: 'target-changed'})
   const created = await (await githubRequest(path + '/comments', {body: `${reply.body}\n\n${marker}`})).json()
   return created.id
 }
@@ -97,19 +103,49 @@ export async function deliver(id) {
   const path = `/replies/${id}`
   const reply = await retry(async () => (await depotRequest(path)).json())
   if (reply.delivered) return
+  let commentID
   try {
     // Reconcile on every attempt, including an ambiguous POST or a lost acknowledgement.
-    const commentID = await retry(() => publish(id, reply))
-    await retry(() => depotRequest(path + '/result', {status: 'delivered', commentID}))
+    commentID = await retry(() => publish(id, reply))
   } catch (error) {
-    const permanent = error.cause === 'target-changed' || [404, 410, 422].includes(error.status)
+    const permanent = error.cause === 'target-changed' || [301, 308, 404, 410, 422].includes(error.status)
     await retry(() => depotRequest(path + '/result', {status: 'failed', permanent}))
     throw error
   }
+  await retry(() => depotRequest(path + '/result', {status: 'delivered', commentID}))
+}
+
+// A rerun retains the original event, including the body of an issue or comment that was edited later.
+export async function recoverIntake() {
+  const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString()
+  const errors = []
+  for (const event of ['issues', 'issue_comment']) {
+    const query = new URLSearchParams({
+      event,
+      branch: 'main',
+      status: 'failure',
+      created: '>=' + since,
+      per_page: '100',
+    })
+    const path = '/actions/workflows/plain-issues.yml/runs?' + query
+    const {workflow_runs: runs} = await retry(async () => (await githubRequest(path)).json())
+    for (const run of runs) {
+      // Space out repeated failures so a long outage doesn't exhaust GitHub's rerun limit.
+      const backoff = Math.min(24 * 60, 2 ** (run.run_attempt - 1) * 15) * 60_000
+      if (Date.now() - Date.parse(run.updated_at) < backoff) continue
+      try {
+        await githubRequest(`/actions/runs/${run.id}/rerun-failed-jobs`, {})
+      } catch (error) {
+        errors.push(error)
+      }
+    }
+  }
+  if (errors.length) throw new AggregateError(errors, 'Could not retry all failed intake runs')
 }
 
 async function main(mode) {
   if (mode === 'deliver') return deliver(process.env.RECEIPT)
+  if (mode === 'recover-intake') return recoverIntake()
   const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, 'utf8'))
   if (mode === 'intake') {
     const payload = intakePayload(event)

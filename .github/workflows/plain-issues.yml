@@ -11,7 +11,7 @@ on:
         required: false
         type: string
   schedule:
-    # Recover replies whose dispatch or acknowledgement was interrupted.
+    # Recover failed issue intake and replies whose dispatch or acknowledgement was interrupted.
     - cron: '7,37 * * * *'
 
 permissions: {}
@@ -33,6 +33,21 @@ jobs:
         with:
           persist-credentials: false
       - run: node .github/scripts/plain-issues.mjs intake
+
+  recover-intake:
+    if: github.repository_id == '416059533' && github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node .github/scripts/plain-issues.mjs recover-intake
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
   pending:
     if: >-
