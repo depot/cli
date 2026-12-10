@@ -182,6 +182,14 @@ func TestRulesetAllowsRebaseAndWarnsWhenTheQueueMethodIsNotAllowed(t *testing.T)
 	if text := queueMethodBlocked(unset); !strings.Contains(text, "only allows squash, so it can block merges the queue makes with merge;") {
 		t.Fatalf("warning for an unset method: %q", text)
 	}
+	// Rebase alone, without the queue that lands it, lets nothing merge.
+	unset.Rules[1].GetMergeRequest().AllowedMergeMethods = []code.MergeRequestRule_MergeMethod{code.MergeRequestRule_MERGE_METHOD_REBASE}
+	if text := queueMethodBlocked(&code.Ruleset{Rules: unset.Rules[1:]}); !strings.Contains(text, "only the merge queue lands a rebase, so no merge request can merge") {
+		t.Fatalf("warning for rebase without the queue: %q", text)
+	}
+	if text := queueMethodBlocked(unset); !strings.Contains(text, "only allows rebase, so it can block merges the queue makes with merge;") {
+		t.Fatalf("warning for rebase with a merge queue: %q", text)
+	}
 	unset.Rules[1].GetMergeRequest().AllowedMergeMethods = nil
 	if text := queueMethodBlocked(unset); text != "" {
 		t.Fatalf("warned where every method is allowed: %q", text)
