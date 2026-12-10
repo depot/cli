@@ -44,8 +44,9 @@ func branchAPI(t *testing.T, mrs ...*code.MergeRequest) *[]*code.GetMergeRequest
 		}
 		return &code.GetMergeRequestResponse{MergeRequest: found}, nil
 	})
-	// view also reads reviewer standing; this API has no reviews.
+	// view also reads reviewer standing and the merge queue; this API has neither.
 	mux.Handle(codev1beta2connect.MergeRequestReviewServiceListReviewsProcedure, http.NotFoundHandler())
+	mux.Handle(codev1beta2connect.MergeQueueServiceListMergeQueueEntriesProcedure, http.NotFoundHandler())
 	mux.HandleFunc("/", func(http.ResponseWriter, *http.Request) { t.Error("made a call other than a lookup") })
 	return &gets
 }

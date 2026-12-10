@@ -122,6 +122,10 @@ func NewRulesetClient() codev1beta2connect.RulesetServiceClient {
 	return codev1beta2connect.NewRulesetServiceClient(getHTTPClient(getBaseURL()), getBaseURL(), WithUserAgent())
 }
 
+func NewMergeQueueClient() codev1beta2connect.MergeQueueServiceClient {
+	return codev1beta2connect.NewMergeQueueServiceClient(getHTTPClient(getBaseURL()), getBaseURL(), WithUserAgent())
+}
+
 // Unserved reports whether the API does not serve the method called: the organization does not have the feature, or
 // the API predates the service. An API that predates a whole service answers 404 "Route ... not found", which
 // arrives as an unknown error.

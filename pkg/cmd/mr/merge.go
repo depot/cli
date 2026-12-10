@@ -13,32 +13,49 @@ import (
 var mergeOID = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
 
 func newMerge(o *options) *cobra.Command {
-	var squash, bypass bool
+	var squash, bypass, queue, dequeue, jump bool
 	var t target
 	var expectedHead, expectedBase, expectedBaseRef string
 	cmd := &cobra.Command{Use: "merge [branch]", Short: "Merge an observed revision of a merge request",
-		Long: "Merge an open merge request using the local branch commit as the expected head.\nA newer remote head is refused. Update your local branch and review it before retrying.\nPass --id with --expected-head-oid and --expected-base-ref to merge an exact MR without a local checkout.\nPass --expected-base-oid to also pin the destination commit; otherwise the server guards the destination tip it observes while merging.\nCI results and approvals block merging only where a ruleset of the destination branch requires them; a refused merge lists the unmet rules.\nWhere the rulesets let you bypass (organization owners by default), pass --bypass-rules to merge past them, on the record.\nBy default the branch lands as a merge commit. Pass --squash to land it as one commit, with the merge request title and description as its message; your branch is not changed.", Args: cobra.MaximumNArgs(1),
+		Long: "Merge an open merge request using the local branch commit as the expected head.\nA newer remote head is refused. Update your local branch and review it before retrying.\nPass --id with --expected-head-oid and --expected-base-ref to merge an exact MR without a local checkout.\nPass --expected-base-oid to also pin the destination commit; otherwise the server guards the destination tip it observes while merging.\nCI results and approvals block merging only where a ruleset of the destination branch requires them; a refused merge lists the unmet rules.\nWhere the rulesets let you bypass (organization owners by default), pass --bypass-rules to merge past them, on the record.\nBy default the branch lands as a merge commit. Pass --squash to land it as one commit, with the merge request title and description as its message; your branch is not changed.\nPass --queue to add the merge request to its destination branch's merge queue instead, which lands it after Depot CI passes on the merged result (or, if only its rules are unmet, once they are met). The queue takes the same head guard: the local branch commit, or --expected-head-oid with --id, and a newer remote head is not queued.\nPass --dequeue to remove it or that request, and --jump to move its queued entry to the front.", Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name, err := t.check(cmd, args)
 			if err != nil {
 				return err
 			}
-			head := expectedHead
-			if name == "" {
-				if !cmd.Flags().Changed("expected-head-oid") || !cmd.Flags().Changed("expected-base-ref") {
-					return fmt.Errorf("--id requires --expected-head-oid and --expected-base-ref; use the head and destination you reviewed")
+			if queue || dequeue || jump {
+				refused := []string{"squash", "bypass-rules", "expected-base-oid"}
+				if !queue {
+					refused = append(refused, "expected-head-oid", "expected-base-ref")
 				}
-				if !mergeOID.MatchString(head) {
-					return fmt.Errorf("--expected-head-oid must be a lowercase hexadecimal SHA-1 or SHA-256 object ID")
+				for _, flag := range refused {
+					if cmd.Flags().Changed(flag) {
+						return fmt.Errorf("--%s does not apply to %s", flag, map[bool]string{true: "--queue", false: "--dequeue or --jump"}[queue])
+					}
 				}
-			} else {
-				if cmd.Flags().Changed("expected-head-oid") {
-					return fmt.Errorf("--expected-head-oid requires --id; branch mode always uses the local commit")
+				q := queueChange{id: t.id, name: name, dequeue: dequeue, jump: jump}
+				if queue {
+					if name == "" && !cmd.Flags().Changed("expected-head-oid") {
+						return fmt.Errorf("--id with --queue requires --expected-head-oid; use the head you reviewed")
+					}
+					if q.head, err = reviewedHead(cmd, name, expectedHead, "queueing"); err != nil {
+						return err
+					}
+					if cmd.Flags().Changed("expected-base-ref") {
+						if _, err := branch(cmd, []string{expectedBaseRef}); err != nil {
+							return fmt.Errorf("--expected-base-ref: %w", err)
+						}
+						q.baseRef = expectedBaseRef
+					}
 				}
-				head, err = git(cmd, "rev-parse", "--verify", "--end-of-options", "refs/heads/"+name+"^{commit}")
-				if err != nil {
-					return fmt.Errorf("cannot resolve local branch %q; check it out before merging", name)
-				}
+				return o.queueMerge(cmd, q)
+			}
+			if name == "" && (!cmd.Flags().Changed("expected-head-oid") || !cmd.Flags().Changed("expected-base-ref")) {
+				return fmt.Errorf("--id requires --expected-head-oid and --expected-base-ref; use the head and destination you reviewed")
+			}
+			head, err := reviewedHead(cmd, name, expectedHead, "merging")
+			if err != nil {
+				return err
 			}
 			var base, baseRef *string
 			if cmd.Flags().Changed("expected-base-oid") {
@@ -133,5 +150,27 @@ func newMerge(o *options) *cobra.Command {
 	cmd.Flags().StringVar(&expectedBaseRef, "expected-base-ref", "", "Expected destination branch (required with --id); retargeting is refused")
 	cmd.Flags().BoolVar(&squash, "squash", false, "Land the branch as one commit instead of a merge commit")
 	cmd.Flags().BoolVar(&bypass, "bypass-rules", false, "Merge past unmet rules of the destination branch, where its rulesets let you bypass; the bypass is recorded")
+	cmd.Flags().BoolVar(&queue, "queue", false, "Add the merge request to its destination branch's merge queue")
+	cmd.Flags().BoolVar(&dequeue, "dequeue", false, "Remove the merge request from its destination branch's merge queue")
+	cmd.Flags().BoolVar(&jump, "jump", false, "Move the merge request's queued entry to the front of its merge queue, behind entries already landing")
+	cmd.MarkFlagsMutuallyExclusive("queue", "dequeue", "jump")
 	return cmd
+}
+
+// reviewedHead is the commit the caller reviewed: the local commit of branch name, or with --id the expected head.
+func reviewedHead(cmd *cobra.Command, name, expected, doing string) (string, error) {
+	if name == "" {
+		if !mergeOID.MatchString(expected) {
+			return "", fmt.Errorf("--expected-head-oid must be a lowercase hexadecimal SHA-1 or SHA-256 object ID")
+		}
+		return expected, nil
+	}
+	if cmd.Flags().Changed("expected-head-oid") {
+		return "", fmt.Errorf("--expected-head-oid requires --id; branch mode always uses the local commit")
+	}
+	head, err := git(cmd, "rev-parse", "--verify", "--end-of-options", "refs/heads/"+name+"^{commit}")
+	if err != nil {
+		return "", fmt.Errorf("cannot resolve local branch %q; check it out before %s", name, doing)
+	}
+	return head, nil
 }
