@@ -1,6 +1,7 @@
 package code
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -85,6 +86,36 @@ func TestRulesetChecksRefusalsAndAnAPIWithoutRulesets(t *testing.T) {
 	}
 	if _, err := ruleset(t, "checks", "extra"); err == nil {
 		t.Error("an argument was accepted")
+	}
+}
+
+func TestRulesetChecksSaysWhenTheListIsPartialOrANameWasAltered(t *testing.T) {
+	run := func(res *code.ListRepositoryCheckNamesResponse) (string, string) {
+		t.Helper()
+		checksAPI(t, res)
+		cmd := NewCmdCode()
+		cmd.SilenceUsage, cmd.SilenceErrors = true, true
+		var out, errs bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(&errs)
+		cmd.SetArgs([]string{"ruleset", "checks", "--repo", "repo1", "--org", "test-org", "--token", "test-token"})
+		if err := cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		return out.String(), errs.String()
+	}
+	out, errs := run(&code.ListRepositoryCheckNamesResponse{Incomplete: true, Checks: []*code.RequiredStatusChecksRule_StatusCheck{{Context: "a\u200db"}}})
+	if out != "--require-check\ta b\n" || !strings.Contains(errs, "take the exact name from --output json") || !strings.HasSuffix(errs, "a check missing here may still have run.\n") {
+		t.Fatalf("%q %q", out, errs)
+	}
+	if out, errs = run(&code.ListRepositoryCheckNamesResponse{Checks: []*code.RequiredStatusChecksRule_StatusCheck{{Context: "CI"}}}); out != "--require-check\tCI\n" || errs != "" {
+		t.Fatalf("%q %q", out, errs)
+	}
+	if out, errs = run(&code.ListRepositoryCheckNamesResponse{Incomplete: true}); out != "" || strings.Contains(errs, "No checks ran") || !strings.Contains(errs, "This list is partial") {
+		t.Fatalf("%q %q", out, errs)
+	}
+	if _, errs = run(&code.ListRepositoryCheckNamesResponse{}); errs != "No checks ran in the last four weeks\n" {
+		t.Fatalf("%q", errs)
 	}
 }
 

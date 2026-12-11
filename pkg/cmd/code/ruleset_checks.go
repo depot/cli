@@ -30,7 +30,9 @@ it: --require-check for a Depot CI workflow, --require-job for one of its jobs, 
 check and --require-reported-check for a check an installed app or an organization token reported. A line that
 starts with unknown-kind is a check this version of the CLI cannot require. Quote a name that holds a space.
 A check missing here has not run lately, and requiring it blocks every merge until it runs. When the repository
-ran more checks than were read, a line on standard error says so: then a missing check may still have run.
+ran more checks than were read, the last line, on standard error, says the list is partial: then a missing check
+may still have run. A control or invisible character in a name is printed as a space, and a line on standard error
+says so: take that name from --output json, which prints it exactly.
 
 --output json prints one object that always has both fields:
   checks      array of {"context": name, "source": kind}, in the order of the text output. source is one of
@@ -67,21 +69,28 @@ ran more checks than were read, a line on standard error says so: then a missing
 				return err
 			}
 			var b strings.Builder
+			altered := false
 			for _, check := range res.Msg.Checks {
 				flag, known := checkFlag[check.Source]
 				if !known {
 					flag = "unknown-kind"
 				}
+				altered = altered || clean(check.Context) != check.Context
 				fmt.Fprintf(&b, "%s\t%s\n", flag, clean(check.Context))
+			}
+			if _, err := io.WriteString(cmd.OutOrStdout(), b.String()); err != nil {
+				return err
 			}
 			if len(res.Msg.Checks) == 0 && !res.Msg.Incomplete {
 				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "No checks ran in the last four weeks")
 			}
-			if res.Msg.Incomplete {
-				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "The repository ran more checks than were read, so this list may miss some.")
+			if altered {
+				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "A name above holds a character that cannot be shown and is printed as a space; take the exact name from --output json.")
 			}
-			_, err = io.WriteString(cmd.OutOrStdout(), b.String())
-			return err
+			if res.Msg.Incomplete {
+				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "This list is partial: the repository ran more checks in the last four weeks than the API reads at once, so a check missing here may still have run.")
+			}
+			return nil
 		},
 	}
 	o.flags(cmd)
