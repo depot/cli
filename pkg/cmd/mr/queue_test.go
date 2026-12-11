@@ -124,6 +124,7 @@ func TestMergeQueueEnqueueDequeueListAndView(t *testing.T) {
 	}
 	for args, want := range map[string]string{
 		queue + " --squash":                                     "--squash does not apply to --queue",
+		queue + " --rebase":                                     "--rebase does not apply to --queue",
 		"merge --id mr_1 --queue":                               "--id with --queue requires --expected-head-oid",
 		"merge --id mr_1 --queue --expected-head-oid HEAD":      "must be a lowercase hexadecimal",
 		"merge --id mr_1 --dequeue --expected-head-oid " + head: "--expected-head-oid does not apply to --dequeue or --jump",

@@ -2,7 +2,6 @@ package code
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"unicode"
 
@@ -380,13 +379,10 @@ func (f *rulesetFlags) queue(cmd *cobra.Command, current *code.MergeQueueRule) (
 	return rule, nil
 }
 
-// queueMethodBlocked is the warning for a merge queue whose merge method the ruleset's review rule does not allow,
-// and for a ruleset that allows only rebase without the queue, the one thing that merges with rebase. Otherwise "".
+// queueMethodBlocked is the warning for a merge queue whose merge method the ruleset's review rule does not allow.
+// Otherwise "".
 func queueMethodBlocked(r *code.Ruleset) string {
 	queue, allowed := findRule(r.GetRules(), "merge_queue").GetMergeQueue(), findRule(r.GetRules(), "merge_request").GetMergeRequest().GetAllowedMergeMethods()
-	if queue == nil && len(allowed) > 0 && !slices.ContainsFunc(allowed, func(m code.MergeRequestRule_MergeMethod) bool { return m != code.MergeRequestRule_MERGE_METHOD_REBASE }) {
-		return "this ruleset only allows rebase, and only the merge queue merges with rebase, so no merge request can merge; require the merge queue with --require-merge-queue or allow merge or squash"
-	}
 	if queue == nil || len(allowed) == 0 {
 		return ""
 	}
