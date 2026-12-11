@@ -81,7 +81,8 @@ func serveQueue(t *testing.T, mux *http.ServeMux, s *queueServer) {
 func queueEntries() *code.ListMergeQueueEntriesResponse {
 	return &code.ListMergeQueueEntriesResponse{Entries: []*code.MergeQueueEntry{
 		{EntryId: "mqe_1", MergeRequestId: "mr_0", State: code.MergeQueueEntry_STATE_PASSED, SourceBranch: "other", CiRunId: "run_1", EnqueuedByUserId: "u_1", Position: 40},
-		{EntryId: "mqe_2", MergeRequestId: "mr_1", State: code.MergeQueueEntry_STATE_TESTING, SourceBranch: "feature", EnqueuedByUserId: "u_2", BaseBranch: "main", Position: 70,
+		{EntryId: "mqe_2", MergeRequestId: "mr_1", State: code.MergeQueueEntry_STATE_TESTING, SourceBranch: "feature", BaseBranch: "main", Position: 70,
+			EnqueuedBy:         &code.MergeRequestActor{Kind: code.MergeRequestActor_KIND_CI_JOB, Id: ".depot/workflows/ci.yml"},
 			TestedWithEntryIds: []string{"mqe_1"}, Stale: true},
 	}, RecentEntries: []*code.MergeQueueEntry{{EntryId: "mqe_0", State: code.MergeQueueEntry_STATE_FAILED,
 		FailedChecks: []*code.MergeQueueEntry_FailedCheck{{Name: "CI / Test", Reason: code.MergeQueueEntry_FailedCheck_REASON_TIMED_OUT}}}}}
@@ -103,8 +104,9 @@ func TestMergeQueueEnqueueDequeueListAndView(t *testing.T) {
 		queue:                               "Queued mr_1 to merge into main\n",
 		queue + " --expected-base-ref main": "Queued mr_1 to merge into main\n",
 		"merge --id mr_1 --dequeue":         "Removed mr_1 from the main merge queue\n",
-		// The place in line is the row's index, and an entry is named by its merge request where it is tested with one.
-		"queue list --branch main": "1\tmr_0\tpassed\tother\trun_1\tu_1\t-\n2\tmr_1\ttesting (stale)\tfeature\t-\tu_2\tmr_0\n",
+		// The place in line is the row's index, an entry is named by its merge request where it is tested with one, and
+		// an entry a CI job queued names its workflow where a member's shows the member's ID.
+		"queue list --branch main": "1\tmr_0\tpassed\tother\trun_1\tu_1\t-\n2\tmr_1\ttesting (stale)\tfeature\t-\tci job .depot/workflows/ci.yml\tmr_0\n",
 		"view --id mr_1":           "Queue: testing, position 2\n",
 	} {
 		if out, err := execute(t, strings.Fields(args)...); err != nil || !strings.Contains(out, want) {
