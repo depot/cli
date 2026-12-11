@@ -129,9 +129,12 @@ func (o *options) queueMerge(cmd *cobra.Command, q queueChange) error {
 	client := api.NewMergeQueueClient()
 	if q.jump {
 		// A jump renumbers the entry it moves, so an unchanged position means it was already at the front.
-		ctx, cancel := context.WithTimeout(cmd.Context(), standingsTimeout)
-		before, _, _ := o.queueEntry(ctx, mr)
-		cancel()
+		var before *code.MergeQueueEntry
+		if !o.json {
+			ctx, cancel := context.WithTimeout(cmd.Context(), standingsTimeout)
+			before, _, _ = o.queueEntry(ctx, mr)
+			cancel()
+		}
 		resp, err := client.JumpMergeQueueEntry(cmd.Context(), request(o, &code.JumpMergeQueueEntryRequest{RepositoryId: mr.RepositoryId, MergeRequestId: mr.Id}))
 		if err != nil {
 			return err
