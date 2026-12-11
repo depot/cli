@@ -155,11 +155,17 @@ func (o *options) queueMerge(cmd *cobra.Command, q queueChange) error {
 		// The API queues only this head onto this destination, and records a request to queue it later only for both.
 		resp, err := client.EnqueueMergeQueueEntry(cmd.Context(), request(o, &code.EnqueueMergeQueueEntryRequest{RepositoryId: mr.RepositoryId, MergeRequestId: mr.Id, WhenReady: true, ExpectedHeadOid: &q.head, ExpectedBaseRef: &mr.BaseRef}))
 		if connect.CodeOf(err) == connect.CodeAborted {
-			// Aborted is either: a second read says which, and a head that still matches means the destination changed.
-			if now, readErr := o.fetch(cmd, &code.GetMergeRequestRequest{Lookup: &code.GetMergeRequestRequest_MergeRequestId{MergeRequestId: mr.Id}}); readErr == nil && now.MergeRequest.HeadOid == q.head && now.MergeRequest.BaseRef != mr.BaseRef {
+			// Aborted is either or both: a second read says which, so a changed destination is never passed off as a push.
+			now, readErr := o.fetch(cmd, &code.GetMergeRequestRequest{Lookup: &code.GetMergeRequestRequest_MergeRequestId{MergeRequestId: mr.Id}})
+			switch {
+			case readErr != nil:
+				return fmt.Errorf("merge request %s changed after it was read: its head moved or its destination changed; nothing was queued. Run `depot mr view --id %s` and review it before retrying: %w", mr.Id, mr.Id, err)
+			case now.MergeRequest.BaseRef == mr.BaseRef:
+				return fmt.Errorf("merge request %s moved past the %s you reviewed; nothing was queued. Update your local branch and review it before retrying: %w", mr.Id, q.head, err)
+			case now.MergeRequest.HeadOid == q.head:
 				return fmt.Errorf("merge request %s now merges into %q, not %q; nothing was queued. Review it against the new destination before retrying: %w", mr.Id, printable(now.MergeRequest.BaseRef), mr.BaseRef, err)
 			}
-			return fmt.Errorf("merge request %s moved past the %s you reviewed; nothing was queued. Update your local branch and review it before retrying: %w", mr.Id, q.head, err)
+			return fmt.Errorf("merge request %s moved past the %s you reviewed and now merges into %q, not %q; nothing was queued. Update your local branch and review it against the new destination before retrying: %w", mr.Id, q.head, printable(now.MergeRequest.BaseRef), mr.BaseRef, err)
 		}
 		if err != nil {
 			return asRuleRefusal(err)

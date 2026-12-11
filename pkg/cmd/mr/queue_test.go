@@ -189,23 +189,38 @@ func TestQueueRefusesAHeadNobodyReviewed(t *testing.T) {
 }
 
 // The API is told the destination that was read, so a retarget after the lookup is its refusal, said apart from a
-// moved head: nothing is queued, so nothing is taken back out.
+// moved head and never passed off as one: nothing is queued, so nothing is taken back out.
 func TestQueueRefusesADestinationChangedSinceTheLookup(t *testing.T) {
 	head := checkout(t)
 	mux := apiServer(t)
-	reads := 0
+	pushed := strings.Repeat("b", 40)
+	reads, later, unreadable := 0, head, false
 	rpc(t, mux, codev1beta2connect.MergeRequestServiceGetMergeRequestProcedure, func(*code.GetMergeRequestRequest) (*code.GetMergeRequestResponse, error) {
 		mr := fixture(head)
 		if reads++; reads > 1 {
-			mr.BaseRef = "release"
+			if unreadable {
+				return nil, connect.NewError(connect.CodeUnavailable, errors.New("down"))
+			}
+			mr.BaseRef, mr.HeadOid = "release", later
 		}
 		return &code.GetMergeRequestResponse{MergeRequest: mr}, nil
 	})
 	server := &queueServer{queued: head, onto: "release", base: "release"}
 	serveQueue(t, mux, server)
-	out, err := execute(t, "merge", "--queue")
-	if err == nil || out != "" || connect.CodeOf(err) != connect.CodeAborted || !strings.Contains(err.Error(), `now merges into "release", not "main"; nothing was queued`) || strings.Join(server.calls, ",") != "enqueue "+head {
-		t.Errorf("%q %v, calls %v", out, err, server.calls)
+	for _, tc := range []struct {
+		name, later string
+		unreadable  bool
+		want        string
+	}{
+		{name: "retargeted", later: head, want: `mr_1 now merges into "release", not "main"; nothing was queued`},
+		{name: "retargeted and pushed", later: pushed, want: "moved past the " + head + ` you reviewed and now merges into "release", not "main"; nothing was queued`},
+		{name: "second read fails", unreadable: true, want: "its head moved or its destination changed; nothing was queued"},
+	} {
+		reads, later, unreadable, server.calls = 0, tc.later, tc.unreadable, nil
+		out, err := execute(t, "merge", "--queue")
+		if err == nil || out != "" || connect.CodeOf(err) != connect.CodeAborted || !strings.Contains(err.Error(), tc.want) || strings.Join(server.calls, ",") != "enqueue "+head {
+			t.Errorf("%s: %q %v, calls %v", tc.name, out, err, server.calls)
+		}
 	}
 }
 
