@@ -1,6 +1,7 @@
 package mr
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -46,6 +47,12 @@ func newQueue(o *options) *cobra.Command {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%[1]s has no merge queue. Add the merge queue rule to an active ruleset that covers %[1]s.\n", printable(branch))
 			} else if len(resp.Msg.Entries) == 0 {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "The %s merge queue is empty\n", printable(branch))
+			}
+			// On stderr, so the rows on stdout stay one per queued merge request.
+			for _, e := range resp.Msg.RecentEntries {
+				if e.State == code.MergeQueueEntry_STATE_FAILED {
+					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Removed %s (%s): %s\n", e.MergeRequestId, printable(e.SourceBranch), printable(cmp.Or(e.FailureMessage, e.FailureReason, "failed")))
+				}
 			}
 			queued := map[string]string{}
 			for _, e := range resp.Msg.Entries {

@@ -311,6 +311,7 @@ func TestQueueListSaysWhenABranchHasNoMergeQueue(t *testing.T) {
 		name          string
 		attached      *bool
 		entries       []*code.MergeQueueEntry
+		recent        []*code.MergeQueueEntry
 		out, note, js string
 	}{
 		{name: "attached and empty", attached: &yes, note: "The main merge queue is empty\n", js: `"attached":true`},
@@ -318,8 +319,14 @@ func TestQueueListSaysWhenABranchHasNoMergeQueue(t *testing.T) {
 		{name: "not attached, entries leaving", attached: &no, entries: leaving, out: row, note: none, js: `"attached":false`},
 		{name: "older API, empty", note: "The main merge queue is empty\n"},
 		{name: "older API, entries", entries: leaving, out: row},
+		// What emptied the merge queue is said, not only that it is empty; an entry that merged or was cancelled is not.
+		{name: "emptied by a deleted branch", attached: &yes, recent: []*code.MergeQueueEntry{
+			{MergeRequestId: "mr_2", SourceBranch: "fix", State: code.MergeQueueEntry_STATE_FAILED, FailureReason: "base_branch_missing", FailureMessage: "Base branch main was deleted"},
+			{MergeRequestId: "mr_3", SourceBranch: "old", State: code.MergeQueueEntry_STATE_FAILED, FailureReason: "ci_failed"},
+			{MergeRequestId: "mr_4", State: code.MergeQueueEntry_STATE_LANDED},
+		}, note: "The main merge queue is empty\nRemoved mr_2 (fix): Base branch main was deleted\nRemoved mr_3 (old): ci_failed\n", js: `"attached":true`},
 	} {
-		list = &code.ListMergeQueueEntriesResponse{Attached: tc.attached, Entries: tc.entries}
+		list = &code.ListMergeQueueEntriesResponse{Attached: tc.attached, Entries: tc.entries, RecentEntries: tc.recent}
 		var out, note bytes.Buffer
 		cmd := NewCmdMR()
 		cmd.SetOut(&out)
