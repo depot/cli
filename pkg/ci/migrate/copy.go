@@ -135,7 +135,7 @@ func CopyGitHubToDepot(repoRoot string, dirs []string, mode CopyMode) (*CopyResu
 				}
 			}
 
-			if err := copyFile(path, destPath, info.Mode().Perm()); err != nil {
+			if err := copyFile(path, destPath, info.Mode().Perm()|0200); err != nil {
 				return err
 			}
 
@@ -155,7 +155,8 @@ func CopyGitHubToDepot(repoRoot string, dirs []string, mode CopyMode) (*CopyResu
 
 // CopyWorkflowSiblings mirrors files living under .github/workflows/ other than
 // the parsed workflow YAML files into .depot/workflows/, preserving relative layout
-// and permissions. Symlinks are skipped. Returns the destination paths written.
+// and execute permissions. Copies stay owner-writable for path rewriting and reruns.
+// Symlinks are skipped. Returns the destination paths written.
 func CopyWorkflowSiblings(srcWorkflowsDir, destWorkflowsDir string, workflowPaths map[string]bool) ([]string, error) {
 	var copied []string
 
@@ -188,7 +189,7 @@ func CopyWorkflowSiblings(srcWorkflowsDir, destWorkflowsDir string, workflowPath
 		if err := os.MkdirAll(filepath.Dir(destPath), 0755); err != nil {
 			return fmt.Errorf("failed to create directory %s: %w", filepath.Dir(destPath), err)
 		}
-		if err := copyFile(path, destPath, info.Mode().Perm()); err != nil {
+		if err := copyFile(path, destPath, info.Mode().Perm()|0200); err != nil {
 			return err
 		}
 
