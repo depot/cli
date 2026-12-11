@@ -14,7 +14,7 @@ import (
 func newQueue(o *options) *cobra.Command {
 	var base string
 	list := &cobra.Command{Use: "list", Short: "List a branch's merge queue in merge order", Args: cobra.NoArgs,
-		Long: "List the merge requests queued to merge into a branch, in merge order: place in line, merge request, state, source branch, Depot CI run, the user who queued it, and the merge requests ahead that it is tested with.\nA state marked stale is merged and tested again, because the queue ahead of it changed.\nA branch has a merge queue when an active ruleset's merge queue rule covers it; without one, the command says so.\nWithout --branch, lists the queue of the repository default branch. --json also includes recently finished entries.",
+		Long: "List the merge requests queued to merge into a branch, in merge order: place in line, merge request, state, source branch, Depot CI run, the user who queued it, and the merge requests ahead that it is tested with.\nA state marked stale is merged and tested again, because the queue ahead of it changed.\nA branch has a merge queue when an active ruleset's merge queue rule covers it; without one, the command says so.\nWithout --branch, lists the queue of the repository default branch. --json also includes recently finished entries. In --json, entries are in merge order, so a merge request's place in line is its index in entries plus one; position is an ordering number that can have gaps (5 and 6 for a queue of two), not the place in line.",
 		Example: `  # List the merge queue of the default branch
   depot mr queue list
 
