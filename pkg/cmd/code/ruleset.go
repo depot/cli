@@ -36,7 +36,7 @@ The repository is inferred from local Git remotes; pass --repo to name a Depot r
 Reading needs read access to the repository. Creating, editing and deleting need organization owner access.`,
 		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
-	cmd.AddCommand(newRulesetList(), newRulesetView(), newRulesetCreate(), newRulesetEdit(), newRulesetDelete(), newRulesetBranches())
+	cmd.AddCommand(newRulesetList(), newRulesetView(), newRulesetCreate(), newRulesetEdit(), newRulesetDelete(), newRulesetBranches(), newRulesetChecks())
 	turnRefusals(cmd.Commands()...)
 	return cmd
 }
@@ -258,8 +258,8 @@ on the record unless --owner-bypass=false, and is stored disabled, refusing noth
 An owner's push past it is refused until they run it again as ` + "`git push -o confirm_bypass`" + `, unless
 --confirm-push-bypass=false: then the push goes through without asking. Merging is not affected.
 A ruleset from --file is stored disabled too, whatever the file says, and keeps the bypass the file gives it.
-Store it disabled first, check the required check names against recent runs, then enable it with
-` + "`depot code ruleset edit <ruleset-id> --enforcement active`" + `.
+Store it disabled first, check the required check names against ` + "`depot code ruleset checks`" + `, which lists the
+checks the repository ran lately, then enable it with ` + "`depot code ruleset edit <ruleset-id> --enforcement active`" + `.
 
 A required check that has never run on a commit blocks every merge into the branch until it runs.
 
