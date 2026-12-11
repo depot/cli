@@ -26,10 +26,11 @@ func oid(t *testing.T, head string) *gitv1.ObjectId {
 
 // queueServer serves the merge queue of mr_1. queued is the commit an enqueue reports, "" for a request to queue the
 // merge request once its rules are met; onto is the branch its entry lands on, and list the queue. head is the
-// commit the API holds: an enqueue expecting another is aborted. The calls are recorded by name.
+// commit the API holds and base its destination: an enqueue expecting another is aborted. The calls are recorded by
+// name.
 type queueServer struct {
 	queued, onto string
-	head         string
+	head, base   string
 	list         *code.ListMergeQueueEntriesResponse
 	calls        []string
 }
@@ -37,12 +38,15 @@ type queueServer struct {
 func serveQueue(t *testing.T, mux *http.ServeMux, s *queueServer) {
 	t.Helper()
 	rpc(t, mux, codev1beta2connect.MergeQueueServiceEnqueueMergeQueueEntryProcedure, func(req *code.EnqueueMergeQueueEntryRequest) (*code.EnqueueMergeQueueEntryResponse, error) {
-		if req.RepositoryId != "repo" || req.MergeRequestId != "mr_1" || !req.WhenReady {
+		if req.RepositoryId != "repo" || req.MergeRequestId != "mr_1" || !req.WhenReady || req.ExpectedBaseRef == nil {
 			t.Errorf("wrong enqueue: %v", req)
 		}
 		s.calls = append(s.calls, "enqueue "+req.GetExpectedHeadOid())
 		if s.head != "" && req.GetExpectedHeadOid() != s.head {
 			return nil, connect.NewError(connect.CodeAborted, errors.New("Head branch moved; refresh before queueing"))
+		}
+		if s.base != "" && req.GetExpectedBaseRef() != s.base {
+			return nil, connect.NewError(connect.CodeAborted, errors.New("Base branch changed; refresh before queueing"))
 		}
 		if s.queued == "" {
 			return &code.EnqueueMergeQueueEntryResponse{}, nil
@@ -184,32 +188,24 @@ func TestQueueRefusesAHeadNobodyReviewed(t *testing.T) {
 	}
 }
 
-// The API guards the head, not the destination: an entry or a request for another branch than the one read is undone.
-func TestQueueTakesBackWhatARetargetSentElsewhere(t *testing.T) {
+// The API is told the destination that was read, so a retarget after the lookup is its refusal, said apart from a
+// moved head: nothing is queued, so nothing is taken back out.
+func TestQueueRefusesADestinationChangedSinceTheLookup(t *testing.T) {
 	head := checkout(t)
 	mux := apiServer(t)
-	reads, promoted := 0, false
+	reads := 0
 	rpc(t, mux, codev1beta2connect.MergeRequestServiceGetMergeRequestProcedure, func(*code.GetMergeRequestRequest) (*code.GetMergeRequestResponse, error) {
 		mr := fixture(head)
 		if reads++; reads > 1 {
 			mr.BaseRef = "release"
-			if !promoted {
-				mr.QueueWhenReady = &code.QueueWhenReady{}
-			}
 		}
 		return &code.GetMergeRequestResponse{MergeRequest: mr}, nil
 	})
-	server := &queueServer{onto: "release", list: queueEntries()}
-	server.list.Entries[1].BaseBranch = "release"
+	server := &queueServer{queued: head, onto: "release", base: "release"}
 	serveQueue(t, mux, server)
-	for _, tc := range []struct{ name, queued, undone string }{
-		{"entry", head, "cancel mqe_2"}, {"request", "", "cancel mr_1"}, {"request that became an entry", "", "list release,cancel mqe_2"},
-	} {
-		server.queued, server.calls, reads, promoted = tc.queued, nil, 0, strings.Contains(tc.undone, "list")
-		out, err := execute(t, "merge", "--queue")
-		if err == nil || out != "" || !strings.Contains(err.Error(), `merge into "main" (now "release"), so it was taken back out`) || strings.Join(server.calls, ",") != "enqueue "+head+","+tc.undone {
-			t.Errorf("%s: %q %v, calls %v", tc.name, out, err, server.calls)
-		}
+	out, err := execute(t, "merge", "--queue")
+	if err == nil || out != "" || connect.CodeOf(err) != connect.CodeAborted || !strings.Contains(err.Error(), `now merges into "release", not "main"; nothing was queued`) || strings.Join(server.calls, ",") != "enqueue "+head {
+		t.Errorf("%q %v, calls %v", out, err, server.calls)
 	}
 }
 
