@@ -31,9 +31,7 @@ type queueServer struct {
 	queued, onto string
 	head         string
 	list         *code.ListMergeQueueEntriesResponse
-	// jumped is the entry a jump answers with.
-	jumped *code.MergeQueueEntry
-	calls  []string
+	calls        []string
 }
 
 func serveQueue(t *testing.T, mux *http.ServeMux, s *queueServer) {
@@ -62,10 +60,7 @@ func serveQueue(t *testing.T, mux *http.ServeMux, s *queueServer) {
 		if req.RepositoryId != "repo" || req.MergeRequestId != "mr_1" {
 			t.Errorf("wrong jump: %v", req)
 		}
-		if s.jumped != nil {
-			return &code.JumpMergeQueueEntryResponse{Entry: s.jumped}, nil
-		}
-		return &code.JumpMergeQueueEntryResponse{Entry: &code.MergeQueueEntry{EntryId: "mqe_2", BaseBranch: "main", Position: 1}}, nil
+		return &code.JumpMergeQueueEntryResponse{Entry: &code.MergeQueueEntry{BaseBranch: "main"}}, nil
 	})
 	rpc(t, mux, codev1beta2connect.MergeQueueServiceListMergeQueueEntriesProcedure, func(req *code.ListMergeQueueEntriesRequest) (*code.ListMergeQueueEntriesResponse, error) {
 		if req.RepositoryId != "repo" || (req.BaseBranch != "main" && req.BaseBranch != "release") {
@@ -112,7 +107,8 @@ func TestMergeQueueEnqueueDequeueListAndView(t *testing.T) {
 			t.Errorf("%s: %q %v", args, out, err)
 		}
 	}
-	server.jumped = queueEntries().Entries[1]
+	// Behind only an entry that is already merging, a jump has nothing to move.
+	server.list.Entries[0].State = code.MergeQueueEntry_STATE_LANDING
 	if out, err := execute(t, "merge", "--id", "mr_1", "--jump"); err != nil || out != "mr_1 is already at the front of the main merge queue\n" {
 		t.Errorf("a jump that moved nothing: %q %v", out, err)
 	}

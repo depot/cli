@@ -128,13 +128,7 @@ func (o *options) queueMerge(cmd *cobra.Command, q queueChange) error {
 	}
 	client := api.NewMergeQueueClient()
 	if q.jump {
-		// A jump renumbers the entry it moves, so an unchanged position means it was already at the front.
-		var before *code.MergeQueueEntry
-		if !o.json {
-			ctx, cancel := context.WithTimeout(cmd.Context(), standingsTimeout)
-			before, _, _ = o.queueEntry(ctx, mr)
-			cancel()
-		}
+		atFront := !o.json && o.atFront(cmd.Context(), mr)
 		resp, err := client.JumpMergeQueueEntry(cmd.Context(), request(o, &code.JumpMergeQueueEntryRequest{RepositoryId: mr.RepositoryId, MergeRequestId: mr.Id}))
 		if err != nil {
 			return err
@@ -144,7 +138,7 @@ func (o *options) queueMerge(cmd *cobra.Command, q queueChange) error {
 		}
 		entry := resp.Msg.GetEntry()
 		line := "Moved %s to the front of the %s merge queue\n"
-		if before != nil && before.EntryId == entry.GetEntryId() && before.Position == entry.GetPosition() {
+		if atFront {
 			line = "%s is already at the front of the %s merge queue\n"
 		}
 		_, err = fmt.Fprintf(cmd.OutOrStdout(), line, mr.Id, printable(entry.GetBaseBranch()))
@@ -211,6 +205,26 @@ func (o *options) queueMerge(cmd *cobra.Command, q queueChange) error {
 	}
 	_, err = fmt.Fprintf(cmd.OutOrStdout(), "Removed %s from the %s merge queue\n", mr.Id, printable(mr.BaseRef))
 	return err
+}
+
+// atFront reports whether a jump has nothing to move: only entries that are already merging are ahead of the merge
+// request in its queue. The read is bounded, and a failed one reports false.
+func (o *options) atFront(ctx context.Context, mr *code.MergeRequest) bool {
+	ctx, cancel := context.WithTimeout(ctx, standingsTimeout)
+	defer cancel()
+	resp, err := api.NewMergeQueueClient().ListMergeQueueEntries(ctx, request(o, &code.ListMergeQueueEntriesRequest{RepositoryId: mr.RepositoryId, BaseBranch: mr.BaseRef}))
+	if err != nil {
+		return false
+	}
+	for _, e := range resp.Msg.Entries {
+		if e.MergeRequestId == mr.Id {
+			return true
+		}
+		if e.State != code.MergeQueueEntry_STATE_LANDING {
+			return false
+		}
+	}
+	return false
 }
 
 // queueLine is the merge queue line of `depot mr view`, empty when the merge request is not queued.
