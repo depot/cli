@@ -251,6 +251,10 @@ message EnqueueMergeQueueEntryRequest {
   // that was reviewed. A mismatch returns Aborted and queues nothing, nor records a `whenReady` request. Leave unset
   // to queue the head observed by the server.
   optional string expected_head_oid = 4;
+  // Expected destination branch name. For example, "main". A mismatch with the merge request's destination branch
+  // returns Aborted and queues nothing, nor records a `whenReady` request. Leave unset to queue onto the merge
+  // request's current destination.
+  optional string expected_base_ref = 5;
 }
 
 message EnqueueMergeQueueEntryResponse {
