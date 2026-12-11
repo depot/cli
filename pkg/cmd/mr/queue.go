@@ -41,8 +41,7 @@ func newQueue(o *options) *cobra.Command {
 			if o.json {
 				return o.writeJSON(cmd, resp.Msg)
 			}
-			// An API older than the field leaves it unset, which reads as a queue. Entries queued before the rule went
-			// away are still tested and merged, so they are listed under the line.
+			// Unset by an API older than the field. Entries queued before the rule went away still merge, so they are listed.
 			if resp.Msg.Attached != nil && !resp.Msg.GetAttached() {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%[1]s has no merge queue. Add the merge queue rule to an active ruleset that covers %[1]s.\n", printable(branch))
 			} else if len(resp.Msg.Entries) == 0 {
