@@ -486,6 +486,10 @@ message MergeMergeRequestWithMethodRequest {
     // merge request's title, then its description. The source branch is not changed. Returns FailedPrecondition
     // without merging when another open merge request targets the source branch.
     METHOD_SQUASH = 2;
+    // Replays the source branch's commits onto the destination tip, with no merge commit. Each keeps its author and
+    // message. Returns FailedPrecondition without merging when another open merge request targets the source branch,
+    // or when the source branch has a merge commit or more than 100 commits.
+    METHOD_REBASE = 3;
   }
 
   oneof lookup {
