@@ -29,7 +29,8 @@ Each line is the flag of ` + "`depot code ruleset create`" + ` and ` + "`edit`" 
 it: --require-check for a Depot CI workflow, --require-job for one of its jobs, --require-agent-check for an agent
 check and --require-reported-check for a check an installed app or an organization token reported. A line that
 starts with unknown-kind is a check this version of the CLI cannot require. Quote a name that holds a space.
-A check missing here has not run lately; requiring it blocks every merge until it runs.
+A check missing here has not run lately, and requiring it blocks every merge until it runs. When the repository
+ran more checks than were read, a line on standard error says so: then a missing check may still have run.
 
 --output json prints one object that always has both fields:
   checks      array of {"context": name, "source": kind}, in the order of the text output. source is one of
@@ -47,7 +48,10 @@ A check missing here has not run lately; requiring it blocks every merge until i
 			}
 			res, err := api.NewRulesetClient().ListRepositoryCheckNames(cmd.Context(), rulesetRequest(o, &code.ListRepositoryCheckNamesRequest{RepositoryId: o.repo}))
 			if err != nil {
-				return rulesetsUnavailable(err, "no checks were listed")
+				if api.Unserved(err) {
+					return fmt.Errorf("this API cannot list the checks a repository ran, or rulesets are not enabled for this organization; nothing was listed: %w", err)
+				}
+				return err
 			}
 			if o.output == "json" {
 				// Every field is printed, so an empty list is "checks": [] and a script can read both fields unguarded.

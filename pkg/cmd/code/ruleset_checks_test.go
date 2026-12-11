@@ -78,7 +78,7 @@ func TestRulesetChecksRefusalsAndAnAPIWithoutRulesets(t *testing.T) {
 	for _, refusal := range []connect.Code{connect.CodePermissionDenied, connect.CodeUnimplemented} {
 		s.refusal = refusal
 		out, err := ruleset(t, "checks")
-		named := err != nil && strings.Contains(err.Error(), "rulesets are not enabled for this organization; no checks were listed")
+		named := err != nil && strings.Contains(err.Error(), "this API cannot list the checks a repository ran, or rulesets are not enabled for this organization; nothing was listed")
 		if connect.CodeOf(err) != refusal || out != "" || named != (refusal == connect.CodeUnimplemented) {
 			t.Errorf("%s: %q %v", refusal, out, err)
 		}
