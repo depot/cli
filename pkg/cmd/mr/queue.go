@@ -128,6 +128,10 @@ func (o *options) queueMerge(cmd *cobra.Command, q queueChange) error {
 	}
 	client := api.NewMergeQueueClient()
 	if q.jump {
+		// A jump renumbers the entry it moves, so an unchanged position means it was already at the front.
+		ctx, cancel := context.WithTimeout(cmd.Context(), standingsTimeout)
+		before, _, _ := o.queueEntry(ctx, mr)
+		cancel()
 		resp, err := client.JumpMergeQueueEntry(cmd.Context(), request(o, &code.JumpMergeQueueEntryRequest{RepositoryId: mr.RepositoryId, MergeRequestId: mr.Id}))
 		if err != nil {
 			return err
@@ -135,7 +139,12 @@ func (o *options) queueMerge(cmd *cobra.Command, q queueChange) error {
 		if o.json {
 			return o.writeJSON(cmd, resp.Msg)
 		}
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "Moved %s to the front of the %s merge queue\n", mr.Id, printable(resp.Msg.GetEntry().GetBaseBranch()))
+		entry := resp.Msg.GetEntry()
+		line := "Moved %s to the front of the %s merge queue\n"
+		if before != nil && before.EntryId == entry.GetEntryId() && before.Position == entry.GetPosition() {
+			line = "%s is already at the front of the %s merge queue\n"
+		}
+		_, err = fmt.Fprintf(cmd.OutOrStdout(), line, mr.Id, printable(entry.GetBaseBranch()))
 		return err
 	}
 	if !q.dequeue {

@@ -31,7 +31,9 @@ type queueServer struct {
 	queued, onto string
 	head         string
 	list         *code.ListMergeQueueEntriesResponse
-	calls        []string
+	// jumped is the entry a jump answers with.
+	jumped *code.MergeQueueEntry
+	calls  []string
 }
 
 func serveQueue(t *testing.T, mux *http.ServeMux, s *queueServer) {
@@ -60,7 +62,10 @@ func serveQueue(t *testing.T, mux *http.ServeMux, s *queueServer) {
 		if req.RepositoryId != "repo" || req.MergeRequestId != "mr_1" {
 			t.Errorf("wrong jump: %v", req)
 		}
-		return &code.JumpMergeQueueEntryResponse{Entry: &code.MergeQueueEntry{BaseBranch: "main"}}, nil
+		if s.jumped != nil {
+			return &code.JumpMergeQueueEntryResponse{Entry: s.jumped}, nil
+		}
+		return &code.JumpMergeQueueEntryResponse{Entry: &code.MergeQueueEntry{EntryId: "mqe_2", BaseBranch: "main", Position: 1}}, nil
 	})
 	rpc(t, mux, codev1beta2connect.MergeQueueServiceListMergeQueueEntriesProcedure, func(req *code.ListMergeQueueEntriesRequest) (*code.ListMergeQueueEntriesResponse, error) {
 		if req.RepositoryId != "repo" || (req.BaseBranch != "main" && req.BaseBranch != "release") {
@@ -106,6 +111,10 @@ func TestMergeQueueEnqueueDequeueListAndView(t *testing.T) {
 		if out, err := execute(t, strings.Fields(args)...); err != nil || !strings.Contains(out, want) {
 			t.Errorf("%s: %q %v", args, out, err)
 		}
+	}
+	server.jumped = queueEntries().Entries[1]
+	if out, err := execute(t, "merge", "--id", "mr_1", "--jump"); err != nil || out != "mr_1 is already at the front of the main merge queue\n" {
+		t.Errorf("a jump that moved nothing: %q %v", out, err)
 	}
 	out, err := execute(t, "queue", "list", "--branch", "main", "--json")
 	for _, want := range []string{`"position": 70`, `"testedWithEntryIds"`, `"stale": true`, `"failedChecks"`, `"REASON_TIMED_OUT"`} {
