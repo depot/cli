@@ -121,7 +121,8 @@ message MergeQueueEntry {
   // Unique identifier for the Depot CI run on the merge commit. Empty until the run is created. Use it with
   // `depot.ci.v1.CIService` run methods.
   string ci_run_id = 11;
-  // Unique identifier for the user who queued the entry.
+  // Unique identifier for the user who queued the entry. Empty when a CI job, an organization token, or an app queued
+  // it; `enqueuedBy` names those.
   string enqueued_by_user_id = 12;
   // Why the entry failed. Empty unless the state is STATE_FAILED. For example, "merge_conflict", "ci_failed",
   // "required_check_failed", "required_check_timeout", "rule_unmet", "no_merge_group_workflows", "ci_not_admitted",
@@ -143,6 +144,8 @@ message MergeQueueEntry {
   // Who took the entry out of the queue: whoever cancelled it, or KIND_SYSTEM with `id` "merge-queue" when the queue
   // removed it. Unset unless the state is STATE_FAILED or STATE_CANCELLED. `displayName` is empty.
   MergeRequestActor removed_by = 20;
+  // Who queued the entry. For a CI job, `id` is the path of its workflow file. `displayName` is empty.
+  MergeRequestActor enqueued_by = 33;
   // The base branch's required Depot CI workflow and job checks on the merge commit. Set by `ListMergeQueueEntries`,
   // for the first 100 entries it returns, and `GetMergeQueueEntry`, while the state is STATE_TESTING or STATE_PASSED
   // and the entry has a merge commit of its own. Empty when no workflow or job check is required, or when the checks

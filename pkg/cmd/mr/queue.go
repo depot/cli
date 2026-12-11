@@ -15,7 +15,7 @@ import (
 func newQueue(o *options) *cobra.Command {
 	var base string
 	list := &cobra.Command{Use: "list", Short: "List a branch's merge queue in merge order", Args: cobra.NoArgs,
-		Long: "List the merge requests queued to merge into a branch, in merge order: place in line, merge request, state, source branch, Depot CI run, the user who queued it, and the merge requests ahead that it is tested with.\nA state marked stale is merged and tested again, because the queue ahead of it changed.\nA branch has a merge queue when an active ruleset's merge queue rule covers it; without one, the command says so.\nWithout --branch, lists the queue of the repository default branch. --json also includes recently finished entries. In --json, entries are in merge order, so a merge request's place in line is its index in entries plus one; position is an ordering number that can have gaps (5 and 6 for a queue of two), not the place in line.",
+		Long: "List the merge requests queued to merge into a branch, in merge order: place in line, merge request, state, source branch, Depot CI run, who queued it (a member's ID, or the kind and ID of a CI job, token or app), and the merge requests ahead that it is tested with.\nA state marked stale is merged and tested again, because the queue ahead of it changed.\nA branch has a merge queue when an active ruleset's merge queue rule covers it; without one, the command says so.\nWithout --branch, lists the queue of the repository default branch. --json also includes recently finished entries. In --json, entries are in merge order, so a merge request's place in line is its index in entries plus one; position is an ordering number that can have gaps (5 and 6 for a queue of two), not the place in line.",
 		Example: `  # List the merge queue of the default branch
   depot mr queue list
 
@@ -71,7 +71,7 @@ func newQueue(o *options) *cobra.Command {
 					with = append(with, printable(id))
 				}
 				// The place in line is the row's index: the API's position is a sequence number with gaps.
-				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%d\t%s\t%s\t%s\t%s\t%s\t%s\n", i+1, e.MergeRequestId, state, printable(e.SourceBranch), dash(e.CiRunId), e.EnqueuedByUserId, dash(strings.Join(with, ","))); err != nil {
+				if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%d\t%s\t%s\t%s\t%s\t%s\t%s\n", i+1, e.MergeRequestId, state, printable(e.SourceBranch), dash(e.CiRunId), queuedBy(e), dash(strings.Join(with, ","))); err != nil {
 					return err
 				}
 			}
@@ -82,6 +82,14 @@ func newQueue(o *options) *cobra.Command {
 	cmd := &cobra.Command{Use: "queue", Short: "Show merge queues", RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() }}
 	cmd.AddCommand(list)
 	return cmd
+}
+
+// queuedBy is the member's ID, as the column always was, or the kind and ID of anything else that queued the entry.
+func queuedBy(e *code.MergeQueueEntry) string {
+	if by := e.EnqueuedBy; by != nil && by.Kind != code.MergeRequestActor_KIND_USER {
+		return actorName(by)
+	}
+	return dash(e.EnqueuedByUserId)
 }
 
 func dash(s string) string {
