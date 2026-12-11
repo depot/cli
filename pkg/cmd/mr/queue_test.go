@@ -299,3 +299,42 @@ func TestViewShowsARequestToQueueOnceRulesAreMet(t *testing.T) {
 		t.Fatalf("--json lost the request: %q %v", out, err)
 	}
 }
+
+// A branch no merge queue rule covers is not an empty queue: the list says so, and still shows entries leaving it.
+func TestQueueListSaysWhenABranchHasNoMergeQueue(t *testing.T) {
+	mux := apiServer(t)
+	var list *code.ListMergeQueueEntriesResponse
+	rpc(t, mux, codev1beta2connect.MergeQueueServiceListMergeQueueEntriesProcedure, func(*code.ListMergeQueueEntriesRequest) (*code.ListMergeQueueEntriesResponse, error) {
+		return list, nil
+	})
+	yes, no := true, false
+	leaving := []*code.MergeQueueEntry{{EntryId: "mqe_1", MergeRequestId: "mr_1", State: code.MergeQueueEntry_STATE_TESTING, SourceBranch: "feature", EnqueuedByUserId: "u_1"}}
+	const none = "main has no merge queue. Add the merge queue rule to an active ruleset that covers main.\n"
+	const row = "1\tmr_1\ttesting\tfeature\t-\tu_1\t-\n"
+	for _, tc := range []struct {
+		name          string
+		attached      *bool
+		entries       []*code.MergeQueueEntry
+		out, note, js string
+	}{
+		{name: "attached and empty", attached: &yes, note: "The main merge queue is empty\n", js: `"attached":true`},
+		{name: "not attached and empty", attached: &no, note: none, js: `"attached":false`},
+		{name: "not attached, entries leaving", attached: &no, entries: leaving, out: row, note: none, js: `"attached":false`},
+		{name: "older API, empty", note: "The main merge queue is empty\n"},
+		{name: "older API, entries", entries: leaving, out: row},
+	} {
+		list = &code.ListMergeQueueEntriesResponse{Attached: tc.attached, Entries: tc.entries}
+		var out, note bytes.Buffer
+		cmd := NewCmdMR()
+		cmd.SetOut(&out)
+		cmd.SetErr(&note)
+		cmd.SetArgs([]string{"queue", "list", "--branch", "main", "--repo", "repo", "--org", "test-org", "--token", "local-test-token"})
+		if err := cmd.Execute(); err != nil || out.String() != tc.out || note.String() != tc.note {
+			t.Errorf("%s: stdout %q, stderr %q, %v", tc.name, out.String(), note.String(), err)
+		}
+		js, err := execute(t, "queue", "list", "--branch", "main", "--json")
+		if compact := strings.NewReplacer(" ", "", "\n", "").Replace(js); err != nil || strings.Contains(compact, `"attached"`) != (tc.js != "") || !strings.Contains(compact, tc.js) {
+			t.Errorf("%s: json %q %v", tc.name, js, err)
+		}
+	}
+}

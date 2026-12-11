@@ -14,7 +14,7 @@ import (
 func newQueue(o *options) *cobra.Command {
 	var base string
 	list := &cobra.Command{Use: "list", Short: "List a branch's merge queue in merge order", Args: cobra.NoArgs,
-		Long: "List the merge requests queued to merge into a branch, in merge order: place in line, merge request, state, source branch, Depot CI run, the user who queued it, and the merge requests ahead that it is tested with.\nA state marked stale is merged and tested again, because the queue ahead of it changed.\nWithout --branch, lists the queue of the repository default branch. --json also includes recently finished entries.",
+		Long: "List the merge requests queued to merge into a branch, in merge order: place in line, merge request, state, source branch, Depot CI run, the user who queued it, and the merge requests ahead that it is tested with.\nA state marked stale is merged and tested again, because the queue ahead of it changed.\nA branch has a merge queue when an active ruleset's merge queue rule covers it; without one, the command says so.\nWithout --branch, lists the queue of the repository default branch. --json also includes recently finished entries.",
 		Example: `  # List the merge queue of the default branch
   depot mr queue list
 
@@ -41,7 +41,11 @@ func newQueue(o *options) *cobra.Command {
 			if o.json {
 				return o.writeJSON(cmd, resp.Msg)
 			}
-			if len(resp.Msg.Entries) == 0 {
+			// An API older than the field leaves it unset, which reads as a queue. Entries queued before the rule went
+			// away are still tested and merged, so they are listed under the line.
+			if resp.Msg.Attached != nil && !resp.Msg.GetAttached() {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "%[1]s has no merge queue. Add the merge queue rule to an active ruleset that covers %[1]s.\n", printable(branch))
+			} else if len(resp.Msg.Entries) == 0 {
 				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "The %s merge queue is empty\n", printable(branch))
 			}
 			queued := map[string]string{}
