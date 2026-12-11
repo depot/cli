@@ -53,6 +53,10 @@ ran more checks than were read, a line on standard error says so: then a missing
 				}
 				return err
 			}
+			// A check sent without a source is a workflow, and is printed as one in both formats.
+			for _, check := range res.Msg.Checks {
+				check.Source = checkSource(check)
+			}
 			if o.output == "json" {
 				// Every field is printed, so an empty list is "checks": [] and a script can read both fields unguarded.
 				data, err := (protojson.MarshalOptions{Indent: "  ", EmitUnpopulated: true}).Marshal(res.Msg)
@@ -64,13 +68,13 @@ ran more checks than were read, a line on standard error says so: then a missing
 			}
 			var b strings.Builder
 			for _, check := range res.Msg.Checks {
-				flag, known := checkFlag[checkSource(check)]
+				flag, known := checkFlag[check.Source]
 				if !known {
 					flag = "unknown-kind"
 				}
 				fmt.Fprintf(&b, "%s\t%s\n", flag, clean(check.Context))
 			}
-			if len(res.Msg.Checks) == 0 {
+			if len(res.Msg.Checks) == 0 && !res.Msg.Incomplete {
 				_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "No checks ran in the last four weeks")
 			}
 			if res.Msg.Incomplete {

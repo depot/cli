@@ -65,10 +65,10 @@ func TestRulesetChecksJSONAlwaysHasBothFields(t *testing.T) {
 		t.Fatalf("empty text: %q %v", out, err)
 	}
 	checksAPI(t, &code.ListRepositoryCheckNamesResponse{Incomplete: true, Checks: []*code.RequiredStatusChecksRule_StatusCheck{
-		{Context: "CI / Test", Source: code.RequiredStatusChecksRule_StatusCheck_SOURCE_JOB},
+		{Context: "CI / Test", Source: code.RequiredStatusChecksRule_StatusCheck_SOURCE_JOB}, {Context: "old"},
 	}})
 	got := read()
-	if !*got.Incomplete || len(*got.Checks) != 1 || (*got.Checks)[0].Context != "CI / Test" || (*got.Checks)[0].Source != "SOURCE_JOB" {
+	if !*got.Incomplete || len(*got.Checks) != 2 || (*got.Checks)[0].Context != "CI / Test" || (*got.Checks)[0].Source != "SOURCE_JOB" || (*got.Checks)[1].Source != "SOURCE_WORKFLOW" {
 		t.Fatalf("%+v", got)
 	}
 }
