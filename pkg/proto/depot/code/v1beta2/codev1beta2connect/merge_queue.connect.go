@@ -53,6 +53,18 @@ const (
 	// MergeQueueServiceListMergeQueuesProcedure is the fully-qualified name of the MergeQueueService's
 	// ListMergeQueues RPC.
 	MergeQueueServiceListMergeQueuesProcedure = "/depot.code.v1beta2.MergeQueueService/ListMergeQueues"
+	// MergeQueueServiceListMergeQueueEventsProcedure is the fully-qualified name of the
+	// MergeQueueService's ListMergeQueueEvents RPC.
+	MergeQueueServiceListMergeQueueEventsProcedure = "/depot.code.v1beta2.MergeQueueService/ListMergeQueueEvents"
+	// MergeQueueServiceGetMergeQueueMonitorProcedure is the fully-qualified name of the
+	// MergeQueueService's GetMergeQueueMonitor RPC.
+	MergeQueueServiceGetMergeQueueMonitorProcedure = "/depot.code.v1beta2.MergeQueueService/GetMergeQueueMonitor"
+	// MergeQueueServiceUpdateMergeQueueMonitorProcedure is the fully-qualified name of the
+	// MergeQueueService's UpdateMergeQueueMonitor RPC.
+	MergeQueueServiceUpdateMergeQueueMonitorProcedure = "/depot.code.v1beta2.MergeQueueService/UpdateMergeQueueMonitor"
+	// MergeQueueServiceStartMergeQueueMonitorSessionProcedure is the fully-qualified name of the
+	// MergeQueueService's StartMergeQueueMonitorSession RPC.
+	MergeQueueServiceStartMergeQueueMonitorSessionProcedure = "/depot.code.v1beta2.MergeQueueService/StartMergeQueueMonitorSession"
 )
 
 // MergeQueueServiceClient is a client for the depot.code.v1beta2.MergeQueueService service.
@@ -60,8 +72,9 @@ type MergeQueueServiceClient interface {
 	// Adds an open merge request to the end of its base branch's queue, at its current head.
 	// Requires a user credential with write access, as merging a merge request does.
 	// Returns FailedPrecondition for a repository that does not use SHA-1 object IDs, which the merge queue and Depot CI
-	// do not support, and when the merge request could not be merged now: it is not open, a branch is missing, it does
-	// not merge cleanly, or its rules are unmet. Returns Aborted when its head branch moved past the recorded head, and
+	// do not support, for a base branch with no merge queue attached (no active ruleset's `merge_queue` rule covers
+	// it; `ListMergeQueueEntries` reports `attached`), and when the merge request could not be merged now: it is not
+	// open, a branch is missing, it does not merge cleanly, or its rules are unmet. Returns Aborted when its head branch moved past the recorded head, and
 	// AlreadyExists when it is already queued. With `whenReady`, a member's merge request whose rules are unmet is
 	// queued as that member once they are met, instead of FailedPrecondition.
 	EnqueueMergeQueueEntry(context.Context, *connect.Request[v1beta2.EnqueueMergeQueueEntryRequest]) (*connect.Response[v1beta2.EnqueueMergeQueueEntryResponse], error)
@@ -80,6 +93,25 @@ type MergeQueueServiceClient interface {
 	// Returns a repository's merge queues: each base branch that has entries, whose rules require the queue, or whose
 	// queue was used and whose branch still exists. The default branch comes first, then the others by name.
 	ListMergeQueues(context.Context, *connect.Request[v1beta2.ListMergeQueuesRequest]) (*connect.Response[v1beta2.ListMergeQueuesResponse], error)
+	// Returns the history of a base branch's queue, oldest first: one event each time an entry was queued, changed
+	// state, was moved to the front, or was given its Depot CI run. An event is listed about a minute after it
+	// happened. To follow a queue, call again with the last `nextPageToken`: every event is returned exactly once.
+	// Returns PermissionDenied when the merge queue monitor is not enabled for the organization, as the three monitor
+	// methods below do.
+	ListMergeQueueEvents(context.Context, *connect.Request[v1beta2.ListMergeQueueEventsRequest]) (*connect.Response[v1beta2.ListMergeQueueEventsResponse], error)
+	// Returns a base branch's queue monitor: an agent that receives the queue's events and answers questions about the
+	// queue. A queue has no monitor until `UpdateMergeQueueMonitor` turns one on.
+	GetMergeQueueMonitor(context.Context, *connect.Request[v1beta2.GetMergeQueueMonitorRequest]) (*connect.Response[v1beta2.MergeQueueMonitor], error)
+	// Turns a queue's monitor on or off and sets how often the queue's events are delivered to it. A field left unset
+	// keeps its value. Turning a monitor on starts delivery with the events that happen from then on.
+	// Requires an organization owner, as changing the repository's rulesets does.
+	// Returns FailedPrecondition when turning on a monitor for a branch that has no merge queue: none was used and
+	// no ruleset's merge queue rule covers it.
+	UpdateMergeQueueMonitor(context.Context, *connect.Request[v1beta2.UpdateMergeQueueMonitorRequest]) (*connect.Response[v1beta2.MergeQueueMonitor], error)
+	// Returns the queue's monitor with its session, starting the session when the queue has none. A queue has one
+	// session for the whole organization: callers at the same moment get the same one.
+	// Returns FailedPrecondition when the monitor is turned off for the queue.
+	StartMergeQueueMonitorSession(context.Context, *connect.Request[v1beta2.StartMergeQueueMonitorSessionRequest]) (*connect.Response[v1beta2.MergeQueueMonitor], error)
 }
 
 // NewMergeQueueServiceClient constructs a client for the depot.code.v1beta2.MergeQueueService
@@ -125,17 +157,43 @@ func NewMergeQueueServiceClient(httpClient connect.HTTPClient, baseURL string, o
 			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 			connect.WithClientOptions(opts...),
 		),
+		listMergeQueueEvents: connect.NewClient[v1beta2.ListMergeQueueEventsRequest, v1beta2.ListMergeQueueEventsResponse](
+			httpClient,
+			baseURL+MergeQueueServiceListMergeQueueEventsProcedure,
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		getMergeQueueMonitor: connect.NewClient[v1beta2.GetMergeQueueMonitorRequest, v1beta2.MergeQueueMonitor](
+			httpClient,
+			baseURL+MergeQueueServiceGetMergeQueueMonitorProcedure,
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		updateMergeQueueMonitor: connect.NewClient[v1beta2.UpdateMergeQueueMonitorRequest, v1beta2.MergeQueueMonitor](
+			httpClient,
+			baseURL+MergeQueueServiceUpdateMergeQueueMonitorProcedure,
+			opts...,
+		),
+		startMergeQueueMonitorSession: connect.NewClient[v1beta2.StartMergeQueueMonitorSessionRequest, v1beta2.MergeQueueMonitor](
+			httpClient,
+			baseURL+MergeQueueServiceStartMergeQueueMonitorSessionProcedure,
+			opts...,
+		),
 	}
 }
 
 // mergeQueueServiceClient implements MergeQueueServiceClient.
 type mergeQueueServiceClient struct {
-	enqueueMergeQueueEntry *connect.Client[v1beta2.EnqueueMergeQueueEntryRequest, v1beta2.EnqueueMergeQueueEntryResponse]
-	cancelMergeQueueEntry  *connect.Client[v1beta2.CancelMergeQueueEntryRequest, v1beta2.CancelMergeQueueEntryResponse]
-	jumpMergeQueueEntry    *connect.Client[v1beta2.JumpMergeQueueEntryRequest, v1beta2.JumpMergeQueueEntryResponse]
-	listMergeQueueEntries  *connect.Client[v1beta2.ListMergeQueueEntriesRequest, v1beta2.ListMergeQueueEntriesResponse]
-	getMergeQueueEntry     *connect.Client[v1beta2.GetMergeQueueEntryRequest, v1beta2.GetMergeQueueEntryResponse]
-	listMergeQueues        *connect.Client[v1beta2.ListMergeQueuesRequest, v1beta2.ListMergeQueuesResponse]
+	enqueueMergeQueueEntry        *connect.Client[v1beta2.EnqueueMergeQueueEntryRequest, v1beta2.EnqueueMergeQueueEntryResponse]
+	cancelMergeQueueEntry         *connect.Client[v1beta2.CancelMergeQueueEntryRequest, v1beta2.CancelMergeQueueEntryResponse]
+	jumpMergeQueueEntry           *connect.Client[v1beta2.JumpMergeQueueEntryRequest, v1beta2.JumpMergeQueueEntryResponse]
+	listMergeQueueEntries         *connect.Client[v1beta2.ListMergeQueueEntriesRequest, v1beta2.ListMergeQueueEntriesResponse]
+	getMergeQueueEntry            *connect.Client[v1beta2.GetMergeQueueEntryRequest, v1beta2.GetMergeQueueEntryResponse]
+	listMergeQueues               *connect.Client[v1beta2.ListMergeQueuesRequest, v1beta2.ListMergeQueuesResponse]
+	listMergeQueueEvents          *connect.Client[v1beta2.ListMergeQueueEventsRequest, v1beta2.ListMergeQueueEventsResponse]
+	getMergeQueueMonitor          *connect.Client[v1beta2.GetMergeQueueMonitorRequest, v1beta2.MergeQueueMonitor]
+	updateMergeQueueMonitor       *connect.Client[v1beta2.UpdateMergeQueueMonitorRequest, v1beta2.MergeQueueMonitor]
+	startMergeQueueMonitorSession *connect.Client[v1beta2.StartMergeQueueMonitorSessionRequest, v1beta2.MergeQueueMonitor]
 }
 
 // EnqueueMergeQueueEntry calls depot.code.v1beta2.MergeQueueService.EnqueueMergeQueueEntry.
@@ -168,14 +226,36 @@ func (c *mergeQueueServiceClient) ListMergeQueues(ctx context.Context, req *conn
 	return c.listMergeQueues.CallUnary(ctx, req)
 }
 
+// ListMergeQueueEvents calls depot.code.v1beta2.MergeQueueService.ListMergeQueueEvents.
+func (c *mergeQueueServiceClient) ListMergeQueueEvents(ctx context.Context, req *connect.Request[v1beta2.ListMergeQueueEventsRequest]) (*connect.Response[v1beta2.ListMergeQueueEventsResponse], error) {
+	return c.listMergeQueueEvents.CallUnary(ctx, req)
+}
+
+// GetMergeQueueMonitor calls depot.code.v1beta2.MergeQueueService.GetMergeQueueMonitor.
+func (c *mergeQueueServiceClient) GetMergeQueueMonitor(ctx context.Context, req *connect.Request[v1beta2.GetMergeQueueMonitorRequest]) (*connect.Response[v1beta2.MergeQueueMonitor], error) {
+	return c.getMergeQueueMonitor.CallUnary(ctx, req)
+}
+
+// UpdateMergeQueueMonitor calls depot.code.v1beta2.MergeQueueService.UpdateMergeQueueMonitor.
+func (c *mergeQueueServiceClient) UpdateMergeQueueMonitor(ctx context.Context, req *connect.Request[v1beta2.UpdateMergeQueueMonitorRequest]) (*connect.Response[v1beta2.MergeQueueMonitor], error) {
+	return c.updateMergeQueueMonitor.CallUnary(ctx, req)
+}
+
+// StartMergeQueueMonitorSession calls
+// depot.code.v1beta2.MergeQueueService.StartMergeQueueMonitorSession.
+func (c *mergeQueueServiceClient) StartMergeQueueMonitorSession(ctx context.Context, req *connect.Request[v1beta2.StartMergeQueueMonitorSessionRequest]) (*connect.Response[v1beta2.MergeQueueMonitor], error) {
+	return c.startMergeQueueMonitorSession.CallUnary(ctx, req)
+}
+
 // MergeQueueServiceHandler is an implementation of the depot.code.v1beta2.MergeQueueService
 // service.
 type MergeQueueServiceHandler interface {
 	// Adds an open merge request to the end of its base branch's queue, at its current head.
 	// Requires a user credential with write access, as merging a merge request does.
 	// Returns FailedPrecondition for a repository that does not use SHA-1 object IDs, which the merge queue and Depot CI
-	// do not support, and when the merge request could not be merged now: it is not open, a branch is missing, it does
-	// not merge cleanly, or its rules are unmet. Returns Aborted when its head branch moved past the recorded head, and
+	// do not support, for a base branch with no merge queue attached (no active ruleset's `merge_queue` rule covers
+	// it; `ListMergeQueueEntries` reports `attached`), and when the merge request could not be merged now: it is not
+	// open, a branch is missing, it does not merge cleanly, or its rules are unmet. Returns Aborted when its head branch moved past the recorded head, and
 	// AlreadyExists when it is already queued. With `whenReady`, a member's merge request whose rules are unmet is
 	// queued as that member once they are met, instead of FailedPrecondition.
 	EnqueueMergeQueueEntry(context.Context, *connect.Request[v1beta2.EnqueueMergeQueueEntryRequest]) (*connect.Response[v1beta2.EnqueueMergeQueueEntryResponse], error)
@@ -194,6 +274,25 @@ type MergeQueueServiceHandler interface {
 	// Returns a repository's merge queues: each base branch that has entries, whose rules require the queue, or whose
 	// queue was used and whose branch still exists. The default branch comes first, then the others by name.
 	ListMergeQueues(context.Context, *connect.Request[v1beta2.ListMergeQueuesRequest]) (*connect.Response[v1beta2.ListMergeQueuesResponse], error)
+	// Returns the history of a base branch's queue, oldest first: one event each time an entry was queued, changed
+	// state, was moved to the front, or was given its Depot CI run. An event is listed about a minute after it
+	// happened. To follow a queue, call again with the last `nextPageToken`: every event is returned exactly once.
+	// Returns PermissionDenied when the merge queue monitor is not enabled for the organization, as the three monitor
+	// methods below do.
+	ListMergeQueueEvents(context.Context, *connect.Request[v1beta2.ListMergeQueueEventsRequest]) (*connect.Response[v1beta2.ListMergeQueueEventsResponse], error)
+	// Returns a base branch's queue monitor: an agent that receives the queue's events and answers questions about the
+	// queue. A queue has no monitor until `UpdateMergeQueueMonitor` turns one on.
+	GetMergeQueueMonitor(context.Context, *connect.Request[v1beta2.GetMergeQueueMonitorRequest]) (*connect.Response[v1beta2.MergeQueueMonitor], error)
+	// Turns a queue's monitor on or off and sets how often the queue's events are delivered to it. A field left unset
+	// keeps its value. Turning a monitor on starts delivery with the events that happen from then on.
+	// Requires an organization owner, as changing the repository's rulesets does.
+	// Returns FailedPrecondition when turning on a monitor for a branch that has no merge queue: none was used and
+	// no ruleset's merge queue rule covers it.
+	UpdateMergeQueueMonitor(context.Context, *connect.Request[v1beta2.UpdateMergeQueueMonitorRequest]) (*connect.Response[v1beta2.MergeQueueMonitor], error)
+	// Returns the queue's monitor with its session, starting the session when the queue has none. A queue has one
+	// session for the whole organization: callers at the same moment get the same one.
+	// Returns FailedPrecondition when the monitor is turned off for the queue.
+	StartMergeQueueMonitorSession(context.Context, *connect.Request[v1beta2.StartMergeQueueMonitorSessionRequest]) (*connect.Response[v1beta2.MergeQueueMonitor], error)
 }
 
 // NewMergeQueueServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -235,6 +334,28 @@ func NewMergeQueueServiceHandler(svc MergeQueueServiceHandler, opts ...connect.H
 		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
 		connect.WithHandlerOptions(opts...),
 	)
+	mergeQueueServiceListMergeQueueEventsHandler := connect.NewUnaryHandler(
+		MergeQueueServiceListMergeQueueEventsProcedure,
+		svc.ListMergeQueueEvents,
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	mergeQueueServiceGetMergeQueueMonitorHandler := connect.NewUnaryHandler(
+		MergeQueueServiceGetMergeQueueMonitorProcedure,
+		svc.GetMergeQueueMonitor,
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	mergeQueueServiceUpdateMergeQueueMonitorHandler := connect.NewUnaryHandler(
+		MergeQueueServiceUpdateMergeQueueMonitorProcedure,
+		svc.UpdateMergeQueueMonitor,
+		opts...,
+	)
+	mergeQueueServiceStartMergeQueueMonitorSessionHandler := connect.NewUnaryHandler(
+		MergeQueueServiceStartMergeQueueMonitorSessionProcedure,
+		svc.StartMergeQueueMonitorSession,
+		opts...,
+	)
 	return "/depot.code.v1beta2.MergeQueueService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case MergeQueueServiceEnqueueMergeQueueEntryProcedure:
@@ -249,6 +370,14 @@ func NewMergeQueueServiceHandler(svc MergeQueueServiceHandler, opts ...connect.H
 			mergeQueueServiceGetMergeQueueEntryHandler.ServeHTTP(w, r)
 		case MergeQueueServiceListMergeQueuesProcedure:
 			mergeQueueServiceListMergeQueuesHandler.ServeHTTP(w, r)
+		case MergeQueueServiceListMergeQueueEventsProcedure:
+			mergeQueueServiceListMergeQueueEventsHandler.ServeHTTP(w, r)
+		case MergeQueueServiceGetMergeQueueMonitorProcedure:
+			mergeQueueServiceGetMergeQueueMonitorHandler.ServeHTTP(w, r)
+		case MergeQueueServiceUpdateMergeQueueMonitorProcedure:
+			mergeQueueServiceUpdateMergeQueueMonitorHandler.ServeHTTP(w, r)
+		case MergeQueueServiceStartMergeQueueMonitorSessionProcedure:
+			mergeQueueServiceStartMergeQueueMonitorSessionHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -280,4 +409,20 @@ func (UnimplementedMergeQueueServiceHandler) GetMergeQueueEntry(context.Context,
 
 func (UnimplementedMergeQueueServiceHandler) ListMergeQueues(context.Context, *connect.Request[v1beta2.ListMergeQueuesRequest]) (*connect.Response[v1beta2.ListMergeQueuesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.code.v1beta2.MergeQueueService.ListMergeQueues is not implemented"))
+}
+
+func (UnimplementedMergeQueueServiceHandler) ListMergeQueueEvents(context.Context, *connect.Request[v1beta2.ListMergeQueueEventsRequest]) (*connect.Response[v1beta2.ListMergeQueueEventsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.code.v1beta2.MergeQueueService.ListMergeQueueEvents is not implemented"))
+}
+
+func (UnimplementedMergeQueueServiceHandler) GetMergeQueueMonitor(context.Context, *connect.Request[v1beta2.GetMergeQueueMonitorRequest]) (*connect.Response[v1beta2.MergeQueueMonitor], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.code.v1beta2.MergeQueueService.GetMergeQueueMonitor is not implemented"))
+}
+
+func (UnimplementedMergeQueueServiceHandler) UpdateMergeQueueMonitor(context.Context, *connect.Request[v1beta2.UpdateMergeQueueMonitorRequest]) (*connect.Response[v1beta2.MergeQueueMonitor], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.code.v1beta2.MergeQueueService.UpdateMergeQueueMonitor is not implemented"))
+}
+
+func (UnimplementedMergeQueueServiceHandler) StartMergeQueueMonitorSession(context.Context, *connect.Request[v1beta2.StartMergeQueueMonitorSessionRequest]) (*connect.Response[v1beta2.MergeQueueMonitor], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.code.v1beta2.MergeQueueService.StartMergeQueueMonitorSession is not implemented"))
 }

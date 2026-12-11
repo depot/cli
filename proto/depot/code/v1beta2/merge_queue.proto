@@ -5,6 +5,7 @@ syntax = "proto3";
 package depot.code.v1beta2;
 
 import "depot/code/v1beta2/merge_request.proto";
+import "depot/code/v1beta2/ruleset.proto";
 import "depot/git/v1/storage.proto";
 import "google/protobuf/timestamp.proto";
 
@@ -21,8 +22,9 @@ service MergeQueueService {
   // Adds an open merge request to the end of its base branch's queue, at its current head.
   // Requires a user credential with write access, as merging a merge request does.
   // Returns FailedPrecondition for a repository that does not use SHA-1 object IDs, which the merge queue and Depot CI
-  // do not support, and when the merge request could not be merged now: it is not open, a branch is missing, it does
-  // not merge cleanly, or its rules are unmet. Returns Aborted when its head branch moved past the recorded head, and
+  // do not support, for a base branch with no merge queue attached (no active ruleset's `merge_queue` rule covers
+  // it; `ListMergeQueueEntries` reports `attached`), and when the merge request could not be merged now: it is not
+  // open, a branch is missing, it does not merge cleanly, or its rules are unmet. Returns Aborted when its head branch moved past the recorded head, and
   // AlreadyExists when it is already queued. With `whenReady`, a member's merge request whose rules are unmet is
   // queued as that member once they are met, instead of FailedPrecondition.
   rpc EnqueueMergeQueueEntry(EnqueueMergeQueueEntryRequest) returns (EnqueueMergeQueueEntryResponse);
@@ -47,6 +49,29 @@ service MergeQueueService {
   rpc ListMergeQueues(ListMergeQueuesRequest) returns (ListMergeQueuesResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
+  // Returns the history of a base branch's queue, oldest first: one event each time an entry was queued, changed
+  // state, was moved to the front, or was given its Depot CI run. An event is listed about a minute after it
+  // happened. To follow a queue, call again with the last `nextPageToken`: every event is returned exactly once.
+  // Returns PermissionDenied when the merge queue monitor is not enabled for the organization, as the three monitor
+  // methods below do.
+  rpc ListMergeQueueEvents(ListMergeQueueEventsRequest) returns (ListMergeQueueEventsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // Returns a base branch's queue monitor: an agent that receives the queue's events and answers questions about the
+  // queue. A queue has no monitor until `UpdateMergeQueueMonitor` turns one on.
+  rpc GetMergeQueueMonitor(GetMergeQueueMonitorRequest) returns (MergeQueueMonitor) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // Turns a queue's monitor on or off and sets how often the queue's events are delivered to it. A field left unset
+  // keeps its value. Turning a monitor on starts delivery with the events that happen from then on.
+  // Requires an organization owner, as changing the repository's rulesets does.
+  // Returns FailedPrecondition when turning on a monitor for a branch that has no merge queue: none was used and
+  // no ruleset's merge queue rule covers it.
+  rpc UpdateMergeQueueMonitor(UpdateMergeQueueMonitorRequest) returns (MergeQueueMonitor);
+  // Returns the queue's monitor with its session, starting the session when the queue has none. A queue has one
+  // session for the whole organization: callers at the same moment get the same one.
+  // Returns FailedPrecondition when the monitor is turned off for the queue.
+  rpc StartMergeQueueMonitorSession(StartMergeQueueMonitorSessionRequest) returns (MergeQueueMonitor);
 }
 
 message MergeQueueEntry {
@@ -267,6 +292,11 @@ message ListMergeQueueEntriesResponse {
   repeated MergeQueueEntry entries = 1;
   // Up to 20 finished entries, most recently finished first.
   repeated MergeQueueEntry recent_entries = 2;
+  // Whether the branch has a merge queue attached: merge queues are enabled for the organization and an active
+  // ruleset's `merge_queue` rule covers the branch, by name or by pattern. `EnqueueMergeQueueEntry` returns
+  // FailedPrecondition where it is false; `entries` can still hold entries queued before the rule went away, which
+  // are still tested and merged.
+  optional bool attached = 3;
 }
 
 message GetMergeQueueEntryRequest {
@@ -284,7 +314,8 @@ message ListMergeQueuesRequest {
 }
 
 message ListMergeQueuesResponse {
-  // Queues of the repository. Every queue with entries is listed; of the queues used before, at most 100 are read.
+  // Queues of the repository: every branch with a merge queue attached, and every other branch whose queue still has
+  // entries. Rules that name branches by a pattern are matched against the repository's first 1,000 branch names.
   repeated MergeQueue queues = 1;
 }
 
@@ -294,10 +325,130 @@ message MergeQueue {
   string base_branch = 1;
   // How many entries are in the queue, landing ones included.
   uint32 live_entry_count = 2;
-  // Whether an active ruleset's `merge_queue` rule covers the branch, so a change reaches it only through the queue.
-  // Rules naming the branch only by a pattern count once the queue has been used.
+  // Whether an active ruleset's `merge_queue` rule covers the branch. Differs from `attached` only while merge queues
+  // are not enabled for the organization, where the rule is stored and not enforced.
   bool required = 3;
-  // Whether `EnqueueMergeQueueEntry` can queue onto the branch now: merge queues are enabled for the organization and
-  // the branch exists.
+  // Whether `EnqueueMergeQueueEntry` can queue onto the branch now: `attached`, and the branch exists.
   bool available = 4;
+  // Whether the branch has a merge queue attached: merge queues are enabled for the organization and an active
+  // ruleset's `merge_queue` rule covers the branch. False for a branch listed only because entries queued before its
+  // rule went away are still being tested and merged.
+  optional bool attached = 5;
+}
+
+message ListMergeQueueEventsRequest {
+  string repository_id = 1;
+  // Branch whose queue history to list, without the "refs/heads/" prefix.
+  string base_branch = 2;
+  // Number of events to return. Maximum: 500. Default: 100.
+  uint32 page_size = 3;
+  // Token to fetch the next page for the same queue. Leave empty to start from the queue's first event.
+  string page_token = 4;
+}
+
+message ListMergeQueueEventsResponse {
+  // Events in the order they happened.
+  repeated MergeQueueEvent events = 1;
+  // Token to fetch the events after these. Never empty: when `events` holds fewer than `pageSize`, a later call with
+  // it returns the events that have happened since.
+  string next_page_token = 2;
+}
+
+message GetMergeQueueMonitorRequest {
+  string repository_id = 1;
+  // Branch whose queue the monitor watches, without the "refs/heads/" prefix.
+  string base_branch = 2;
+}
+
+message UpdateMergeQueueMonitorRequest {
+  string repository_id = 1;
+  // Branch whose queue the monitor watches, without the "refs/heads/" prefix.
+  string base_branch = 2;
+  // Whether the queue has a monitor. Leave unset to keep the current value.
+  optional bool enabled = 3;
+  // How often the queue's events are delivered to the monitor. Leave unset to keep the current value.
+  optional MergeQueueMonitor.Delivery delivery = 4;
+}
+
+message StartMergeQueueMonitorSessionRequest {
+  string repository_id = 1;
+  // Branch whose queue the monitor watches, without the "refs/heads/" prefix.
+  string base_branch = 2;
+}
+
+// A base branch's queue monitor.
+message MergeQueueMonitor {
+  enum Delivery {
+    // Never returned. Not valid in `UpdateMergeQueueMonitor`.
+    DELIVERY_UNSPECIFIED = 0;
+    // Events are delivered as they happen: about two minutes later, those of the same minute together.
+    DELIVERY_IMMEDIATE = 1;
+    // Events are delivered together on the quarter hour (:00, :15, :30 and :45 UTC), and not in between.
+    DELIVERY_EVERY_15_MINUTES = 2;
+    // Events are delivered together on the hour (UTC), and not in between.
+    DELIVERY_HOURLY = 3;
+  }
+  // Whether the queue has a monitor. False until `UpdateMergeQueueMonitor` turns it on.
+  bool enabled = 1;
+  // How often the queue's events are delivered to the monitor. A delivery holds every event since the last one, in
+  // order, each with its own time, and a period with no events delivers nothing. DELIVERY_IMMEDIATE until changed.
+  Delivery delivery = 2;
+  // Unique identifier for the monitor's agent session, shared by everyone in the organization. Empty until the
+  // session starts: `StartMergeQueueMonitorSession` starts it, and so does the first delivery of events.
+  string session_id = 3;
+  // Whether the caller may call `UpdateMergeQueueMonitor`.
+  bool viewer_can_update = 4;
+  // Why the caller may not call `UpdateMergeQueueMonitor`, as a sentence to show them. Empty when `viewerCanUpdate`
+  // is true.
+  string update_refusal = 5;
+  // The merge queue rule in force on the branch: the parameters the queue runs with now. Unset when no active
+  // ruleset's merge queue rule covers the branch, where the queue runs with the defaults of `MergeQueueRule`.
+  MergeQueueRule rule = 6;
+  // An array of the names of the checks the branch's active rulesets require. Empty when none is required.
+  repeated string required_checks = 7;
+}
+
+// One change to a merge queue entry.
+message MergeQueueEvent {
+  enum Kind {
+    // Never returned.
+    KIND_UNSPECIFIED = 0;
+    // The entry was added to the end of the queue. `fromState` is unset.
+    KIND_ENQUEUED = 1;
+    // The entry moved from `fromState` to `toState`.
+    KIND_STATE_CHANGED = 2;
+    // The entry was moved to the front of the queue by `JumpMergeQueueEntry`. Its state did not change.
+    KIND_JUMPED = 3;
+    // The Depot CI run `ciRunId` was created for the entry's merge commit. Its state did not change.
+    KIND_CI_RUN_ATTACHED = 4;
+  }
+  // Unique identifier for the event. A decimal number that increases with each event recorded.
+  string event_id = 1;
+  // Unique identifier for the entry. Use it with `GetMergeQueueEntry`.
+  string entry_id = 2;
+  // Unique identifier for the entry's merge request.
+  string merge_request_id = 3;
+  Kind kind = 4;
+  // State the entry left. Unset for KIND_ENQUEUED; equal to `toState` for KIND_JUMPED and KIND_CI_RUN_ATTACHED.
+  MergeQueueEntry.State from_state = 5;
+  // State of the entry after the event.
+  MergeQueueEntry.State to_state = 6;
+  // Position of the entry in the queue after the event. Lower positions land first.
+  uint32 position = 7;
+  // How many times the entry had been merged after the event.
+  uint32 build_count = 8;
+  // Unique identifier for the entry's Depot CI run after the event. Empty when it has none: before its first run is
+  // created, and between a new merge and that merge's run.
+  string ci_run_id = 9;
+  // Why the entry failed. Empty unless `toState` is STATE_FAILED. For example, "merge_conflict" or "ci_failed".
+  string failure_reason = 10;
+  // Human-readable failure detail. Empty unless `failureReason` is set.
+  string failure_message = 11;
+  // Who made the change: whoever queued, cancelled or moved the entry. KIND_SYSTEM with `id` "merge-queue" for a
+  // change the queue made itself. `displayName` is empty.
+  MergeRequestActor actor = 12;
+  // Time the event happened.
+  google.protobuf.Timestamp created_at = 13;
+  // The merge request's number in its repository. 0 when the merge request no longer exists.
+  uint32 merge_request_number = 14;
 }
