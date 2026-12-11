@@ -26,10 +26,11 @@ func oid(t *testing.T, head string) *gitv1.ObjectId {
 
 // queueServer serves the merge queue of mr_1. queued is the commit an enqueue reports, "" for a request to queue the
 // merge request once its rules are met; onto is the branch its entry lands on, and list the queue. head is the
-// commit the API holds: an enqueue expecting another is aborted. The calls are recorded by name.
+// commit the API holds and base its destination: an enqueue expecting another is aborted. The calls are recorded by
+// name.
 type queueServer struct {
 	queued, onto string
-	head         string
+	head, base   string
 	list         *code.ListMergeQueueEntriesResponse
 	calls        []string
 }
@@ -37,12 +38,15 @@ type queueServer struct {
 func serveQueue(t *testing.T, mux *http.ServeMux, s *queueServer) {
 	t.Helper()
 	rpc(t, mux, codev1beta2connect.MergeQueueServiceEnqueueMergeQueueEntryProcedure, func(req *code.EnqueueMergeQueueEntryRequest) (*code.EnqueueMergeQueueEntryResponse, error) {
-		if req.RepositoryId != "repo" || req.MergeRequestId != "mr_1" || !req.WhenReady {
+		if req.RepositoryId != "repo" || req.MergeRequestId != "mr_1" || !req.WhenReady || req.ExpectedBaseRef == nil {
 			t.Errorf("wrong enqueue: %v", req)
 		}
 		s.calls = append(s.calls, "enqueue "+req.GetExpectedHeadOid())
 		if s.head != "" && req.GetExpectedHeadOid() != s.head {
 			return nil, connect.NewError(connect.CodeAborted, errors.New("Head branch moved; refresh before queueing"))
+		}
+		if s.base != "" && req.GetExpectedBaseRef() != s.base {
+			return nil, connect.NewError(connect.CodeAborted, errors.New("Base branch changed; refresh before queueing"))
 		}
 		if s.queued == "" {
 			return &code.EnqueueMergeQueueEntryResponse{}, nil
@@ -190,30 +194,37 @@ func TestQueueRefusesAHeadNobodyReviewed(t *testing.T) {
 	}
 }
 
-// The API guards the head, not the destination: an entry or a request for another branch than the one read is undone.
-func TestQueueTakesBackWhatARetargetSentElsewhere(t *testing.T) {
+// The API is told the destination that was read, so a retarget after the lookup is its refusal, said apart from a
+// moved head and never passed off as one: nothing is queued, so nothing is taken back out.
+func TestQueueRefusesADestinationChangedSinceTheLookup(t *testing.T) {
 	head := checkout(t)
 	mux := apiServer(t)
-	reads, promoted := 0, false
+	pushed := strings.Repeat("b", 40)
+	reads, later, unreadable := 0, head, false
 	rpc(t, mux, codev1beta2connect.MergeRequestServiceGetMergeRequestProcedure, func(*code.GetMergeRequestRequest) (*code.GetMergeRequestResponse, error) {
 		mr := fixture(head)
 		if reads++; reads > 1 {
-			mr.BaseRef = "release"
-			if !promoted {
-				mr.QueueWhenReady = &code.QueueWhenReady{}
+			if unreadable {
+				return nil, connect.NewError(connect.CodeUnavailable, errors.New("down"))
 			}
+			mr.BaseRef, mr.HeadOid = "release", later
 		}
 		return &code.GetMergeRequestResponse{MergeRequest: mr}, nil
 	})
-	server := &queueServer{onto: "release", list: queueEntries()}
-	server.list.Entries[1].BaseBranch = "release"
+	server := &queueServer{queued: head, onto: "release", base: "release"}
 	serveQueue(t, mux, server)
-	for _, tc := range []struct{ name, queued, undone string }{
-		{"entry", head, "cancel mqe_2"}, {"request", "", "cancel mr_1"}, {"request that became an entry", "", "list release,cancel mqe_2"},
+	for _, tc := range []struct {
+		name, later string
+		unreadable  bool
+		want        string
+	}{
+		{name: "retargeted", later: head, want: `mr_1 now merges into "release", not "main"; nothing was queued`},
+		{name: "retargeted and pushed", later: pushed, want: "moved past the " + head + ` you reviewed and now merges into "release", not "main"; nothing was queued`},
+		{name: "second read fails", unreadable: true, want: "its head moved or its destination changed; nothing was queued"},
 	} {
-		server.queued, server.calls, reads, promoted = tc.queued, nil, 0, strings.Contains(tc.undone, "list")
+		reads, later, unreadable, server.calls = 0, tc.later, tc.unreadable, nil
 		out, err := execute(t, "merge", "--queue")
-		if err == nil || out != "" || !strings.Contains(err.Error(), `merge into "main" (now "release"), so it was taken back out`) || strings.Join(server.calls, ",") != "enqueue "+head+","+tc.undone {
+		if err == nil || out != "" || connect.CodeOf(err) != connect.CodeAborted || !strings.Contains(err.Error(), tc.want) || strings.Join(server.calls, ",") != "enqueue "+head {
 			t.Errorf("%s: %q %v, calls %v", tc.name, out, err, server.calls)
 		}
 	}
@@ -321,6 +332,7 @@ func TestQueueListSaysWhenABranchHasNoMergeQueue(t *testing.T) {
 		name          string
 		attached      *bool
 		entries       []*code.MergeQueueEntry
+		recent        []*code.MergeQueueEntry
 		out, note, js string
 	}{
 		{name: "attached and empty", attached: &yes, note: "The main merge queue is empty\n", js: `"attached":true`},
@@ -328,8 +340,14 @@ func TestQueueListSaysWhenABranchHasNoMergeQueue(t *testing.T) {
 		{name: "not attached, entries leaving", attached: &no, entries: leaving, out: row, note: none, js: `"attached":false`},
 		{name: "older API, empty", note: "The main merge queue is empty\n"},
 		{name: "older API, entries", entries: leaving, out: row},
+		// What emptied the merge queue is said, not only that it is empty; an entry that merged or was cancelled is not.
+		{name: "emptied by a deleted branch", attached: &yes, recent: []*code.MergeQueueEntry{
+			{MergeRequestId: "mr_2", SourceBranch: "fix", State: code.MergeQueueEntry_STATE_FAILED, FailureReason: "base_branch_missing", FailureMessage: "Base branch main was deleted"},
+			{MergeRequestId: "mr_3", SourceBranch: "old", State: code.MergeQueueEntry_STATE_FAILED, FailureReason: "ci_failed"},
+			{MergeRequestId: "mr_4", State: code.MergeQueueEntry_STATE_LANDED},
+		}, note: "The main merge queue is empty\nRemoved mr_2 (fix): Base branch main was deleted\nRemoved mr_3 (old): ci_failed\n", js: `"attached":true`},
 	} {
-		list = &code.ListMergeQueueEntriesResponse{Attached: tc.attached, Entries: tc.entries}
+		list = &code.ListMergeQueueEntriesResponse{Attached: tc.attached, Entries: tc.entries, RecentEntries: tc.recent}
 		var out, note bytes.Buffer
 		cmd := NewCmdMR()
 		cmd.SetOut(&out)
