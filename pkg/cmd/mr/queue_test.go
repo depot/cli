@@ -111,6 +111,11 @@ func TestMergeQueueEnqueueDequeueListAndView(t *testing.T) {
 			t.Errorf("%s: %q %v", args, out, err)
 		}
 	}
+	// Behind only an entry that is already merging, a jump has nothing to move.
+	server.list.Entries[0].State = code.MergeQueueEntry_STATE_LANDING
+	if out, err := execute(t, "merge", "--id", "mr_1", "--jump"); err != nil || out != "mr_1 is already at the front of the main merge queue\n" {
+		t.Errorf("a jump that moved nothing: %q %v", out, err)
+	}
 	out, err := execute(t, "queue", "list", "--branch", "main", "--json")
 	for _, want := range []string{`"position": 70`, `"testedWithEntryIds"`, `"stale": true`, `"failedChecks"`, `"REASON_TIMED_OUT"`} {
 		if err != nil || !strings.Contains(out, want) {

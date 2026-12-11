@@ -15,7 +15,7 @@ import (
 func newQueue(o *options) *cobra.Command {
 	var base string
 	list := &cobra.Command{Use: "list", Short: "List a branch's merge queue in merge order", Args: cobra.NoArgs,
-		Long: "List the merge requests queued to merge into a branch, in merge order: place in line, merge request, state, source branch, Depot CI run, the user who queued it, and the merge requests ahead that it is tested with.\nA state marked stale is merged and tested again, because the queue ahead of it changed.\nA branch has a merge queue when an active ruleset's merge queue rule covers it; without one, the command says so.\nWithout --branch, lists the queue of the repository default branch. --json also includes recently finished entries.",
+		Long: "List the merge requests queued to merge into a branch, in merge order: place in line, merge request, state, source branch, Depot CI run, the user who queued it, and the merge requests ahead that it is tested with.\nA state marked stale is merged and tested again, because the queue ahead of it changed.\nA branch has a merge queue when an active ruleset's merge queue rule covers it; without one, the command says so.\nWithout --branch, lists the queue of the repository default branch. --json also includes recently finished entries. In --json, entries are in merge order, so a merge request's place in line is its index in entries plus one; position is an ordering number that can have gaps (5 and 6 for a queue of two), not the place in line.",
 		Example: `  # List the merge queue of the default branch
   depot mr queue list
 
@@ -135,6 +135,7 @@ func (o *options) queueMerge(cmd *cobra.Command, q queueChange) error {
 	}
 	client := api.NewMergeQueueClient()
 	if q.jump {
+		atFront := !o.json && o.atFront(cmd.Context(), mr)
 		resp, err := client.JumpMergeQueueEntry(cmd.Context(), request(o, &code.JumpMergeQueueEntryRequest{RepositoryId: mr.RepositoryId, MergeRequestId: mr.Id}))
 		if err != nil {
 			return err
@@ -142,7 +143,12 @@ func (o *options) queueMerge(cmd *cobra.Command, q queueChange) error {
 		if o.json {
 			return o.writeJSON(cmd, resp.Msg)
 		}
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "Moved %s to the front of the %s merge queue\n", mr.Id, printable(resp.Msg.GetEntry().GetBaseBranch()))
+		entry := resp.Msg.GetEntry()
+		line := "Moved %s to the front of the %s merge queue\n"
+		if atFront {
+			line = "%s is already at the front of the %s merge queue\n"
+		}
+		_, err = fmt.Fprintf(cmd.OutOrStdout(), line, mr.Id, printable(entry.GetBaseBranch()))
 		return err
 	}
 	if !q.dequeue {
@@ -197,6 +203,26 @@ func (o *options) queueMerge(cmd *cobra.Command, q queueChange) error {
 	}
 	_, err = fmt.Fprintf(cmd.OutOrStdout(), "Removed %s from the %s merge queue\n", mr.Id, printable(mr.BaseRef))
 	return err
+}
+
+// atFront reports whether a jump has nothing to move: only entries that are already merging are ahead of the merge
+// request in its queue. The read is bounded, and a failed one reports false.
+func (o *options) atFront(ctx context.Context, mr *code.MergeRequest) bool {
+	ctx, cancel := context.WithTimeout(ctx, standingsTimeout)
+	defer cancel()
+	resp, err := api.NewMergeQueueClient().ListMergeQueueEntries(ctx, request(o, &code.ListMergeQueueEntriesRequest{RepositoryId: mr.RepositoryId, BaseBranch: mr.BaseRef}))
+	if err != nil {
+		return false
+	}
+	for _, e := range resp.Msg.Entries {
+		if e.MergeRequestId == mr.Id {
+			return true
+		}
+		if e.State != code.MergeQueueEntry_STATE_LANDING {
+			return false
+		}
+	}
+	return false
 }
 
 // queueLine is the merge queue line of `depot mr view`, empty when the merge request is not queued.
