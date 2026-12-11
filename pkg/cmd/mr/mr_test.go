@@ -265,6 +265,47 @@ func TestMergeSquashAsksForOneCommit(t *testing.T) {
 	}
 }
 
+func TestMergeRebaseAsksForAReplay(t *testing.T) {
+	head := checkout(t)
+	mux := apiServer(t)
+	var refuse error
+	rpc(t, mux, codev1beta2connect.MergeRequestServiceMergeMergeRequestProcedure, func(req *codeMergeRequest) (*codeMergeResponse, error) {
+		t.Error("--rebase fell back to the merge-commit method")
+		return nil, connect.NewError(connect.CodeInternal, errors.New("unexpected"))
+	})
+	rpc(t, mux, codev1beta2connect.MergeRequestServiceMergeMergeRequestWithMethodProcedure, func(req *code.MergeMergeRequestWithMethodRequest) (*code.MergeMergeRequestWithMethodResponse, error) {
+		if req.Method != code.MergeMergeRequestWithMethodRequest_METHOD_REBASE || req.GetHead().GetHeadRef() != "feature" || req.GetExpectedHeadOid() != head {
+			t.Errorf("wrong rebase request: %v", req)
+		}
+		if refuse != nil {
+			return nil, refuse
+		}
+		mr := fixture(head)
+		mr.State, mr.MergeCommitOid = code.MergeRequest_STATE_MERGED, strings.Repeat("b", 40)
+		return &code.MergeMergeRequestWithMethodResponse{MergeRequest: mr}, nil
+	})
+	// A server that does not know the method, or one that does not offer it here; neither is retried as a merge commit.
+	for want, answer := range map[string]error{
+		"--rebase is not available for this repository": connect.NewError(connect.CodeInvalidArgument, errors.New("Unsupported merge method")),
+		"this server does not support --rebase":         connect.NewError(connect.CodeUnimplemented, errors.New("unknown method")),
+		"Cannot rebase: the branch has a merge commit":  connect.NewError(connect.CodeFailedPrecondition, errors.New("Cannot rebase: the branch has a merge commit or more than 100 commits. Use a merge commit or a squash")),
+	} {
+		refuse = answer
+		out, err := execute(t, "merge", "feature", "--rebase")
+		if connect.CodeOf(err) != connect.CodeOf(answer) || !strings.Contains(err.Error(), want) || out != "" {
+			t.Fatalf("refused rebase should fail with %q and no success output: %q %v", want, out, err)
+		}
+	}
+	refuse = nil
+	out, err := execute(t, "merge", "feature", "--rebase")
+	if err != nil || out != "Merged mr_1: "+strings.Repeat("b", 40)+"\n"+linkLine("mr_1") {
+		t.Fatalf("rebase result: %q %v", out, err)
+	}
+	if out, err = execute(t, "merge", "feature", "--rebase", "--squash"); err == nil || !strings.Contains(err.Error(), "[rebase squash] were all set") || out != "" {
+		t.Fatalf("--rebase with --squash: %q %v", out, err)
+	}
+}
+
 type codeMergeRequest = code.MergeMergeRequestRequest
 type codeMergeResponse = code.MergeMergeRequestResponse
 
