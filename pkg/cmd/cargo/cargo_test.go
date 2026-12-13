@@ -1,8 +1,13 @@
 package cargo
 
 import (
+	"context"
 	"fmt"
 	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -330,23 +335,77 @@ func TestAllocateFreePort(t *testing.T) {
 	_ = listener.Close()
 }
 
-func TestServerKeepaliveInterval(t *testing.T) {
-	tests := []struct {
-		name string
-		env  []string
-		want time.Duration
-	}{
-		{name: "default", env: nil, want: 300 * time.Second},
-		{name: "custom timeout", env: []string{"SCCACHE_IDLE_TIMEOUT=120"}, want: 60 * time.Second},
-		{name: "one second timeout", env: []string{"SCCACHE_IDLE_TIMEOUT=1"}, want: 500 * time.Millisecond},
-		{name: "disabled", env: []string{"SCCACHE_IDLE_TIMEOUT=0"}, want: 0},
-		{name: "invalid falls back to default", env: []string{"SCCACHE_IDLE_TIMEOUT=abc"}, want: 300 * time.Second},
-		{name: "negative falls back to default", env: []string{"SCCACHE_IDLE_TIMEOUT=-10"}, want: 300 * time.Second},
+func TestRunServerKeepalive(t *testing.T) {
+	tempDir := t.TempDir()
+	logPath := filepath.Join(tempDir, "pings.log")
+	srcPath := filepath.Join(tempDir, "main.go")
+	binPath := filepath.Join(tempDir, "fake-sccache")
+	if runtime.GOOS == "windows" {
+		binPath += ".exe"
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, serverKeepaliveInterval(tt.env))
-		})
+	fakeSccacheSrc := `package main
+import (
+	"fmt"
+	"os"
+	"strings"
+)
+func main() {
+	f, err := os.OpenFile(os.Getenv("KEEPALIVE_LOG"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		os.Exit(1)
+	}
+	defer f.Close()
+	_, _ = fmt.Fprintf(f, "%s|%s|%s\n",
+		strings.Join(os.Args[1:], " "),
+		os.Getenv("SCCACHE_SERVER_UDS"),
+		os.Getenv("SCCACHE_WEBDAV_PASSWORD"),
+	)
+}
+`
+	require.NoError(t, os.WriteFile(srcPath, []byte(fakeSccacheSrc), 0o600))
+	buildCmd := exec.Command("go", "build", "-o", binPath, srcPath)
+	out, err := buildCmd.CombinedOutput()
+	require.NoError(t, err, "failed to build fake sccache: %s", string(out))
+
+	addr := sccacheAddress{
+		envKey: "SCCACHE_SERVER_UDS",
+		envVal: "/tmp/depot-sccache-test/sccache.sock",
+	}
+	baseEnv := []string{
+		"KEEPALIVE_LOG=" + logPath,
+		"SCCACHE_WEBDAV_PASSWORD=secret-token",
+	}
+	env := buildStopServerEnv(baseEnv, addr)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runServerKeepalive(ctx, binPath, env, 30*time.Millisecond)
+	}()
+
+	require.Eventually(t, func() bool {
+		data, err := os.ReadFile(logPath)
+		if err != nil {
+			return false
+		}
+		lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+		return len(lines) >= 2
+	}, 5*time.Second, 20*time.Millisecond, "expected keepalive to ping the dedicated server repeatedly")
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("runServerKeepalive did not stop after context cancellation")
+	}
+
+	data, err := os.ReadFile(logPath)
+	require.NoError(t, err)
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	require.GreaterOrEqual(t, len(lines), 2)
+	for _, line := range lines {
+		assert.Equal(t, "--show-stats|/tmp/depot-sccache-test/sccache.sock|", line)
 	}
 }
