@@ -41,6 +41,8 @@ If a request times out, check whether the repository was created before retrying
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var upstream *gitv1.UpstreamConfig
 			if cmd.Flags().Changed("github") {
+				// Accept the clone form; a GitHub repository name never ends in .git.
+				github = strings.TrimSuffix(github, ".git")
 				owner, repository, ok := strings.Cut(github, "/")
 				if !ok || owner == "" || repository == "" || strings.ContainsAny(github, " \t") || strings.Contains(repository, "/") {
 					return fmt.Errorf("--github must be owner/repository")
@@ -83,8 +85,15 @@ If a request times out, check whether the repository was created before retrying
 			cloneURL := (&url.URL{Scheme: "https", Host: org + ".code.depot.dev", Path: "/" + args[0]}).String()
 			if upstream != nil {
 				// Nothing else starts the first pull, and until it finishes the mirror refuses Git requests.
-				if _, err := client.PullUpstream(cmd.Context(), api.WithAuthenticationAndOrg(connect.NewRequest(&gitv1.PullUpstreamRequest{Id: response.Msg.Id}), o.token, org)); err != nil {
-					return fmt.Errorf("created mirror %s (%s) but could not start its first pull, so do not create it again: %w", args[0], response.Msg.Id, err)
+				var pullErr error
+				for attempt := 0; attempt < 3; attempt++ {
+					_, pullErr = client.PullUpstream(cmd.Context(), api.WithAuthenticationAndOrg(connect.NewRequest(&gitv1.PullUpstreamRequest{Id: response.Msg.Id}), o.token, org))
+					if pullErr == nil {
+						break
+					}
+				}
+				if pullErr != nil {
+					return fmt.Errorf("created mirror %s (%s) but could not start its first pull; delete the mirror in Depot Code and create it again: %w", args[0], response.Msg.Id, pullErr)
 				}
 				if o.output == "json" {
 					return json.NewEncoder(cmd.OutOrStdout()).Encode(struct {
@@ -111,7 +120,7 @@ If a request times out, check whether the repository was created before retrying
 		},
 	}
 	o.flags(cmd)
-	cmd.Flags().StringVar(&branch, "default-branch", "main", "Default branch name")
-	cmd.Flags().StringVar(&github, "github", "", "Mirror this GitHub repository, given as owner/repository")
+	cmd.Flags().StringVar(&branch, "default-branch", "main", "Default branch name (required when --github is set)")
+	cmd.Flags().StringVar(&github, "github", "", "GitHub repository to mirror (owner/repository)")
 	return cmd
 }
