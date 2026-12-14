@@ -11,9 +11,9 @@ func NewCmdCode() *cobra.Command {
 		Use: "repo", Aliases: []string{"repos", "repositories"}, Short: "Manage Git repositories",
 		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
-	create, list := newCreate(), newList()
-	turnRefusals(create, list)
-	repo.AddCommand(create, newView(), list)
+	create, list, access := newCreate(), newList(), newAccess()
+	turnRefusals(create, list, access)
+	repo.AddCommand(create, newView(), list, access)
 	cmd.AddCommand(repo, newRuleset())
 	return cmd
 }

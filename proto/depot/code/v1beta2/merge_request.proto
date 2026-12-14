@@ -27,10 +27,15 @@ service MergeRequestService {
   rpc GetMergeRequestAssetURL(GetMergeRequestAssetURLRequest) returns (GetMergeRequestAssetURLResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
-  // Reads whether passing review agents can approve merge requests in this repository.
-  rpc GetRepositoryReviewSettings(GetRepositoryReviewSettingsRequest) returns (GetRepositoryReviewSettingsResponse) {}
-  // Changes whether passing review agents can approve. Requires organization owner access.
-  rpc UpdateRepositoryReviewSettings(UpdateRepositoryReviewSettingsRequest) returns (UpdateRepositoryReviewSettingsResponse) {}
+  // Reads the repository's review settings: whether passing review agents can approve, whether CI jobs may create
+  // merge requests, and whether CI jobs on other repositories in the organization may read the repository.
+  rpc GetRepositoryReviewSettings(GetRepositoryReviewSettingsRequest) returns (GetRepositoryReviewSettingsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // Changes the review settings the request names and keeps the rest. Requires organization owner access.
+  rpc UpdateRepositoryReviewSettings(UpdateRepositoryReviewSettingsRequest) returns (UpdateRepositoryReviewSettingsResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
   // Opens a merge request against the required `baseRef`. Older servers return Unimplemented without creating a merge request.
   rpc CreateMergeRequestWithBase(CreateMergeRequestWithBaseRequest) returns (CreateMergeRequestWithBaseResponse) {}
   // Opens a merge request for a branch. Returns the existing open merge request when the branch already has one.
@@ -629,18 +634,56 @@ message GetRepositoryReviewSettingsRequest {
 message UpdateRepositoryReviewSettingsRequest {
   // Repository whose review settings to change.
   string repository_id = 1;
-  // Whether passing reviews can approve merge requests on their reviewed commit.
-  bool agents_can_approve = 2;
+  // Deprecated: accepted and ignored. Set `agentsCanApprove` on a ruleset's merge request rule instead.
+  optional bool agents_can_approve = 2;
+  // Whether CI jobs may create merge requests with their job token; a job token cannot approve one, whatever the
+  // value. Leave unset to keep the stored value.
+  optional bool ci_can_create_merge_requests = 3;
+  // Deprecated: accepted and ignored. Set `appsCanApprove` on a ruleset's merge request rule instead.
+  optional bool apps_can_approve = 4;
+  // Whether CI jobs on other repositories in the organization may read this repository. Leave unset to keep the
+  // stored value.
+  optional ActionsAccessLevel actions_access_level = 5;
+}
+
+// Which CI jobs outside a repository may read it, like GitHub's Actions access level. Only ever read access, and only
+// for jobs in the repository's organization.
+enum ActionsAccessLevel {
+  ACTIONS_ACCESS_LEVEL_UNSPECIFIED = 0;
+  // Only the repository's own CI jobs may read it. The default.
+  ACTIONS_ACCESS_LEVEL_NONE = 1;
+  // CI jobs on any repository in the organization may read it.
+  ACTIONS_ACCESS_LEVEL_ORGANIZATION = 2;
 }
 
 message GetRepositoryReviewSettingsResponse {
-  // Whether passing reviews can approve merge requests on their reviewed commit. Default: false.
+  // Deprecated: always true. A ruleset's merge request rule says whether agent approvals count on the branches it
+  // covers; on any other branch they do.
   bool agents_can_approve = 1;
+  // Whether CI jobs may create merge requests with their job token; a job token cannot approve one, whatever the
+  // value. Default: false. Unset when the setting cannot be stored yet.
+  optional bool ci_can_create_merge_requests = 2;
+  // Deprecated: true, and unset when the organization's apps cannot approve. A ruleset's merge request rule says
+  // whether app approvals count on the branches it covers; on any other branch they do.
+  optional bool apps_can_approve = 3;
+  // Whether CI jobs on other repositories in the organization may read this repository. Default: none. Unset when the
+  // setting cannot be stored yet.
+  optional ActionsAccessLevel actions_access_level = 4;
 }
 
 message UpdateRepositoryReviewSettingsResponse {
-  // Whether passing reviews can approve merge requests on their reviewed commit. Default: false.
+  // Deprecated: always true. A ruleset's merge request rule says whether agent approvals count on the branches it
+  // covers; on any other branch they do.
   bool agents_can_approve = 1;
+  // Whether CI jobs may create merge requests with their job token; a job token cannot approve one, whatever the
+  // value. Default: false. Unset when the setting cannot be stored yet.
+  optional bool ci_can_create_merge_requests = 2;
+  // Deprecated: true, and unset when the organization's apps cannot approve. A ruleset's merge request rule says
+  // whether app approvals count on the branches it covers; on any other branch they do.
+  optional bool apps_can_approve = 3;
+  // Whether CI jobs on other repositories in the organization may read this repository. Default: none. Unset when the
+  // setting cannot be stored yet.
+  optional ActionsAccessLevel actions_access_level = 4;
 }
 
 message BeginMergeRequestAssetUploadRequest {

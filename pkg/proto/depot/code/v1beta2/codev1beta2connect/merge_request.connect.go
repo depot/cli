@@ -109,9 +109,10 @@ type MergeRequestServiceClient interface {
 	CompleteMergeRequestAssetUpload(context.Context, *connect.Request[v1beta2.CompleteMergeRequestAssetUploadRequest]) (*connect.Response[v1beta2.CompleteMergeRequestAssetUploadResponse], error)
 	// Returns a short-lived signed URL for an asset, as its draft author or an authorized viewer of its repository.
 	GetMergeRequestAssetURL(context.Context, *connect.Request[v1beta2.GetMergeRequestAssetURLRequest]) (*connect.Response[v1beta2.GetMergeRequestAssetURLResponse], error)
-	// Reads whether passing review agents can approve merge requests in this repository.
+	// Reads the repository's review settings: whether passing review agents can approve, whether CI jobs may create
+	// merge requests, and whether CI jobs on other repositories in the organization may read the repository.
 	GetRepositoryReviewSettings(context.Context, *connect.Request[v1beta2.GetRepositoryReviewSettingsRequest]) (*connect.Response[v1beta2.GetRepositoryReviewSettingsResponse], error)
-	// Changes whether passing review agents can approve. Requires organization owner access.
+	// Changes the review settings the request names and keeps the rest. Requires organization owner access.
 	UpdateRepositoryReviewSettings(context.Context, *connect.Request[v1beta2.UpdateRepositoryReviewSettingsRequest]) (*connect.Response[v1beta2.UpdateRepositoryReviewSettingsResponse], error)
 	// Opens a merge request against the required `baseRef`. Older servers return Unimplemented without creating a merge request.
 	CreateMergeRequestWithBase(context.Context, *connect.Request[v1beta2.CreateMergeRequestWithBaseRequest]) (*connect.Response[v1beta2.CreateMergeRequestWithBaseResponse], error)
@@ -192,12 +193,14 @@ func NewMergeRequestServiceClient(httpClient connect.HTTPClient, baseURL string,
 		getRepositoryReviewSettings: connect.NewClient[v1beta2.GetRepositoryReviewSettingsRequest, v1beta2.GetRepositoryReviewSettingsResponse](
 			httpClient,
 			baseURL+MergeRequestServiceGetRepositoryReviewSettingsProcedure,
-			opts...,
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
 		),
 		updateRepositoryReviewSettings: connect.NewClient[v1beta2.UpdateRepositoryReviewSettingsRequest, v1beta2.UpdateRepositoryReviewSettingsResponse](
 			httpClient,
 			baseURL+MergeRequestServiceUpdateRepositoryReviewSettingsProcedure,
-			opts...,
+			connect.WithIdempotency(connect.IdempotencyIdempotent),
+			connect.WithClientOptions(opts...),
 		),
 		createMergeRequestWithBase: connect.NewClient[v1beta2.CreateMergeRequestWithBaseRequest, v1beta2.CreateMergeRequestWithBaseResponse](
 			httpClient,
@@ -428,9 +431,10 @@ type MergeRequestServiceHandler interface {
 	CompleteMergeRequestAssetUpload(context.Context, *connect.Request[v1beta2.CompleteMergeRequestAssetUploadRequest]) (*connect.Response[v1beta2.CompleteMergeRequestAssetUploadResponse], error)
 	// Returns a short-lived signed URL for an asset, as its draft author or an authorized viewer of its repository.
 	GetMergeRequestAssetURL(context.Context, *connect.Request[v1beta2.GetMergeRequestAssetURLRequest]) (*connect.Response[v1beta2.GetMergeRequestAssetURLResponse], error)
-	// Reads whether passing review agents can approve merge requests in this repository.
+	// Reads the repository's review settings: whether passing review agents can approve, whether CI jobs may create
+	// merge requests, and whether CI jobs on other repositories in the organization may read the repository.
 	GetRepositoryReviewSettings(context.Context, *connect.Request[v1beta2.GetRepositoryReviewSettingsRequest]) (*connect.Response[v1beta2.GetRepositoryReviewSettingsResponse], error)
-	// Changes whether passing review agents can approve. Requires organization owner access.
+	// Changes the review settings the request names and keeps the rest. Requires organization owner access.
 	UpdateRepositoryReviewSettings(context.Context, *connect.Request[v1beta2.UpdateRepositoryReviewSettingsRequest]) (*connect.Response[v1beta2.UpdateRepositoryReviewSettingsResponse], error)
 	// Opens a merge request against the required `baseRef`. Older servers return Unimplemented without creating a merge request.
 	CreateMergeRequestWithBase(context.Context, *connect.Request[v1beta2.CreateMergeRequestWithBaseRequest]) (*connect.Response[v1beta2.CreateMergeRequestWithBaseResponse], error)
@@ -507,12 +511,14 @@ func NewMergeRequestServiceHandler(svc MergeRequestServiceHandler, opts ...conne
 	mergeRequestServiceGetRepositoryReviewSettingsHandler := connect.NewUnaryHandler(
 		MergeRequestServiceGetRepositoryReviewSettingsProcedure,
 		svc.GetRepositoryReviewSettings,
-		opts...,
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
 	)
 	mergeRequestServiceUpdateRepositoryReviewSettingsHandler := connect.NewUnaryHandler(
 		MergeRequestServiceUpdateRepositoryReviewSettingsProcedure,
 		svc.UpdateRepositoryReviewSettings,
-		opts...,
+		connect.WithIdempotency(connect.IdempotencyIdempotent),
+		connect.WithHandlerOptions(opts...),
 	)
 	mergeRequestServiceCreateMergeRequestWithBaseHandler := connect.NewUnaryHandler(
 		MergeRequestServiceCreateMergeRequestWithBaseProcedure,
