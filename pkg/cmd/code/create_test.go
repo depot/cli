@@ -39,6 +39,83 @@ func createServer(t *testing.T, handler func(*connect.Request[gitv1.CreateReques
 	t.Setenv("DEPOT_API_URL", server.URL)
 }
 
+// mirrorServer serves Create and PullUpstream, recording the order of calls.
+func mirrorServer(t *testing.T, calls *[]string, create func(*gitv1.CreateRequest) (*gitv1.CreateResponse, error), pull func(*gitv1.PullUpstreamRequest) error) {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.Handle(gitv1connect.RepositoryServiceCreateProcedure, connect.NewUnaryHandler(gitv1connect.RepositoryServiceCreateProcedure,
+		func(_ context.Context, req *connect.Request[gitv1.CreateRequest]) (*connect.Response[gitv1.CreateResponse], error) {
+			*calls = append(*calls, "create")
+			response, err := create(req.Msg)
+			if err != nil {
+				return nil, err
+			}
+			return connect.NewResponse(response), nil
+		}))
+	mux.Handle(gitv1connect.RepositoryServicePullUpstreamProcedure, connect.NewUnaryHandler(gitv1connect.RepositoryServicePullUpstreamProcedure,
+		func(_ context.Context, req *connect.Request[gitv1.PullUpstreamRequest]) (*connect.Response[gitv1.PullUpstreamResponse], error) {
+			*calls = append(*calls, "pull "+req.Msg.Id)
+			if req.Header().Get("Authorization") != "Bearer test-token" || req.Header().Get("X-Depot-Org") != "test-org" {
+				t.Error("incorrect credential or organization on the pull")
+			}
+			if err := pull(req.Msg); err != nil {
+				return nil, err
+			}
+			return connect.NewResponse(&gitv1.PullUpstreamResponse{}), nil
+		}))
+	server := httptest.NewServer(h2c.NewHandler(mux, &http2.Server{}))
+	t.Cleanup(server.Close)
+	t.Setenv("DEPOT_API_URL", server.URL)
+}
+
+func TestCreateGitHubMirror(t *testing.T) {
+	for _, tc := range []struct {
+		title, name, branch string
+		extra               []string
+	}{
+		{"takes the GitHub name", "acme/widgets", "main", nil},
+		{"takes a given name and branch", "mirrors/widgets", "trunk", []string{"mirrors/widgets", "--default-branch", "trunk"}},
+	} {
+		t.Run(tc.title, func(t *testing.T) {
+			var calls []string
+			mirrorServer(t, &calls, func(req *gitv1.CreateRequest) (*gitv1.CreateResponse, error) {
+				upstream := req.GetUpstream()
+				if req.CanonicalName != tc.name || req.DefaultBranch != tc.branch || upstream.GetProvider() != gitv1.UpstreamProvider_UPSTREAM_PROVIDER_GITHUB ||
+					upstream.GetOwner() != "acme" || upstream.GetName() != "widgets" || upstream.GetDefaultBranch() != tc.branch {
+					t.Errorf("unexpected mirror creation request: %v", req)
+				}
+				return &gitv1.CreateResponse{Id: "repo-id"}, nil
+			}, func(*gitv1.PullUpstreamRequest) error { return nil })
+			args := append([]string{"repo", "create", "--github", "acme/widgets", "--org", "test-org", "--token", "test-token", "--output", "json"}, tc.extra...)
+			out, err := execute(t, args...)
+			if err != nil || fmt.Sprint(calls) != "[create pull repo-id]" {
+				t.Fatalf("create mirror: output=%q err=%v calls=%v", out, err, calls)
+			}
+			var result map[string]string
+			if err := json.Unmarshal([]byte(out), &result); err != nil {
+				t.Fatal(err)
+			}
+			if len(result) != 5 || result["repositoryId"] != "repo-id" || result["name"] != tc.name || result["defaultBranch"] != tc.branch ||
+				result["github"] != "acme/widgets" || result["cloneUrl"] != "https://test-org.code.depot.dev/"+tc.name {
+				t.Fatalf("unexpected JSON result: %v", result)
+			}
+		})
+	}
+}
+
+func TestCreateGitHubMirrorReportsAPullThatDidNotStart(t *testing.T) {
+	var calls []string
+	mirrorServer(t, &calls, func(*gitv1.CreateRequest) (*gitv1.CreateResponse, error) {
+		return &gitv1.CreateResponse{Id: "repo-id"}, nil
+	}, func(*gitv1.PullUpstreamRequest) error {
+		return connect.NewError(connect.CodeUnavailable, errors.New("pull refused"))
+	})
+	out, err := execute(t, "repo", "create", "--github", "acme/widgets", "--org", "test-org", "--token", "test-token")
+	if err == nil || out != "" || !strings.Contains(err.Error(), "created mirror acme/widgets (repo-id)") || !strings.Contains(err.Error(), "pull refused") {
+		t.Fatalf("expected an error naming the created mirror, got %q %v", out, err)
+	}
+}
+
 func execute(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 	cmd := NewCmdCode()
@@ -109,6 +186,8 @@ func TestCreateValidationDoesNotSendRequest(t *testing.T) {
 		{"repo", "create", "repo", "--default-branch", ""},
 		{"repo", "create", "repo", "--output", "yaml"},
 		{"repo", "create", "repo", "--org", ""},
+		{"repo", "create", "--github", "widgets"}, {"repo", "create", "--github", "acme/"}, {"repo", "create", "--github", "acme/widgets/extra"},
+		{"repo", "create", "--github", ""},
 	} {
 		t.Run(fmt.Sprint(args), func(t *testing.T) {
 			out, err := execute(t, append(args, "--token", "test-token")...)
