@@ -85,15 +85,8 @@ If a request times out, check whether the repository was created before retrying
 			cloneURL := (&url.URL{Scheme: "https", Host: org + ".code.depot.dev", Path: "/" + args[0]}).String()
 			if upstream != nil {
 				// Nothing else starts the first pull, and until it finishes the mirror refuses Git requests.
-				var pullErr error
-				for attempt := 0; attempt < 3; attempt++ {
-					_, pullErr = client.PullUpstream(cmd.Context(), api.WithAuthenticationAndOrg(connect.NewRequest(&gitv1.PullUpstreamRequest{Id: response.Msg.Id}), o.token, org))
-					if pullErr == nil {
-						break
-					}
-				}
-				if pullErr != nil {
-					return fmt.Errorf("created mirror %s (%s) but could not start its first pull; delete the mirror in Depot Code and create it again: %w", args[0], response.Msg.Id, pullErr)
+				if _, err := client.PullUpstream(cmd.Context(), api.WithAuthenticationAndOrg(connect.NewRequest(&gitv1.PullUpstreamRequest{Id: response.Msg.Id}), o.token, org)); err != nil {
+					return fmt.Errorf("created mirror %s (%s) but the request to start its first pull failed; if the mirror does not become ready, delete it in Depot Code and create it again: %w", args[0], response.Msg.Id, err)
 				}
 				if o.output == "json" {
 					return json.NewEncoder(cmd.OutOrStdout()).Encode(struct {

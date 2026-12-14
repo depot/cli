@@ -112,8 +112,8 @@ func TestCreateGitHubMirrorReportsAPullThatDidNotStart(t *testing.T) {
 		return connect.NewError(connect.CodeUnavailable, errors.New("pull refused"))
 	})
 	out, err := execute(t, "repo", "create", "--github", "acme/widgets", "--default-branch", "main", "--org", "test-org", "--token", "test-token")
-	if fmt.Sprint(calls) != "[create pull repo-id pull repo-id pull repo-id]" {
-		t.Fatalf("expected one create and three pull attempts, got %v", calls)
+	if fmt.Sprint(calls) != "[create pull repo-id]" {
+		t.Fatalf("expected one create and one pull attempt, got %v", calls)
 	}
 	if err == nil || out != "" || !strings.Contains(err.Error(), "created mirror acme/widgets (repo-id)") || !strings.Contains(err.Error(), "pull refused") {
 		t.Fatalf("expected an error naming the created mirror, got %q %v", out, err)
