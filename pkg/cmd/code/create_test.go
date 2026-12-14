@@ -73,7 +73,7 @@ func TestCreateGitHubMirror(t *testing.T) {
 		title, name, branch string
 		extra               []string
 	}{
-		{"takes the GitHub name", "acme/widgets", "main", nil},
+		{"takes the GitHub name", "acme/widgets", "main", []string{"--default-branch", "main"}},
 		{"takes a given name and branch", "mirrors/widgets", "trunk", []string{"mirrors/widgets", "--default-branch", "trunk"}},
 	} {
 		t.Run(tc.title, func(t *testing.T) {
@@ -110,7 +110,7 @@ func TestCreateGitHubMirrorReportsAPullThatDidNotStart(t *testing.T) {
 	}, func(*gitv1.PullUpstreamRequest) error {
 		return connect.NewError(connect.CodeUnavailable, errors.New("pull refused"))
 	})
-	out, err := execute(t, "repo", "create", "--github", "acme/widgets", "--org", "test-org", "--token", "test-token")
+	out, err := execute(t, "repo", "create", "--github", "acme/widgets", "--default-branch", "main", "--org", "test-org", "--token", "test-token")
 	if err == nil || out != "" || !strings.Contains(err.Error(), "created mirror acme/widgets (repo-id)") || !strings.Contains(err.Error(), "pull refused") {
 		t.Fatalf("expected an error naming the created mirror, got %q %v", out, err)
 	}
@@ -186,8 +186,10 @@ func TestCreateValidationDoesNotSendRequest(t *testing.T) {
 		{"repo", "create", "repo", "--default-branch", ""},
 		{"repo", "create", "repo", "--output", "yaml"},
 		{"repo", "create", "repo", "--org", ""},
-		{"repo", "create", "--github", "widgets"}, {"repo", "create", "--github", "acme/"}, {"repo", "create", "--github", "acme/widgets/extra"},
+		{"repo", "create", "--github", "widgets", "--default-branch", "main"}, {"repo", "create", "--github", "acme/", "--default-branch", "main"},
+		{"repo", "create", "--github", "acme/widgets/extra", "--default-branch", "main"},
 		{"repo", "create", "--github", ""},
+		{"repo", "create", "--github", "acme/widgets"},
 	} {
 		t.Run(fmt.Sprint(args), func(t *testing.T) {
 			out, err := execute(t, append(args, "--token", "test-token")...)

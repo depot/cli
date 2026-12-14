@@ -24,7 +24,7 @@ Prints the repository ID and HTTPS clone URL.
 
 With --github owner/repository, create a mirror of that GitHub repository instead and start its first pull.
 The organization needs a GitHub Code Access connection that can read the repository. The mirror takes the
-GitHub name unless a name is given, and --default-branch must be the GitHub repository's default branch.
+GitHub name unless a name is given. --default-branch is required and must be the GitHub repository's default branch.
 The mirror refuses Git requests until the first pull has finished.
 
 Creation does not initialize a local checkout, configure Git credentials, or push commits.
@@ -36,7 +36,7 @@ If a request times out, check whether the repository was created before retrying
   depot code repo create team/service --org <org-id> --default-branch develop --output json
 
   # Mirror a GitHub repository
-  depot code repo create --github my-org/my-service`,
+  depot code repo create --github my-org/my-service --default-branch main`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var upstream *gitv1.UpstreamConfig
@@ -44,6 +44,10 @@ If a request times out, check whether the repository was created before retrying
 				owner, repository, ok := strings.Cut(github, "/")
 				if !ok || owner == "" || repository == "" || strings.ContainsAny(github, " \t") || strings.Contains(repository, "/") {
 					return fmt.Errorf("--github must be owner/repository")
+				}
+				// The API stores the branch as given, and a wrong one leaves the mirror pointing at a ref that does not exist.
+				if !cmd.Flags().Changed("default-branch") {
+					return fmt.Errorf("--github needs --default-branch set to the GitHub repository's default branch")
 				}
 				upstream = &gitv1.UpstreamConfig{Provider: gitv1.UpstreamProvider_UPSTREAM_PROVIDER_GITHUB, Owner: owner, Name: repository, DefaultBranch: branch}
 				if len(args) == 0 {
