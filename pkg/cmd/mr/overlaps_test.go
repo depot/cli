@@ -131,6 +131,23 @@ func TestViewAsksForAndPrintsOverlaps(t *testing.T) {
 	}
 }
 
+func TestViewWithNoOverlapsAsksForReadinessOnly(t *testing.T) {
+	head := checkout(t)
+	mux := apiServer(t)
+	rpc(t, mux, codev1beta2connect.MergeRequestServiceGetMergeRequestProcedure, func(req *code.GetMergeRequestRequest) (*code.GetMergeRequestResponse, error) {
+		if req.IncludeOverlaps || !req.IncludeReadiness {
+			t.Errorf("view --no-overlaps asked for overlaps=%v readiness=%v", req.IncludeOverlaps, req.IncludeReadiness)
+		}
+		return &code.GetMergeRequestResponse{MergeRequest: fixture(head)}, nil
+	})
+	for _, args := range [][]string{{"view", "--no-overlaps"}, {"view", "--id", "mr_1", "--no-overlaps"}} {
+		out, err := execute(t, append(args, "--json")...)
+		if err != nil || strings.Contains(out, "overlaps") {
+			t.Errorf("%v --json: %q %v", args, out, err)
+		}
+	}
+}
+
 func TestOnlyViewAsksForOverlaps(t *testing.T) {
 	head := checkout(t)
 	mux := apiServer(t)

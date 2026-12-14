@@ -243,7 +243,7 @@ func branch(cmd *cobra.Command, args []string) (string, error) {
 
 // get finds the merge request of a branch: the open one, or else the most recently created closed or merged one.
 func (o *options) get(cmd *cobra.Command, name string) (*code.GetMergeRequestResponse, error) {
-	return o.find(cmd, name, false)
+	return o.find(cmd, name, false, false)
 }
 
 // getOpen finds only the open merge request of a branch: a closed or merged one is not_found.
@@ -264,9 +264,9 @@ func (o *options) head(name string) *code.GetMergeRequestRequest_Head {
 	return &code.GetMergeRequestRequest_Head{Head: &code.GetMergeRequestRequest_HeadRef{RepositoryId: o.repo, HeadRef: name}}
 }
 
-// find is get, plus readiness and overlaps when detail is set.
-func (o *options) find(cmd *cobra.Command, name string, detail bool) (*code.GetMergeRequestResponse, error) {
-	resp, err := o.fetch(cmd, &code.GetMergeRequestRequest{Lookup: o.head(name), IncludeReadiness: detail, IncludeOverlaps: detail})
+// find is get, plus readiness and overlaps when each is asked for.
+func (o *options) find(cmd *cobra.Command, name string, readiness, overlaps bool) (*code.GetMergeRequestResponse, error) {
+	resp, err := o.fetch(cmd, &code.GetMergeRequestRequest{Lookup: o.head(name), IncludeReadiness: readiness, IncludeOverlaps: overlaps})
 	if connect.CodeOf(err) == connect.CodeNotFound {
 		return nil, fmt.Errorf("no merge request found for branch %q in repository %s: %w", name, o.repo, err)
 	}
@@ -484,8 +484,9 @@ func (o *options) writeCreated(cmd *cobra.Command, created *code.CreateMergeRequ
 
 func newView(o *options) *cobra.Command {
 	var t target
+	var noOverlaps bool
 	cmd := &cobra.Command{Use: "view [branch]", Short: "Show a merge request (defaults to the current branch)", Args: cobra.MaximumNArgs(1),
-		Long: "Show a merge request.\nA branch, by default the current one, names its open merge request, or else its most recently created closed or merged one.\nPass --id to show any other; `depot mr list --state all --head <branch>` prints the IDs.",
+		Long: "Show a merge request.\nA branch, by default the current one, names its open merge request, or else its most recently created closed or merged one.\nPass --id to show any other; `depot mr list --state all --head <branch>` prints the IDs.\nPass --no-overlaps to leave out the overlapping merge requests, which cost a comparison with every other open one: a script that polls for readiness should.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name, err := t.check(cmd, args)
 			if err != nil {
@@ -494,7 +495,7 @@ func newView(o *options) *cobra.Command {
 			if err := o.authenticateFor(cmd, name); err != nil {
 				return err
 			}
-			response, err := o.getWithReadiness(cmd, name, t.id)
+			response, err := o.getWithReadiness(cmd, name, t.id, !noOverlaps)
 			if err != nil {
 				return err
 			}
@@ -509,5 +510,6 @@ func newView(o *options) *cobra.Command {
 		},
 	}
 	t.register(cmd)
+	cmd.Flags().BoolVar(&noOverlaps, "no-overlaps", false, "Leave out the overlapping merge requests")
 	return cmd
 }
