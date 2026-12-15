@@ -38,6 +38,9 @@ service CIService {
   // GetWorkflow returns curated workflow, run, execution, job, and attempt metadata for single-workflow inspection
   rpc GetWorkflow(GetWorkflowRequest) returns (GetWorkflowResponse) {}
 
+  // GetJob returns one job, its runner configuration and its attempts, with the machine each attempt ran on
+  rpc GetJob(GetJobRequest) returns (GetJobResponse) {}
+
   // GetFailureDiagnosis returns a bounded deterministic failure diagnosis for a run, workflow, job, or attempt.
   rpc GetFailureDiagnosis(GetFailureDiagnosisRequest) returns (GetFailureDiagnosisResponse) {}
 
@@ -377,6 +380,62 @@ message AttemptStatus {
   string sandbox_id = 4;
   // session_id is populated alongside sandbox_id.
   string session_id = 5;
+}
+
+// GetJob messages
+
+message GetJobRequest {
+  // job_id identifies the job to fetch
+  string job_id = 1;
+}
+
+message GetJobResponse {
+  string org_id = 1;
+  string run_id = 2;
+  string repo = 3;
+  string workflow_id = 12;
+  string workflow_path = 14;
+  string job_id = 20;
+  string job_key = 21;
+  string job_display_name = 22;
+  string job_status = 23;
+  string job_conclusion = 24;
+  string job_error_message = 25;
+  JobDetailRunsOn runs_on = 34;
+  repeated JobDetailAttempt attempts = 36;
+}
+
+message JobDetailRunsOn {
+  repeated string labels = 1;
+  string image = 2;
+  int32 cpus = 3;
+  int32 memory_gb = 4;
+  string size = 5;
+}
+
+message JobDetailAttempt {
+  string attempt_id = 1;
+  int32 attempt = 2;
+  string status = 3;
+  string conclusion = 4;
+  string error_message = 5;
+  string sandbox_id = 6;
+  string created_at = 8;
+  string started_at = 10;
+  string finished_at = 11;
+  bool is_current = 12;
+  // runner is the machine the attempt was started with; unset when the API did not report one
+  JobDetailAttemptRunner runner = 13;
+  // end_reason is why the attempt ended, where CI recorded one: timed_out, cancelled, sandbox_start_failed, sandbox_lost
+  string end_reason = 14;
+}
+
+message JobDetailAttemptRunner {
+  int32 cpus = 1;
+  int32 memory_mb = 2;
+  int32 disk_gb = 3;
+  string image = 4;
+  string architecture = 5;
 }
 
 // GetWorkflow messages

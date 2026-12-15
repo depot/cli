@@ -200,6 +200,7 @@ func TestOnlyListedCommandsResolveATurnToken(t *testing.T) {
 		"checks/transcript.go": 1,
 		"ci/artifacts.go":      2,
 		"ci/diagnose.go":       1,
+		"ci/job.go":            1,
 		"ci/logs.go":           1,
 		"ci/metrics.go":        1,
 		"ci/run.go":            1,

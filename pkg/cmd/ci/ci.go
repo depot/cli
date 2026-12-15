@@ -16,6 +16,7 @@ func NewCmdCI() *cobra.Command {
 	cmd.AddCommand(NewCmdCancel())
 	cmd.AddCommand(NewCmdDiagnose())
 	cmd.AddCommand(NewCmdDispatch())
+	cmd.AddCommand(NewCmdJob())
 	cmd.AddCommand(NewCmdLogs())
 	cmd.AddCommand(NewCmdMetrics())
 	cmd.AddCommand(NewCmdMigrate())
