@@ -10,14 +10,15 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// getWithReadiness is get plus the merge readiness of the head and the overlapping merge requests,
-// which cost the API a merge analysis and a comparison with every other open merge request.
+// getWithReadiness is get plus the merge readiness of the head and, when overlaps is set, the overlapping
+// merge requests. Readiness costs the API a merge analysis; overlaps cost it a comparison with every other
+// open merge request, so a caller that only reads readiness leaves them out.
 // The merge request is the one get finds for branch name, or the one with id when name is empty.
-func (o *options) getWithReadiness(cmd *cobra.Command, name, id string) (*code.GetMergeRequestResponse, error) {
+func (o *options) getWithReadiness(cmd *cobra.Command, name, id string, overlaps bool) (*code.GetMergeRequestResponse, error) {
 	if name != "" {
-		return o.find(cmd, name, true)
+		return o.find(cmd, name, true, overlaps)
 	}
-	return o.fetch(cmd, &code.GetMergeRequestRequest{Lookup: &code.GetMergeRequestRequest_MergeRequestId{MergeRequestId: id}, IncludeReadiness: true, IncludeOverlaps: true})
+	return o.fetch(cmd, &code.GetMergeRequestRequest{Lookup: &code.GetMergeRequestRequest_MergeRequestId{MergeRequestId: id}, IncludeReadiness: true, IncludeOverlaps: overlaps})
 }
 
 // queued is the merge queue line, empty when the merge request is not queued.
