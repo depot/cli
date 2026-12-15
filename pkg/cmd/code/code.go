@@ -14,6 +14,6 @@ func NewCmdCode() *cobra.Command {
 	create, list := newCreate(), newList()
 	turnRefusals(create, list)
 	repo.AddCommand(create, newView(), list)
-	cmd.AddCommand(repo, newRuleset())
+	cmd.AddCommand(repo, newRuleset(), newApps())
 	return cmd
 }

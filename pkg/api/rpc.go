@@ -17,6 +17,7 @@ import (
 	"github.com/depot/cli/pkg/proto/depot/ci/v1/civ1connect"
 	"github.com/depot/cli/pkg/proto/depot/cli/v1/cliv1connect"
 	"github.com/depot/cli/pkg/proto/depot/cli/v1beta1/cliv1beta1connect"
+	"github.com/depot/cli/pkg/proto/depot/code/apps/v1beta1/appsv1beta1connect"
 	"github.com/depot/cli/pkg/proto/depot/code/v1beta2/codev1beta2connect"
 	"github.com/depot/cli/pkg/proto/depot/git/v1/gitv1connect"
 	"github.com/depot/cli/pkg/proto/depot/registry/v1beta1/registryv1beta1connect"
@@ -207,6 +208,10 @@ func NewDepotAgentLaunchClient() agentv1connect.DepotAgentLaunchServiceClient {
 
 func NewDepotAgentClient() agentv1connect.DepotAgentServiceClient {
 	return agentv1connect.NewDepotAgentServiceClient(getHTTPClient(getBaseURL()), getBaseURL(), WithUserAgent())
+}
+
+func NewAppRuntimeClient() appsv1beta1connect.AppRuntimeServiceClient {
+	return appsv1beta1connect.NewAppRuntimeServiceClient(getHTTPClient(getBaseURL()), getBaseURL(), WithUserAgent())
 }
 
 func NewCodeClient() codev1beta2connect.CodeServiceClient {
