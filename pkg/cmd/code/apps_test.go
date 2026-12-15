@@ -177,7 +177,7 @@ func TestAppsUpdateSaysWhenOwnersMustAcceptAndNeverPrintsCredentials(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "Manifest version: 1 (unchanged). No installation needs to accept anything.") {
+	if !strings.Contains(out, "Manifest version: 1 (unchanged). This update adds nothing for owners to accept.") {
 		t.Errorf("an unchanged manifest should need no consent:\n%s", out)
 	}
 	if service.apps["title-check"].Name != "Title checker" || service.details.Icon != nil {
@@ -243,6 +243,7 @@ func TestAppsRefusalsNameWhoMayCall(t *testing.T) {
 		connect.CodeUnauthenticated:  "Organization tokens and CI tokens are refused",
 		connect.CodePermissionDenied: "Only an owner of organization test-org",
 		connect.CodeInvalidArgument:  "Check the file",
+		connect.CodeNotFound:         "Apps are not available to organization test-org",
 	} {
 		service.refusal = code
 		if _, err := run(appYAML, "register"); err == nil || !strings.Contains(err.Error(), want) {

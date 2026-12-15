@@ -119,7 +119,7 @@ func (o *appOptions) load(cmd *cobra.Command) (*appFile, error) {
 }
 
 // appRefusal says what the API's refusal means for an owner at a terminal.
-func appRefusal(err error, org, id string) error {
+func appRefusal(err error, org, id string, registering bool) error {
 	switch connect.CodeOf(err) {
 	case connect.CodeUnauthenticated:
 		return fmt.Errorf("%w\nApp registration takes a personal credential only: run `depot login`, or pass --token or set DEPOT_TOKEN to a personal API token. Organization tokens and CI tokens are refused", err)
@@ -128,6 +128,9 @@ func appRefusal(err error, org, id string) error {
 	case connect.CodeAlreadyExists:
 		return fmt.Errorf("%w\nThe app ID %s is taken. To change an app this organization registered, run `depot code apps update`", err, id)
 	case connect.CodeNotFound:
+		if registering {
+			return fmt.Errorf("%w\nApps are not available to organization %s", err, org)
+		}
 		return fmt.Errorf("%w\nOrganization %s has no app %s, or apps are not available to it. To register the app, run `depot code apps register`", err, org, id)
 	case connect.CodeInvalidArgument:
 		return fmt.Errorf("%w\nCheck the file: every URL is a public https URL, each permission and event is one the API offers, and each event has its permission", err)
@@ -183,7 +186,7 @@ accept the app's permissions.`,
 				SetupUrl: app.SetupURL, WebhookUrl: app.WebhookURL, Permissions: app.Permissions, Events: app.Events, Icon: app.icon,
 			}), o.token))
 			if err != nil {
-				return appRefusal(err, o.org, app.ID)
+				return appRefusal(err, o.org, app.ID, true)
 			}
 			install, _ := appLinks(app.ID)
 			out := cmd.OutOrStdout()
@@ -247,7 +250,7 @@ and are not printed.`,
 				before = read.Msg
 			}
 			if err != nil && !api.Unserved(err) {
-				return appRefusal(err, o.org, app.ID)
+				return appRefusal(err, o.org, app.ID, false)
 			}
 			details := &apps.UpdateAppRequest{OrgId: o.org, AppId: app.ID, Name: app.Name, Website: app.Website, Visibility: app.Visibility}
 			if app.Icon != nil {
@@ -257,13 +260,13 @@ and are not printed.`,
 				}
 			}
 			if _, err := client.UpdateApp(ctx, api.WithAuthentication(connect.NewRequest(details), o.token)); err != nil {
-				return appRefusal(err, o.org, app.ID)
+				return appRefusal(err, o.org, app.ID, false)
 			}
 			changed, err := client.UpdateAppManifest(ctx, api.WithAuthentication(connect.NewRequest(&apps.UpdateAppManifestRequest{
 				OrgId: o.org, AppId: app.ID, Permissions: app.Permissions, Events: app.Events, SetupUrl: app.SetupURL, WebhookUrl: app.WebhookURL,
 			}), o.token))
 			if err != nil {
-				return fmt.Errorf("the name, website, visibility and icon were saved, but the permissions, events and URLs were not: %w", appRefusal(err, o.org, app.ID))
+				return fmt.Errorf("the name, website, visibility and icon were saved, but the permissions, events and URLs were not: %w", appRefusal(err, o.org, app.ID, false))
 			}
 			version := changed.Msg.GetManifestVersion()
 			result := struct {
@@ -289,7 +292,7 @@ and are not printed.`,
 			case before == nil:
 				text += fmt.Sprintf("Manifest version: %d\nIf this added a permission or changed a URL, each installation keeps what its owner accepted until an owner of its organization accepts the change: %s\n", version, result.AppURL)
 			case !*result.ConsentRequired:
-				text += fmt.Sprintf("Manifest version: %d (unchanged). No installation needs to accept anything.\n", version)
+				text += fmt.Sprintf("Manifest version: %d (unchanged). This update adds nothing for owners to accept. An installation that has not accepted an earlier change still waits for its owner: %s\n", version, result.AppURL)
 			default:
 				text += fmt.Sprintf("Manifest version: %d -> %d. A permission was added or a URL changed.\nEach installation keeps what its owner accepted until an owner of its organization accepts the change. An owner accepts it on the app's page: %s\n", *result.PreviousVersion, version, result.AppURL)
 			}
