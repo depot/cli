@@ -1,0 +1,92 @@
+syntax = "proto3";
+
+// The methods of the API's AppRuntimeService that the CLI calls. Each requires a personal API token that belongs to
+// an owner of the publishing organization.
+
+package depot.code.apps.v1beta1;
+
+service AppRuntimeService {
+  // Registers a public or private app.
+  rpc RegisterApp(RegisterAppRequest) returns (RegisterAppResponse);
+  // Reads an app the organization registered. Credentials are never returned.
+  rpc GetApp(GetAppRequest) returns (GetAppResponse);
+  // Updates display details and visibility. Permissions and endpoints remain unchanged.
+  rpc UpdateApp(UpdateAppRequest) returns (UpdateAppResponse);
+  // Replaces the permissions, events, setup URL and webhook URL an app asks for. An added permission or a changed URL
+  // applies to an installation only after one of its organization's owners accepts it.
+  rpc UpdateAppManifest(UpdateAppManifestRequest) returns (UpdateAppManifestResponse);
+  // Deletes an app nobody has installed. Refused while an installation exists.
+  rpc DeleteApp(DeleteAppRequest) returns (DeleteAppResponse);
+}
+
+message RegisterAppRequest {
+  string org_id = 1;
+  string id = 2;
+  string name = 3;
+  string visibility = 4;
+  string website = 5;
+  string setup_url = 6;
+  string webhook_url = 7;
+  repeated string permissions = 8;
+  repeated string events = 9;
+  bytes icon = 10;
+}
+
+message RegisterAppResponse {
+  string app_id = 1;
+  // Returned only once.
+  string client_secret = 2;
+  // Returned only once.
+  string webhook_secret = 3;
+}
+
+message GetAppRequest {
+  string org_id = 1;
+  string app_id = 2;
+}
+
+message GetAppResponse {
+  string id = 1;
+  string name = 2;
+  string visibility = 3;
+  string website = 4;
+  string setup_url = 5;
+  string webhook_url = 6;
+  repeated string permissions = 7;
+  repeated string events = 8;
+  bytes icon = 9;
+  int32 manifest_version = 10;
+}
+
+message UpdateAppRequest {
+  string org_id = 1;
+  string app_id = 2;
+  string name = 3;
+  string website = 4;
+  string visibility = 5;
+  // Omit to preserve the icon; send empty bytes to remove it.
+  optional bytes icon = 6;
+}
+
+message UpdateAppResponse {}
+
+message UpdateAppManifestRequest {
+  string org_id = 1;
+  string app_id = 2;
+  repeated string permissions = 3;
+  repeated string events = 4;
+  string setup_url = 5;
+  string webhook_url = 6;
+}
+
+message UpdateAppManifestResponse {
+  // Unchanged unless a permission was added or a URL changed.
+  int32 manifest_version = 1;
+}
+
+message DeleteAppRequest {
+  string org_id = 1;
+  string app_id = 2;
+}
+
+message DeleteAppResponse {}
