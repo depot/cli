@@ -15,6 +15,8 @@ service AppRuntimeService {
   // Replaces the permissions, events, setup URL and webhook URL an app asks for. An added permission or a changed URL
   // applies to an installation only after one of its organization's owners accepts it.
   rpc UpdateAppManifest(UpdateAppManifestRequest) returns (UpdateAppManifestResponse);
+  // Deletes an app nobody has installed. Refused while an installation exists.
+  rpc DeleteApp(DeleteAppRequest) returns (DeleteAppResponse);
 }
 
 message RegisterAppRequest {
@@ -81,3 +83,10 @@ message UpdateAppManifestResponse {
   // Unchanged unless a permission was added or a URL changed.
   int32 manifest_version = 1;
 }
+
+message DeleteAppRequest {
+  string org_id = 1;
+  string app_id = 2;
+}
+
+message DeleteAppResponse {}

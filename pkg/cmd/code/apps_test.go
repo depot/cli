@@ -4,6 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
+	"math/rand"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +18,7 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"github.com/HugoSmits86/nativewebp"
 	apps "github.com/depot/cli/pkg/proto/depot/code/apps/v1beta1"
 	"github.com/depot/cli/pkg/proto/depot/code/apps/v1beta1/appsv1beta1connect"
 	"golang.org/x/net/http2"
@@ -21,11 +28,14 @@ import (
 // appsAPI is an app runtime service holding one organization's apps. Its secrets are fakes.
 type appsAPI struct {
 	appsv1beta1connect.UnimplementedAppRuntimeServiceHandler
-	apps     map[string]*apps.GetAppResponse
-	details  *apps.UpdateAppRequest
-	tokens   []string
-	refusal  connect.Code
-	noGetApp bool
+	apps    map[string]*apps.GetAppResponse
+	deleted []string
+	// installed is an app some organization still has installed: the API refuses to delete it.
+	installed string
+	details   *apps.UpdateAppRequest
+	tokens    []string
+	refusal   connect.Code
+	noGetApp  bool
 }
 
 func (s *appsAPI) called(header http.Header) error {
@@ -73,6 +83,21 @@ func (s *appsAPI) UpdateApp(_ context.Context, r *connect.Request[apps.UpdateApp
 	return connect.NewResponse(&apps.UpdateAppResponse{}), nil
 }
 
+func (s *appsAPI) DeleteApp(_ context.Context, r *connect.Request[apps.DeleteAppRequest]) (*connect.Response[apps.DeleteAppResponse], error) {
+	if err := s.called(r.Header()); err != nil {
+		return nil, err
+	}
+	if _, ok := s.apps[r.Msg.AppId]; !ok {
+		return nil, connect.NewError(connect.CodeNotFound, nil)
+	}
+	if s.installed == r.Msg.AppId {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("This app still has 1 installation. Uninstall it everywhere, then delete it."))
+	}
+	delete(s.apps, r.Msg.AppId)
+	s.deleted = append(s.deleted, r.Msg.AppId)
+	return connect.NewResponse(&apps.DeleteAppResponse{}), nil
+}
+
 // UpdateAppManifest makes a new version as the API does: when a permission is added or a URL changes.
 func (s *appsAPI) UpdateAppManifest(_ context.Context, r *connect.Request[apps.UpdateAppManifestRequest]) (*connect.Response[apps.UpdateAppManifestResponse], error) {
 	if err := s.called(r.Header()); err != nil {
@@ -100,8 +125,12 @@ permissions: [metadata:read, merge_requests:read]
 events: [merge_request]
 `
 
+// stdin is what the person types at a prompt.
+var stdin string
+
 func appsHarness(t *testing.T) (*appsAPI, func(yaml string, args ...string) (string, error)) {
 	t.Helper()
+	stdin = ""
 	service := &appsAPI{apps: map[string]*apps.GetAppResponse{}}
 	mux := http.NewServeMux()
 	mux.Handle(appsv1beta1connect.NewAppRuntimeServiceHandler(service))
@@ -118,7 +147,12 @@ func appsHarness(t *testing.T) (*appsAPI, func(yaml string, args ...string) (str
 		var out bytes.Buffer
 		cmd.SetOut(&out)
 		cmd.SetErr(&out)
-		cmd.SetArgs(append(append([]string{"apps"}, args...), "--file", file, "--org", "test-org", "--token", "test-token"))
+		tail := []string{"--org", "test-org", "--token", "test-token"}
+		if len(args) > 0 && args[0] != "delete" {
+			tail = append(tail, "--file", file)
+		}
+		cmd.SetIn(strings.NewReader(stdin))
+		cmd.SetArgs(append(append([]string{"apps"}, args...), tail...))
 		err := cmd.Execute()
 		return out.String(), err
 	}
@@ -267,8 +301,8 @@ func TestAppFileIsCheckedBeforeAnyCall(t *testing.T) {
 		strings.Replace(appYAML, "private", "internal", 1):                        "visibility must be private or public",
 		strings.Replace(appYAML, "[metadata:read, merge_requests:read]", "[]", 1): "at least one permission",
 		appYAML + "client_secret: nope\n":                                         "field client_secret not found",
-		appYAML + "icon: " + filepath.Join(dir, "icon.png") + "\n":                "is not a WebP image",
-		appYAML + "icon: " + filepath.Join(dir, "big.webp") + "\n":                "the largest icon is 65535 bytes",
+		appYAML + "icon: " + filepath.Join(dir, "icon.png") + "\n":                "is not a PNG, JPEG or WebP image",
+		appYAML + "icon: " + filepath.Join(dir, "big.webp") + "\n":                "can be at most 65535 bytes",
 		appYAML + "icon: " + filepath.Join(dir, "missing.webp") + "\n":            "no such file",
 		appYAML + "---\nid: second\n":                                             "one YAML document",
 	} {
@@ -286,5 +320,98 @@ func TestAppFileIsCheckedBeforeAnyCall(t *testing.T) {
 	}
 	if got := service.apps["title-check"].Icon; !bytes.Equal(got, webp) {
 		t.Errorf("icon sent as %d bytes, want the file's %d", len(got), len(webp))
+	}
+}
+
+func TestAppsDeleteAsksFirstAndSaysWhyAnInstalledAppStays(t *testing.T) {
+	service, run := appsHarness(t)
+	if _, err := run(appYAML, "register"); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := run("", "delete", "title-check")
+	if err == nil || !strings.Contains(err.Error(), "was not deleted") || !strings.Contains(err.Error(), "--yes") {
+		t.Errorf("with nothing typed the app must stay, got %v", err)
+	}
+	if !strings.Contains(out, "Delete app Title check (title-check, private) in organization test-org?") {
+		t.Errorf("the prompt should name the app:\n%s", out)
+	}
+	stdin = "other-app\n"
+	if _, err = run("", "delete", "title-check"); err == nil || len(service.deleted) != 0 {
+		t.Errorf("a different ID typed must not delete, got %v, deleted %v", err, service.deleted)
+	}
+
+	service.installed = "title-check"
+	_, err = run("", "delete", "title-check", "--yes")
+	for _, want := range []string{"still has 1 installation", "was not deleted", "uninstalls it on the app's page", "https://depot.dev/orgs/_/code/apps/title-check"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("an installed app's refusal should say %q, got %v", want, err)
+		}
+	}
+	service.installed = ""
+
+	stdin = "title-check\n"
+	out, err = run("", "delete", "title-check")
+	if err != nil || !strings.Contains(out, "Deleted app title-check in organization test-org") || len(service.deleted) != 1 {
+		t.Errorf("typing the ID should delete: %v\n%s", err, out)
+	}
+	if _, err = run("", "delete", "title-check", "--yes"); err == nil || !strings.Contains(err.Error(), "has no app title-check") {
+		t.Errorf("a deleted app should read as not found, got %v", err)
+	}
+
+	// An API from before GetApp and DeleteApp: the command says where to delete instead.
+	service.noGetApp = true
+	if _, err = run("", "delete", "title-check", "--yes"); err == nil || !strings.Contains(err.Error(), "Your apps in the Depot dashboard") {
+		t.Errorf("an older API should point at the dashboard, got %v", err)
+	}
+}
+
+func TestAppIconPNGAndJPEGAreConvertedToWebPThatFits(t *testing.T) {
+	service, run := appsHarness(t)
+	dir := t.TempDir()
+	flat := image.NewNRGBA(image.Rect(0, 0, 600, 400))
+	for i := range flat.Pix {
+		flat.Pix[i] = 200
+	}
+	noise := image.NewNRGBA(image.Rect(0, 0, 512, 512))
+	random := rand.New(rand.NewSource(1))
+	for y := 0; y < 512; y++ {
+		for x := 0; x < 512; x++ {
+			noise.SetNRGBA(x, y, color.NRGBA{uint8(random.Intn(256)), uint8(random.Intn(256)), uint8(random.Intn(256)), 255})
+		}
+	}
+	small := image.NewNRGBA(image.Rect(0, 0, 40, 40))
+	write := func(name string, encode func(*os.File) error) string {
+		file, err := os.Create(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		if err := encode(file); err != nil {
+			t.Fatal(err)
+		}
+		return file.Name()
+	}
+	for name, want := range map[string]int{
+		write("flat.png", func(f *os.File) error { return png.Encode(f, flat) }):       256,
+		write("flat.jpg", func(f *os.File) error { return jpeg.Encode(f, flat, nil) }): 256,
+		write("small.png", func(f *os.File) error { return png.Encode(f, small) }):     40,
+		write("noise.png", func(f *os.File) error { return png.Encode(f, noise) }):     128,
+	} {
+		delete(service.apps, "title-check")
+		if _, err := run(appYAML+"icon: "+name+"\n", "register"); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		sent := service.apps["title-check"].Icon
+		if !isWebP(sent) || len(sent) > maxAppIconBytes {
+			t.Fatalf("%s: sent %d bytes, WebP %v", name, len(sent), isWebP(sent))
+		}
+		decoded, err := nativewebp.Decode(bytes.NewReader(sent))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := decoded.Bounds(); got.Dx() != want || got.Dy() != want {
+			t.Errorf("%s: sent %dx%d, want a %d pixel square", name, got.Dx(), got.Dy(), want)
+		}
 	}
 }

@@ -1,6 +1,7 @@
 package code
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -19,8 +20,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const maxAppIconBytes = 65535
-
 // appFile is an app registration as a file holds it: what the registration form in the Depot dashboard holds.
 type appFile struct {
 	ID          string   `yaml:"id"`
@@ -31,7 +30,7 @@ type appFile struct {
 	WebhookURL  string   `yaml:"webhook_url"`
 	Permissions []string `yaml:"permissions"`
 	Events      []string `yaml:"events"`
-	// Icon is a path to a WebP file, relative to the app file. Unset keeps the app's icon; empty removes it.
+	// Icon is a path to a PNG, JPEG or WebP file, relative to the app file. Unset keeps the app's icon; empty removes it.
 	Icon *string `yaml:"icon"`
 
 	icon []byte
@@ -74,15 +73,9 @@ func readAppFile(path string) (*appFile, error) {
 		if !filepath.IsAbs(iconPath) {
 			iconPath = filepath.Join(filepath.Dir(path), iconPath)
 		}
-		icon, err := os.ReadFile(iconPath)
+		icon, err := readAppIcon(iconPath)
 		if err != nil {
-			return nil, fmt.Errorf("icon: %w", err)
-		}
-		if len(icon) < 20 || string(icon[0:4]) != "RIFF" || string(icon[8:12]) != "WEBP" {
-			return nil, fmt.Errorf("icon %s is not a WebP image; convert it first, for example with `cwebp -resize 256 256 icon.png -o icon.webp`", iconPath)
-		}
-		if len(icon) > maxAppIconBytes {
-			return nil, fmt.Errorf("icon %s is %d bytes; the largest icon is %d bytes", iconPath, len(icon), maxAppIconBytes)
+			return nil, err
 		}
 		app.icon = icon
 	}
@@ -109,13 +102,15 @@ func (o *appOptions) load(cmd *cobra.Command) (*appFile, error) {
 	if err != nil {
 		return nil, err
 	}
+	return app, o.owner(cmd)
+}
+
+// owner resolves the caller's own credential; the agent turn's token is not one these commands send.
+func (o *readOptions) owner(cmd *cobra.Command) error {
 	if helpers.OnlyATurnToken(o.token) {
-		return nil, fmt.Errorf("app registration requires an organization owner's own credential: run `depot login`, or pass --token or set DEPOT_TOKEN to a personal API token")
+		return fmt.Errorf("app registration requires an organization owner's own credential: run `depot login`, or pass --token or set DEPOT_TOKEN to a personal API token")
 	}
-	if err := o.authenticate(cmd); err != nil {
-		return nil, err
-	}
-	return app, nil
+	return o.authenticate(cmd)
 }
 
 // appRefusal says what the API's refusal means for an owner at a terminal.
@@ -145,16 +140,16 @@ func appLinks(id string) (install, page string) {
 
 func newApps() *cobra.Command {
 	cmd := &cobra.Command{
-		Use: "apps", Short: "Register and change apps", Hidden: true,
+		Use: "apps", Short: "Register, change and delete apps", Hidden: true,
 		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
-	cmd.AddCommand(newAppsRegister(), newAppsUpdate())
+	cmd.AddCommand(newAppsRegister(), newAppsUpdate(), newAppsDelete())
 	return cmd
 }
 
 const appFileHelp = `The file is YAML with these keys: id, name, visibility (private or public), website, setup_url,
-webhook_url, permissions, events, and optionally icon, the path of a WebP image of at most 65,535 bytes,
-relative to the file.
+webhook_url, permissions, events, and optionally icon, the path of a PNG, JPEG or WebP image, relative to the
+file. A PNG or JPEG is resized to 256 by 256 pixels; a WebP is sent as it is and can be at most 65,535 bytes.
 
 Requires an organization owner's own credential: the sign-in from ` + "`depot login`" + ` or a personal API token.
 Organization tokens and CI tokens are refused.`
@@ -301,5 +296,72 @@ and are not printed.`,
 		},
 	}
 	o.flags(cmd)
+	return cmd
+}
+
+func newAppsDelete() *cobra.Command {
+	o := &readOptions{}
+	var yes bool
+	cmd := &cobra.Command{
+		Use: "delete <app-id>", Short: "Delete a registered app",
+		Long: `Delete an app the organization registered. Deleting is permanent: the app's credentials stop working, and
+its app ID can't be registered again. Comments and checks the app posted stay under its name.
+
+The API refuses to delete an app while any organization has it installed. Uninstall it everywhere first.
+The command shows the app and asks you to type its ID, unless --yes is set.
+
+Requires an organization owner's own credential: the sign-in from ` + "`depot login`" + ` or a personal API token.
+Organization tokens and CI tokens are refused.`,
+		Example: `  # Delete an app after confirming its ID
+  depot code apps delete <app-id>
+
+  # Delete without a prompt, in a chosen organization
+  depot code apps delete <app-id> --org <org-id> --yes`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id := strings.TrimSpace(args[0])
+			if id == "" {
+				return fmt.Errorf("app ID must not be blank")
+			}
+			if err := o.owner(cmd); err != nil {
+				return err
+			}
+			ctx, client := cmd.Context(), api.NewAppRuntimeClient()
+			read, err := client.GetApp(ctx, api.WithAuthentication(connect.NewRequest(&apps.GetAppRequest{OrgId: o.org, AppId: id}), o.token))
+			if api.Unserved(err) {
+				return fmt.Errorf("this Depot API can't delete an app yet; delete it under Your apps in the Depot dashboard: %w", err)
+			}
+			if err != nil {
+				return appRefusal(err, o.org, id, false)
+			}
+			if !yes {
+				fmt.Fprintf(cmd.ErrOrStderr(), "Delete app %s (%s, %s) in organization %s? This is permanent, and the app ID can't be registered again.\nType the app ID to confirm: ", read.Msg.GetName(), id, read.Msg.GetVisibility(), o.org)
+				typed, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+				if strings.TrimSpace(typed) != id {
+					return fmt.Errorf("app %s was not deleted: the app ID was not confirmed. To delete without a prompt, pass --yes", id)
+				}
+			}
+			if _, err := client.DeleteApp(ctx, api.WithAuthentication(connect.NewRequest(&apps.DeleteAppRequest{OrgId: o.org, AppId: id}), o.token)); err != nil {
+				if connect.CodeOf(err) == connect.CodeFailedPrecondition {
+					_, page := appLinks(id)
+					return fmt.Errorf("%w\nApp %s was not deleted. An owner of each organization that installed it uninstalls it on the app's page, then you can delete it: %s\nAn uninstall finishes after Depot notifies the app, which can take a while", err, id, page)
+				}
+				return appRefusal(err, o.org, id, false)
+			}
+			out := cmd.OutOrStdout()
+			if o.output == "json" {
+				encoder := json.NewEncoder(out)
+				encoder.SetIndent("", "  ")
+				return encoder.Encode(struct {
+					AppID   string `json:"appId"`
+					Deleted bool   `json:"deleted"`
+				}{id, true})
+			}
+			_, err = fmt.Fprintf(out, "Deleted app %s in organization %s\n", id, o.org)
+			return err
+		},
+	}
+	o.flags(cmd)
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "Delete without asking for confirmation")
 	return cmd
 }

@@ -48,6 +48,9 @@ const (
 	// AppRuntimeServiceUpdateAppManifestProcedure is the fully-qualified name of the
 	// AppRuntimeService's UpdateAppManifest RPC.
 	AppRuntimeServiceUpdateAppManifestProcedure = "/depot.code.apps.v1beta1.AppRuntimeService/UpdateAppManifest"
+	// AppRuntimeServiceDeleteAppProcedure is the fully-qualified name of the AppRuntimeService's
+	// DeleteApp RPC.
+	AppRuntimeServiceDeleteAppProcedure = "/depot.code.apps.v1beta1.AppRuntimeService/DeleteApp"
 )
 
 // AppRuntimeServiceClient is a client for the depot.code.apps.v1beta1.AppRuntimeService service.
@@ -61,6 +64,8 @@ type AppRuntimeServiceClient interface {
 	// Replaces the permissions, events, setup URL and webhook URL an app asks for. An added permission or a changed URL
 	// applies to an installation only after one of its organization's owners accepts it.
 	UpdateAppManifest(context.Context, *connect.Request[v1beta1.UpdateAppManifestRequest]) (*connect.Response[v1beta1.UpdateAppManifestResponse], error)
+	// Deletes an app nobody has installed. Refused while an installation exists.
+	DeleteApp(context.Context, *connect.Request[v1beta1.DeleteAppRequest]) (*connect.Response[v1beta1.DeleteAppResponse], error)
 }
 
 // NewAppRuntimeServiceClient constructs a client for the depot.code.apps.v1beta1.AppRuntimeService
@@ -93,6 +98,11 @@ func NewAppRuntimeServiceClient(httpClient connect.HTTPClient, baseURL string, o
 			baseURL+AppRuntimeServiceUpdateAppManifestProcedure,
 			opts...,
 		),
+		deleteApp: connect.NewClient[v1beta1.DeleteAppRequest, v1beta1.DeleteAppResponse](
+			httpClient,
+			baseURL+AppRuntimeServiceDeleteAppProcedure,
+			opts...,
+		),
 	}
 }
 
@@ -102,6 +112,7 @@ type appRuntimeServiceClient struct {
 	getApp            *connect.Client[v1beta1.GetAppRequest, v1beta1.GetAppResponse]
 	updateApp         *connect.Client[v1beta1.UpdateAppRequest, v1beta1.UpdateAppResponse]
 	updateAppManifest *connect.Client[v1beta1.UpdateAppManifestRequest, v1beta1.UpdateAppManifestResponse]
+	deleteApp         *connect.Client[v1beta1.DeleteAppRequest, v1beta1.DeleteAppResponse]
 }
 
 // RegisterApp calls depot.code.apps.v1beta1.AppRuntimeService.RegisterApp.
@@ -124,6 +135,11 @@ func (c *appRuntimeServiceClient) UpdateAppManifest(ctx context.Context, req *co
 	return c.updateAppManifest.CallUnary(ctx, req)
 }
 
+// DeleteApp calls depot.code.apps.v1beta1.AppRuntimeService.DeleteApp.
+func (c *appRuntimeServiceClient) DeleteApp(ctx context.Context, req *connect.Request[v1beta1.DeleteAppRequest]) (*connect.Response[v1beta1.DeleteAppResponse], error) {
+	return c.deleteApp.CallUnary(ctx, req)
+}
+
 // AppRuntimeServiceHandler is an implementation of the depot.code.apps.v1beta1.AppRuntimeService
 // service.
 type AppRuntimeServiceHandler interface {
@@ -136,6 +152,8 @@ type AppRuntimeServiceHandler interface {
 	// Replaces the permissions, events, setup URL and webhook URL an app asks for. An added permission or a changed URL
 	// applies to an installation only after one of its organization's owners accepts it.
 	UpdateAppManifest(context.Context, *connect.Request[v1beta1.UpdateAppManifestRequest]) (*connect.Response[v1beta1.UpdateAppManifestResponse], error)
+	// Deletes an app nobody has installed. Refused while an installation exists.
+	DeleteApp(context.Context, *connect.Request[v1beta1.DeleteAppRequest]) (*connect.Response[v1beta1.DeleteAppResponse], error)
 }
 
 // NewAppRuntimeServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -164,6 +182,11 @@ func NewAppRuntimeServiceHandler(svc AppRuntimeServiceHandler, opts ...connect.H
 		svc.UpdateAppManifest,
 		opts...,
 	)
+	appRuntimeServiceDeleteAppHandler := connect.NewUnaryHandler(
+		AppRuntimeServiceDeleteAppProcedure,
+		svc.DeleteApp,
+		opts...,
+	)
 	return "/depot.code.apps.v1beta1.AppRuntimeService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AppRuntimeServiceRegisterAppProcedure:
@@ -174,6 +197,8 @@ func NewAppRuntimeServiceHandler(svc AppRuntimeServiceHandler, opts ...connect.H
 			appRuntimeServiceUpdateAppHandler.ServeHTTP(w, r)
 		case AppRuntimeServiceUpdateAppManifestProcedure:
 			appRuntimeServiceUpdateAppManifestHandler.ServeHTTP(w, r)
+		case AppRuntimeServiceDeleteAppProcedure:
+			appRuntimeServiceDeleteAppHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -197,4 +222,8 @@ func (UnimplementedAppRuntimeServiceHandler) UpdateApp(context.Context, *connect
 
 func (UnimplementedAppRuntimeServiceHandler) UpdateAppManifest(context.Context, *connect.Request[v1beta1.UpdateAppManifestRequest]) (*connect.Response[v1beta1.UpdateAppManifestResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.code.apps.v1beta1.AppRuntimeService.UpdateAppManifest is not implemented"))
+}
+
+func (UnimplementedAppRuntimeServiceHandler) DeleteApp(context.Context, *connect.Request[v1beta1.DeleteAppRequest]) (*connect.Response[v1beta1.DeleteAppResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.code.apps.v1beta1.AppRuntimeService.DeleteApp is not implemented"))
 }
