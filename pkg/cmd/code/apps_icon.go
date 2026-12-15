@@ -2,6 +2,7 @@ package code
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"image"
 	_ "image/jpeg"
@@ -19,7 +20,8 @@ const (
 )
 
 func isWebP(b []byte) bool {
-	return len(b) >= 20 && string(b[0:4]) == "RIFF" && string(b[8:12]) == "WEBP"
+	// The API also checks that the RIFF header states the file's own length.
+	return len(b) >= 20 && string(b[0:4]) == "RIFF" && string(b[8:12]) == "WEBP" && int(binary.LittleEndian.Uint32(b[4:8])) == len(b)-8
 }
 
 // readAppIcon returns the icon as the API stores it: a WebP of at most 65,535 bytes. A PNG or JPEG is cropped to a

@@ -3,6 +3,7 @@ package code
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"image"
@@ -289,8 +290,13 @@ func TestAppsRefusalsNameWhoMayCall(t *testing.T) {
 func TestAppFileIsCheckedBeforeAnyCall(t *testing.T) {
 	service, run := appsHarness(t)
 	dir := t.TempDir()
-	webp := append([]byte("RIFF\x00\x00\x00\x00WEBPVP8 "), make([]byte, 16)...)
-	for name, content := range map[string][]byte{"icon.webp": webp, "icon.png": []byte("\x89PNG\r\n\x1a\n0000000000000000"), "big.webp": append(webp, make([]byte, maxAppIconBytes)...)} {
+	riff := func(size int) []byte {
+		file := append([]byte("RIFF\x00\x00\x00\x00WEBPVP8 "), make([]byte, size-16)...)
+		binary.LittleEndian.PutUint32(file[4:8], uint32(size-8))
+		return file
+	}
+	webp := riff(32)
+	for name, content := range map[string][]byte{"icon.webp": webp, "icon.png": []byte("\x89PNG\r\n\x1a\n0000000000000000"), "big.webp": riff(maxAppIconBytes + 1), "cut.webp": riff(64)[:40]} {
 		if err := os.WriteFile(filepath.Join(dir, name), content, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -303,6 +309,7 @@ func TestAppFileIsCheckedBeforeAnyCall(t *testing.T) {
 		appYAML + "client_secret: nope\n":                                         "field client_secret not found",
 		appYAML + "icon: " + filepath.Join(dir, "icon.png") + "\n":                "is not a PNG, JPEG or WebP image",
 		appYAML + "icon: " + filepath.Join(dir, "big.webp") + "\n":                "can be at most 65535 bytes",
+		appYAML + "icon: " + filepath.Join(dir, "cut.webp") + "\n":                "is not a PNG, JPEG or WebP image",
 		appYAML + "icon: " + filepath.Join(dir, "missing.webp") + "\n":            "no such file",
 		appYAML + "---\nid: second\n":                                             "one YAML document",
 	} {
