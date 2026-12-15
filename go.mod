@@ -10,7 +10,6 @@ require (
 	charm.land/huh/v2 v2.0.0
 	charm.land/lipgloss/v2 v2.0.0
 	connectrpc.com/connect v1.15.0
-	github.com/HugoSmits86/nativewebp v1.3.0
 	github.com/adrg/xdg v0.4.0
 	github.com/bmatcuk/doublestar/v4 v4.10.0
 	github.com/briandowns/spinner v1.18.1
@@ -43,7 +42,6 @@ require (
 	github.com/stretchr/testify v1.12.1
 	github.com/zclconf/go-cty v1.17.0
 	go.opentelemetry.io/proto/otlp v1.11.0
-	golang.org/x/image v0.24.0
 	golang.org/x/net v0.62.0
 	golang.org/x/sync v0.24.0
 	golang.org/x/term v0.47.0

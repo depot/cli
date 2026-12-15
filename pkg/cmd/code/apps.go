@@ -30,7 +30,7 @@ type appFile struct {
 	WebhookURL  string   `yaml:"webhook_url"`
 	Permissions []string `yaml:"permissions"`
 	Events      []string `yaml:"events"`
-	// Icon is a path to a PNG, JPEG or WebP file, relative to the app file. Unset keeps the app's icon; empty removes it.
+	// Icon is a path to a WebP file, relative to the app file. Unset keeps the app's icon; empty removes it.
 	Icon *string `yaml:"icon"`
 
 	icon []byte
@@ -153,8 +153,8 @@ func newApps() *cobra.Command {
 }
 
 const appFileHelp = `The file is YAML with these keys: id, name, visibility (private or public), website, setup_url,
-webhook_url, permissions, events, and optionally icon, the path of a PNG, JPEG or WebP image, relative to the
-file. A PNG or JPEG is resized to 256 by 256 pixels; a WebP is sent as it is and can be at most 65,535 bytes.
+webhook_url, permissions, events, and optionally icon, the path of a WebP image of at most 65,535 bytes,
+relative to the file.
 
 Requires an organization owner's own credential: the sign-in from ` + "`depot login`" + ` or a personal API token.
 Organization tokens and CI tokens are refused.`

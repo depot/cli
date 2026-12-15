@@ -6,11 +6,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"image"
-	"image/color"
-	"image/jpeg"
-	"image/png"
-	"math/rand"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,7 +14,6 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
-	"github.com/HugoSmits86/nativewebp"
 	apps "github.com/depot/cli/pkg/proto/depot/code/apps/v1beta1"
 	"github.com/depot/cli/pkg/proto/depot/code/apps/v1beta1/appsv1beta1connect"
 	"golang.org/x/net/http2"
@@ -307,9 +301,9 @@ func TestAppFileIsCheckedBeforeAnyCall(t *testing.T) {
 		strings.Replace(appYAML, "private", "internal", 1):                        "visibility must be private or public",
 		strings.Replace(appYAML, "[metadata:read, merge_requests:read]", "[]", 1): "at least one permission",
 		appYAML + "client_secret: nope\n":                                         "field client_secret not found",
-		appYAML + "icon: " + filepath.Join(dir, "icon.png") + "\n":                "is not a PNG, JPEG or WebP image",
-		appYAML + "icon: " + filepath.Join(dir, "big.webp") + "\n":                "can be at most 65535 bytes",
-		appYAML + "icon: " + filepath.Join(dir, "cut.webp") + "\n":                "is not a PNG, JPEG or WebP image",
+		appYAML + "icon: " + filepath.Join(dir, "icon.png") + "\n":                "is not a WebP image: an icon must be a WebP image of at most 65,535 bytes",
+		appYAML + "icon: " + filepath.Join(dir, "big.webp") + "\n":                "bytes: an icon must be a WebP image of at most 65,535 bytes",
+		appYAML + "icon: " + filepath.Join(dir, "cut.webp") + "\n":                "is not a WebP image: an icon must be a WebP image of at most 65,535 bytes",
 		appYAML + "icon: " + filepath.Join(dir, "missing.webp") + "\n":            "no such file",
 		appYAML + "---\nid: second\n":                                             "one YAML document",
 	} {
@@ -370,55 +364,5 @@ func TestAppsDeleteAsksFirstAndSaysWhyAnInstalledAppStays(t *testing.T) {
 	service.noGetApp = true
 	if _, err = run("", "delete", "title-check", "--yes"); err == nil || !strings.Contains(err.Error(), "Your apps in the Depot dashboard") {
 		t.Errorf("an older API should point at the dashboard, got %v", err)
-	}
-}
-
-func TestAppIconPNGAndJPEGAreConvertedToWebPThatFits(t *testing.T) {
-	service, run := appsHarness(t)
-	dir := t.TempDir()
-	flat := image.NewNRGBA(image.Rect(0, 0, 600, 400))
-	for i := range flat.Pix {
-		flat.Pix[i] = 200
-	}
-	noise := image.NewNRGBA(image.Rect(0, 0, 512, 512))
-	random := rand.New(rand.NewSource(1))
-	for y := 0; y < 512; y++ {
-		for x := 0; x < 512; x++ {
-			noise.SetNRGBA(x, y, color.NRGBA{uint8(random.Intn(256)), uint8(random.Intn(256)), uint8(random.Intn(256)), 255})
-		}
-	}
-	small := image.NewNRGBA(image.Rect(0, 0, 40, 40))
-	write := func(name string, encode func(*os.File) error) string {
-		file, err := os.Create(filepath.Join(dir, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer file.Close()
-		if err := encode(file); err != nil {
-			t.Fatal(err)
-		}
-		return file.Name()
-	}
-	for name, want := range map[string]int{
-		write("flat.png", func(f *os.File) error { return png.Encode(f, flat) }):       256,
-		write("flat.jpg", func(f *os.File) error { return jpeg.Encode(f, flat, nil) }): 256,
-		write("small.png", func(f *os.File) error { return png.Encode(f, small) }):     40,
-		write("noise.png", func(f *os.File) error { return png.Encode(f, noise) }):     128,
-	} {
-		delete(service.apps, "title-check")
-		if _, err := run(appYAML+"icon: "+name+"\n", "register"); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		sent := service.apps["title-check"].Icon
-		if !isWebP(sent) || len(sent) > maxAppIconBytes {
-			t.Fatalf("%s: sent %d bytes, WebP %v", name, len(sent), isWebP(sent))
-		}
-		decoded, err := nativewebp.Decode(bytes.NewReader(sent))
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		if got := decoded.Bounds(); got.Dx() != want || got.Dy() != want {
-			t.Errorf("%s: sent %dx%d, want a %d pixel square", name, got.Dx(), got.Dy(), want)
-		}
 	}
 }
