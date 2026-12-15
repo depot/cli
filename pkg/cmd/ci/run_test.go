@@ -433,11 +433,10 @@ exec %q "$@"
 	}
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	indexFile, err := writeIntentToAddIndex(clone, []untrackedFile{{path: "new [1].txt"}})
-	if err != nil {
+	indexFile := filepath.Join(t.TempDir(), "index")
+	if err := writeIntentToAddIndex(clone, indexFile, []untrackedFile{{path: "new [1].txt"}}); err != nil {
 		t.Fatal(err)
 	}
-	defer os.Remove(indexFile)
 	t.Setenv("GIT_INDEX_FILE", indexFile)
 	if got := run(t, clone, realGit, "ls-files", "--", "new [1].txt"); got != "new [1].txt" {
 		t.Fatalf("expected the file in the index copy, got %q", got)

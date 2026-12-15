@@ -474,13 +474,17 @@ func detectPatch(workflowDir string) (*patchInfo, error) {
 
 	diff := exec.Command("git", "-C", workflowDir, "diff", "--binary", "--no-ext-diff", mergeBase)
 	if len(untrackedFiles) > 0 {
-		indexFile, err := writeIntentToAddIndex(repoRoot, untrackedFiles)
+		indexDir, err := os.MkdirTemp("", "depot-ci-index-")
+		if err == nil {
+			defer os.RemoveAll(indexDir)
+			indexFile := filepath.Join(indexDir, "index")
+			err = writeIntentToAddIndex(repoRoot, indexFile, untrackedFiles)
+			diff.Env = append(os.Environ(), "GIT_INDEX_FILE="+indexFile)
+		}
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Warning: failed to add untracked files to the patch: %v\n", err)
 			untrackedFiles = nil
-		} else {
-			defer os.Remove(indexFile)
-			diff.Env = append(os.Environ(), "GIT_INDEX_FILE="+indexFile)
+			diff.Env = nil
 		}
 	}
 
@@ -504,43 +508,33 @@ func detectPatch(workflowDir string) (*patchInfo, error) {
 	}, nil
 }
 
-// writeIntentToAddIndex writes a copy of the git index in which the untracked
-// files are marked intent-to-add, so that git diff shows them. The user's own
-// index does not change, even when the command is interrupted.
-func writeIntentToAddIndex(repoRoot string, files []untrackedFile) (string, error) {
+// writeIntentToAddIndex writes a copy of the git index to indexFile in which
+// the untracked files are marked intent-to-add, so that git diff shows them.
+// The user's own index does not change, even when the command is interrupted.
+func writeIntentToAddIndex(repoRoot, indexFile string, files []untrackedFile) error {
 	out, err := exec.Command("git", "-C", repoRoot, "rev-parse", "--git-path", "index").Output()
 	if err != nil {
-		return "", fmt.Errorf("find the git index: %w", err)
+		return fmt.Errorf("find the git index: %w", err)
 	}
 	indexPath := strings.TrimSpace(string(out))
 	if !filepath.IsAbs(indexPath) {
 		indexPath = filepath.Join(repoRoot, indexPath)
 	}
 	index, err := os.ReadFile(indexPath)
+	if err == nil {
+		err = os.WriteFile(indexFile, index, 0600)
+	} else if errors.Is(err, os.ErrNotExist) {
+		err = nil
+	}
 	if err != nil {
-		return "", err
+		return err
 	}
 
-	indexFile, err := os.CreateTemp("", "depot-ci-index-")
-	if err != nil {
-		return "", err
+	paths := make([]string, len(files))
+	for i, file := range files {
+		paths[i] = file.path
 	}
-	_, err = indexFile.Write(index)
-	if closeErr := indexFile.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		paths := make([]string, len(files))
-		for i, file := range files {
-			paths[i] = file.path
-		}
-		err = runGitWithPathspecs(repoRoot, indexFile.Name(), paths, "-c", "core.splitIndex=false", "add", "--intent-to-add")
-	}
-	if err != nil {
-		os.Remove(indexFile.Name())
-		return "", err
-	}
-	return indexFile.Name(), nil
+	return runGitWithPathspecs(repoRoot, indexFile, paths, "-c", "core.splitIndex=false", "add", "--intent-to-add")
 }
 
 // runGitWithPathspecs runs a git command with the given index file on literal
