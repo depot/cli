@@ -382,7 +382,7 @@ message AttemptStatus {
   string session_id = 5;
 }
 
-// GetJob messages. A subset of the API's answer: the fields `depot ci job` prints.
+// GetJob messages
 
 message GetJobRequest {
   // job_id identifies the job to fetch

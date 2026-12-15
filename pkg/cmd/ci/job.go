@@ -17,11 +17,15 @@ import (
 func NewCmdJob() *cobra.Command {
 	var orgID, token, output, jobID string
 	cmd := &cobra.Command{
-		Use:     "job <job-id>",
-		Short:   "Show a CI job, the runner each attempt ran on, and how each attempt ended",
-		Long:    "Show one CI job: its runs-on labels and, for each attempt, the CPUs, memory and disk of the machine it ran on and why it ended. A value CI did not report is shown as \"-\", never as zero. The job ID is `job_id` in `depot ci status <run-id> --output json`.",
-		Args:    cobra.MaximumNArgs(1),
-		Example: "  depot ci job job_123\n  depot ci job --job job_123 --output json",
+		Use:   "job [job-id]",
+		Short: "Show a CI job, the runner each attempt ran on, and how each attempt ended",
+		Long:  "Show one CI job: its runs-on labels and, for each attempt, the CPUs, memory and disk of the machine it ran on and why it ended. A value CI did not report is shown as \"-\", never as zero. The job ID is `job_id` in `depot ci status <run-id> --output json`.",
+		Args:  cobra.MaximumNArgs(1),
+		Example: `  # Show a job and the runner each of its attempts ran on
+  depot ci job <job-id>
+
+  # The same as JSON
+  depot ci job --job <job-id> --output json`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := validateTextOrJSONOutput(output); err != nil {
 				return err
@@ -85,9 +89,9 @@ func NewCmdJob() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&jobID, "job", "", "Job ID (alternative to the positional argument)")
-	cmd.Flags().StringVar(&orgID, "org", "", "Organization ID")
+	cmd.Flags().StringVar(&orgID, "org", "", "Organization ID (required when user is a member of multiple organizations)")
 	cmd.Flags().StringVar(&token, "token", "", "Depot API token")
-	cmd.Flags().StringVarP(&output, "output", "o", "text", "Output format (text, json)")
+	cmd.Flags().StringVarP(&output, "output", "o", "", "Output format (json)")
 	return cmd
 }
 
