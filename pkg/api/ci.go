@@ -71,6 +71,16 @@ func CIGetWorkflow(ctx context.Context, token, orgID, workflowID string) (*civ1.
 	return resp.Msg, nil
 }
 
+// CIGetJob returns one job, its runner configuration and its attempts.
+func CIGetJob(ctx context.Context, token, orgID, jobID string) (*civ1.GetJobResponse, error) {
+	client := newCIServiceClient()
+	resp, err := client.GetJob(ctx, WithAuthenticationAndOrg(connect.NewRequest(&civ1.GetJobRequest{JobId: jobID}), token, orgID))
+	if err != nil {
+		return nil, err
+	}
+	return resp.Msg, nil
+}
+
 // CIGetRun returns a flat CI run record.
 func CIGetRun(ctx context.Context, token, orgID, runID string) (*civ1.GetRunResponse, error) {
 	client := newCIServiceClient()

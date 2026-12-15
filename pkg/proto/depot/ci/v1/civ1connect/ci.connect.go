@@ -60,6 +60,8 @@ const (
 	CIServiceGetRunStatusProcedure = "/depot.ci.v1.CIService/GetRunStatus"
 	// CIServiceGetWorkflowProcedure is the fully-qualified name of the CIService's GetWorkflow RPC.
 	CIServiceGetWorkflowProcedure = "/depot.ci.v1.CIService/GetWorkflow"
+	// CIServiceGetJobProcedure is the fully-qualified name of the CIService's GetJob RPC.
+	CIServiceGetJobProcedure = "/depot.ci.v1.CIService/GetJob"
 	// CIServiceGetFailureDiagnosisProcedure is the fully-qualified name of the CIService's
 	// GetFailureDiagnosis RPC.
 	CIServiceGetFailureDiagnosisProcedure = "/depot.ci.v1.CIService/GetFailureDiagnosis"
@@ -128,6 +130,8 @@ type CIServiceClient interface {
 	GetRunStatus(context.Context, *connect.Request[v1.GetRunStatusRequest]) (*connect.Response[v1.GetRunStatusResponse], error)
 	// GetWorkflow returns curated workflow, run, execution, job, and attempt metadata for single-workflow inspection
 	GetWorkflow(context.Context, *connect.Request[v1.GetWorkflowRequest]) (*connect.Response[v1.GetWorkflowResponse], error)
+	// GetJob returns one job, its runner configuration and its attempts, with the machine each attempt ran on
+	GetJob(context.Context, *connect.Request[v1.GetJobRequest]) (*connect.Response[v1.GetJobResponse], error)
 	// GetFailureDiagnosis returns a bounded deterministic failure diagnosis for a run, workflow, job, or attempt.
 	GetFailureDiagnosis(context.Context, *connect.Request[v1.GetFailureDiagnosisRequest]) (*connect.Response[v1.GetFailureDiagnosisResponse], error)
 	// GetJobAttemptMetrics returns CPU and memory metrics for one concrete job attempt
@@ -237,6 +241,11 @@ func NewCIServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...c
 			baseURL+CIServiceGetWorkflowProcedure,
 			opts...,
 		),
+		getJob: connect.NewClient[v1.GetJobRequest, v1.GetJobResponse](
+			httpClient,
+			baseURL+CIServiceGetJobProcedure,
+			opts...,
+		),
 		getFailureDiagnosis: connect.NewClient[v1.GetFailureDiagnosisRequest, v1.GetFailureDiagnosisResponse](
 			httpClient,
 			baseURL+CIServiceGetFailureDiagnosisProcedure,
@@ -319,6 +328,7 @@ type cIServiceClient struct {
 	cancelRun              *connect.Client[v1.CancelRunRequest, v1.CancelRunResponse]
 	getRunStatus           *connect.Client[v1.GetRunStatusRequest, v1.GetRunStatusResponse]
 	getWorkflow            *connect.Client[v1.GetWorkflowRequest, v1.GetWorkflowResponse]
+	getJob                 *connect.Client[v1.GetJobRequest, v1.GetJobResponse]
 	getFailureDiagnosis    *connect.Client[v1.GetFailureDiagnosisRequest, v1.GetFailureDiagnosisResponse]
 	getJobAttemptMetrics   *connect.Client[v1.GetJobAttemptMetricsRequest, v1.GetJobAttemptMetricsResponse]
 	getJobAttemptSteps     *connect.Client[v1.GetJobAttemptStepsRequest, v1.GetJobAttemptStepsResponse]
@@ -387,6 +397,11 @@ func (c *cIServiceClient) GetRunStatus(ctx context.Context, req *connect.Request
 // GetWorkflow calls depot.ci.v1.CIService.GetWorkflow.
 func (c *cIServiceClient) GetWorkflow(ctx context.Context, req *connect.Request[v1.GetWorkflowRequest]) (*connect.Response[v1.GetWorkflowResponse], error) {
 	return c.getWorkflow.CallUnary(ctx, req)
+}
+
+// GetJob calls depot.ci.v1.CIService.GetJob.
+func (c *cIServiceClient) GetJob(ctx context.Context, req *connect.Request[v1.GetJobRequest]) (*connect.Response[v1.GetJobResponse], error) {
+	return c.getJob.CallUnary(ctx, req)
 }
 
 // GetFailureDiagnosis calls depot.ci.v1.CIService.GetFailureDiagnosis.
@@ -478,6 +493,8 @@ type CIServiceHandler interface {
 	GetRunStatus(context.Context, *connect.Request[v1.GetRunStatusRequest]) (*connect.Response[v1.GetRunStatusResponse], error)
 	// GetWorkflow returns curated workflow, run, execution, job, and attempt metadata for single-workflow inspection
 	GetWorkflow(context.Context, *connect.Request[v1.GetWorkflowRequest]) (*connect.Response[v1.GetWorkflowResponse], error)
+	// GetJob returns one job, its runner configuration and its attempts, with the machine each attempt ran on
+	GetJob(context.Context, *connect.Request[v1.GetJobRequest]) (*connect.Response[v1.GetJobResponse], error)
 	// GetFailureDiagnosis returns a bounded deterministic failure diagnosis for a run, workflow, job, or attempt.
 	GetFailureDiagnosis(context.Context, *connect.Request[v1.GetFailureDiagnosisRequest]) (*connect.Response[v1.GetFailureDiagnosisResponse], error)
 	// GetJobAttemptMetrics returns CPU and memory metrics for one concrete job attempt
@@ -583,6 +600,11 @@ func NewCIServiceHandler(svc CIServiceHandler, opts ...connect.HandlerOption) (s
 		svc.GetWorkflow,
 		opts...,
 	)
+	cIServiceGetJobHandler := connect.NewUnaryHandler(
+		CIServiceGetJobProcedure,
+		svc.GetJob,
+		opts...,
+	)
 	cIServiceGetFailureDiagnosisHandler := connect.NewUnaryHandler(
 		CIServiceGetFailureDiagnosisProcedure,
 		svc.GetFailureDiagnosis,
@@ -673,6 +695,8 @@ func NewCIServiceHandler(svc CIServiceHandler, opts ...connect.HandlerOption) (s
 			cIServiceGetRunStatusHandler.ServeHTTP(w, r)
 		case CIServiceGetWorkflowProcedure:
 			cIServiceGetWorkflowHandler.ServeHTTP(w, r)
+		case CIServiceGetJobProcedure:
+			cIServiceGetJobHandler.ServeHTTP(w, r)
 		case CIServiceGetFailureDiagnosisProcedure:
 			cIServiceGetFailureDiagnosisHandler.ServeHTTP(w, r)
 		case CIServiceGetJobAttemptMetricsProcedure:
@@ -750,6 +774,10 @@ func (UnimplementedCIServiceHandler) GetRunStatus(context.Context, *connect.Requ
 
 func (UnimplementedCIServiceHandler) GetWorkflow(context.Context, *connect.Request[v1.GetWorkflowRequest]) (*connect.Response[v1.GetWorkflowResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.ci.v1.CIService.GetWorkflow is not implemented"))
+}
+
+func (UnimplementedCIServiceHandler) GetJob(context.Context, *connect.Request[v1.GetJobRequest]) (*connect.Response[v1.GetJobResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.ci.v1.CIService.GetJob is not implemented"))
 }
 
 func (UnimplementedCIServiceHandler) GetFailureDiagnosis(context.Context, *connect.Request[v1.GetFailureDiagnosisRequest]) (*connect.Response[v1.GetFailureDiagnosisResponse], error) {
