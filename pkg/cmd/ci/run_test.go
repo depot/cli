@@ -385,7 +385,10 @@ func TestDetectPatch_includesUntrackedFilesAndKeepsIndex(t *testing.T) {
 	indexBefore := run(t, clone, "git", "ls-files", "--stage")
 	statusBefore := run(t, clone, "git", "status", "--porcelain")
 
-	patch := detectPatch(clone)
+	patch, err := detectPatch(clone)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if patch == nil {
 		t.Fatal("expected a patch")
 	}
@@ -409,7 +412,7 @@ func TestDetectPatch_includesUntrackedFilesAndKeepsIndex(t *testing.T) {
 	}
 }
 
-func TestRunGitWithPathspecs_fallsBackWithoutPathspecFromFile(t *testing.T) {
+func TestWriteIntentToAddIndex_fallsBackWithoutPathspecFromFile(t *testing.T) {
 	realGit, err := exec.LookPath("git")
 	if err != nil {
 		t.Fatal(err)
@@ -430,11 +433,14 @@ exec %q "$@"
 	}
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	if err := runGitWithPathspecs(clone, []string{"new [1].txt"}, "add", "--intent-to-add"); err != nil {
-		t.Fatalf("add: %v", err)
+	indexFile, err := writeIntentToAddIndex(clone, []untrackedFile{{path: "new [1].txt"}})
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer os.Remove(indexFile)
+	t.Setenv("GIT_INDEX_FILE", indexFile)
 	if got := run(t, clone, realGit, "ls-files", "--", "new [1].txt"); got != "new [1].txt" {
-		t.Fatalf("expected the file in the index, got %q", got)
+		t.Fatalf("expected the file in the index copy, got %q", got)
 	}
 }
 
@@ -447,8 +453,8 @@ func TestDetectPatch_keepsStagedRemovalOfFileLeftOnDisk(t *testing.T) {
 	indexBefore := run(t, clone, "git", "ls-files", "--stage")
 	statusBefore := run(t, clone, "git", "status", "--porcelain")
 
-	if patch := detectPatch(clone); patch == nil {
-		t.Fatal("expected a patch")
+	if patch, err := detectPatch(clone); err != nil || patch == nil {
+		t.Fatalf("expected a patch, got %v, %v", patch, err)
 	}
 
 	if got := run(t, clone, "git", "ls-files", "--stage"); got != indexBefore {
@@ -456,6 +462,24 @@ func TestDetectPatch_keepsStagedRemovalOfFileLeftOnDisk(t *testing.T) {
 	}
 	if got := run(t, clone, "git", "status", "--porcelain"); got != statusBefore {
 		t.Errorf("git status changed:\nbefore:\n%s\nafter:\n%s", statusBefore, got)
+	}
+}
+
+func TestDetectPatch_untrackedFilesOverLimitFailBeforeDiff(t *testing.T) {
+	limit := maxWorkspacePatchBytes
+	maxWorkspacePatchBytes = 10
+	t.Cleanup(func() { maxWorkspacePatchBytes = limit })
+
+	bare := initBareRemote(t)
+	clone := cloneRepo(t, bare)
+	writeFile(t, filepath.Join(clone, "dataset.bin"), strings.Repeat("x", 11))
+
+	patch, err := detectPatch(clone)
+	if err == nil {
+		t.Fatalf("expected an error, got patch %v", patch)
+	}
+	if !strings.Contains(err.Error(), "dataset.bin (11B)") {
+		t.Errorf("error does not name the untracked file: %v", err)
 	}
 }
 
@@ -488,7 +512,10 @@ func TestDetectPatch_noChanges(t *testing.T) {
 	bare := initBareRemote(t)
 	clone := cloneRepo(t, bare)
 
-	patch := detectPatch(clone)
+	patch, err := detectPatch(clone)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if patch != nil {
 		t.Fatalf("expected nil patch when no changes, got %+v", patch)
 	}

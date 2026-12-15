@@ -174,7 +174,10 @@ Use --forge depot to run a Depot Code repository.`,
 			}
 
 			// Detect local changes as a patch
-			patch := detectPatch(workflowDir)
+			patch, err := detectPatch(workflowDir)
+			if err != nil {
+				return err
+			}
 
 			var workspacePatchKey string
 			if patch != nil {
@@ -447,11 +450,11 @@ func findMergeBase(workflowDir string) (baseBranch string, mergeBase string, err
 	return defaultBranch, strings.TrimSpace(string(mergeBaseOut)), nil
 }
 
-func detectPatch(workflowDir string) *patchInfo {
+func detectPatch(workflowDir string) (*patchInfo, error) {
 	baseBranch, mergeBase, err := findMergeBase(workflowDir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: could not determine merge base, skipping patch: %v\n", err)
-		return nil
+		return nil, nil
 	}
 
 	repoRoot := resolveRepoRoot(workflowDir)
@@ -459,30 +462,36 @@ func detectPatch(workflowDir string) *patchInfo {
 		repoRoot = workflowDir
 	}
 
-	// git diff shows only files in the index. Mark untracked files as
-	// intent-to-add for the diff, then remove them from the index again.
 	untrackedFiles := findUntrackedFiles(repoRoot)
-	untrackedPaths := make([]string, len(untrackedFiles))
-	for i, file := range untrackedFiles {
-		untrackedPaths[i] = file.path
+	var untrackedBytes int64
+	for _, file := range untrackedFiles {
+		untrackedBytes += file.size
 	}
-	if len(untrackedPaths) > 0 {
-		if err := runGitWithPathspecs(repoRoot, untrackedPaths, "add", "--intent-to-add"); err != nil {
+	if untrackedBytes > maxWorkspacePatchBytes {
+		return nil, fmt.Errorf("cannot upload workspace patch: its untracked files are %s, more than the %s limit%s",
+			units.BytesSize(float64(untrackedBytes)), units.BytesSize(float64(maxWorkspacePatchBytes)), largestUntrackedFilesHint(untrackedFiles))
+	}
+
+	diff := exec.Command("git", "-C", workflowDir, "diff", "--binary", "--no-ext-diff", mergeBase)
+	if len(untrackedFiles) > 0 {
+		indexFile, err := writeIntentToAddIndex(repoRoot, untrackedFiles)
+		if err != nil {
 			fmt.Fprintf(os.Stderr, "Warning: failed to add untracked files to the patch: %v\n", err)
 			untrackedFiles = nil
 		} else {
-			defer removeIntentToAdd(repoRoot, untrackedPaths)
+			defer os.Remove(indexFile)
+			diff.Env = append(os.Environ(), "GIT_INDEX_FILE="+indexFile)
 		}
 	}
 
-	diffOut, err := exec.Command("git", "-C", workflowDir, "diff", "--binary", "--no-ext-diff", mergeBase).Output()
+	diffOut, err := diff.Output()
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 
 	content := string(diffOut)
 	if strings.TrimSpace(content) == "" {
-		return nil
+		return nil, nil
 	}
 
 	printUntrackedFiles(untrackedFiles)
@@ -492,36 +501,65 @@ func detectPatch(workflowDir string) *patchInfo {
 		mergeBase:      mergeBase,
 		content:        content,
 		untrackedFiles: untrackedFiles,
-	}
+	}, nil
 }
 
-// removeIntentToAdd removes the entries that detectPatch added from the index.
-// git reset would restore a HEAD entry for a file the user removed from the
-// index with git rm --cached, so the entries are removed instead.
-func removeIntentToAdd(repoRoot string, paths []string) {
-	cmd := exec.Command("git", "-C", repoRoot, "update-index", "--force-remove", "-z", "--stdin")
-	cmd.Stdin = strings.NewReader(strings.Join(paths, "\x00"))
-	if err := cmd.Run(); err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: failed to remove untracked files from the git index; run 'git reset' to remove them: %v\n", err)
+// writeIntentToAddIndex writes a copy of the git index in which the untracked
+// files are marked intent-to-add, so that git diff shows them. The user's own
+// index does not change, even when the command is interrupted.
+func writeIntentToAddIndex(repoRoot string, files []untrackedFile) (string, error) {
+	out, err := exec.Command("git", "-C", repoRoot, "rev-parse", "--git-path", "index").Output()
+	if err != nil {
+		return "", fmt.Errorf("find the git index: %w", err)
 	}
+	indexPath := strings.TrimSpace(string(out))
+	if !filepath.IsAbs(indexPath) {
+		indexPath = filepath.Join(repoRoot, indexPath)
+	}
+	index, err := os.ReadFile(indexPath)
+	if err != nil {
+		return "", err
+	}
+
+	indexFile, err := os.CreateTemp("", "depot-ci-index-")
+	if err != nil {
+		return "", err
+	}
+	_, err = indexFile.Write(index)
+	if closeErr := indexFile.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		paths := make([]string, len(files))
+		for i, file := range files {
+			paths[i] = file.path
+		}
+		err = runGitWithPathspecs(repoRoot, indexFile.Name(), paths, "-c", "core.splitIndex=false", "add", "--intent-to-add")
+	}
+	if err != nil {
+		os.Remove(indexFile.Name())
+		return "", err
+	}
+	return indexFile.Name(), nil
 }
 
-// runGitWithPathspecs runs a git command on literal paths, given on standard
-// input so that a long list cannot exceed the argument size limit. Git before
-// 2.25 has no --pathspec-from-file and exits with status 129, so the paths are
-// then given as arguments.
-func runGitWithPathspecs(repoRoot string, paths []string, args ...string) error {
+// runGitWithPathspecs runs a git command with the given index file on literal
+// paths, given on standard input so that a long list cannot exceed the argument
+// size limit. Git before 2.25 has no --pathspec-from-file and exits with status
+// 129, so the paths are then given as arguments.
+func runGitWithPathspecs(repoRoot, indexFile string, paths []string, args ...string) error {
 	gitArgs := slices.Concat([]string{"-C", repoRoot}, args)
+	env := append(os.Environ(), "GIT_LITERAL_PATHSPECS=1", "GIT_INDEX_FILE="+indexFile)
 
 	cmd := exec.Command("git", slices.Concat(gitArgs, []string{"--pathspec-from-file=-", "--pathspec-file-nul"})...)
-	cmd.Env = append(os.Environ(), "GIT_LITERAL_PATHSPECS=1")
+	cmd.Env = env
 	cmd.Stdin = strings.NewReader(strings.Join(paths, "\x00"))
 	err := cmd.Run()
 
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) && exitErr.ExitCode() == 129 {
 		cmd = exec.Command("git", slices.Concat(gitArgs, []string{"--"}, paths)...)
-		cmd.Env = append(os.Environ(), "GIT_LITERAL_PATHSPECS=1")
+		cmd.Env = env
 		return cmd.Run()
 	}
 	return err
