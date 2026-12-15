@@ -49,7 +49,8 @@ func readAppFile(path string) (*appFile, error) {
 		if errors.Is(err, io.EOF) {
 			return nil, fmt.Errorf("%s is empty", path)
 		}
-		return nil, fmt.Errorf("%s: %w", path, err)
+		// yaml names the Go type a key is missing from, which tells the reader nothing.
+		return nil, fmt.Errorf("%s: %s", path, strings.ReplaceAll(err.Error(), " in type code.appFile", ""))
 	}
 	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("%s: an app file holds one YAML document", path)
