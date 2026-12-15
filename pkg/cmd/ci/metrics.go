@@ -399,7 +399,7 @@ func printAttemptSummaryFields(attempt *civ1.CIMetricsAttemptContext, availabili
 	}
 	// Zero is printed too: it means the machine reported and saw none, which unset does not.
 	if stats.OomKillCount != nil {
-		fmt.Printf("    Killed for lack of memory: %d processes seen\n", stats.GetOomKillCount())
+		fmt.Printf("    Kills for lack of memory seen: %d\n", stats.GetOomKillCount())
 	}
 	if metricsCommand != "" && attempt.GetAttemptId() != "" {
 		fmt.Printf("    Metrics: %s\n", metricsCommand)

@@ -467,10 +467,10 @@ func TestMetricsShowsKillsForLackOfMemoryOnlyWhenReported(t *testing.T) {
 	if out := run(nil, "--output", "json"); strings.Contains(out, "oom_kill_count") {
 		t.Fatalf("JSON output must omit an unreported count:\n%s", out)
 	}
-	if out := run(&two); !strings.Contains(out, "Killed for lack of memory: 2 processes seen") {
+	if out := run(&two); !strings.Contains(out, "Kills for lack of memory seen: 2") {
 		t.Fatalf("text output missing the count:\n%s", out)
 	}
-	if out := run(nil); strings.Contains(out, "Killed for lack of memory") {
+	if out := run(nil); strings.Contains(out, "Kills for lack of memory") {
 		t.Fatalf("text output must say nothing when unreported:\n%s", out)
 	}
 }
