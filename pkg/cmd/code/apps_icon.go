@@ -48,7 +48,7 @@ func readAppIcon(path string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("icon %s is not a PNG, JPEG or WebP image", path)
 	}
-	if config.Width*config.Height > maxAppIconPixels {
+	if int64(config.Width)*int64(config.Height) > maxAppIconPixels {
 		return nil, fmt.Errorf("icon %s is %d by %d pixels; the largest icon is 16 million pixels", path, config.Width, config.Height)
 	}
 	source, _, err := image.Decode(bytes.NewReader(raw))

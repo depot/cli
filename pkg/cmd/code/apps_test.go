@@ -362,7 +362,7 @@ func TestAppsDeleteAsksFirstAndSaysWhyAnInstalledAppStays(t *testing.T) {
 	if err != nil || !strings.Contains(out, "Deleted app title-check in organization test-org") || len(service.deleted) != 1 {
 		t.Errorf("typing the ID should delete: %v\n%s", err, out)
 	}
-	if _, err = run("", "delete", "title-check", "--yes"); err == nil || !strings.Contains(err.Error(), "has no app title-check") {
+	if _, err = run("", "delete", "title-check", "--yes"); err == nil || !strings.Contains(err.Error(), "has no app title-check") || strings.Contains(err.Error(), "apps register") {
 		t.Errorf("a deleted app should read as not found, got %v", err)
 	}
 

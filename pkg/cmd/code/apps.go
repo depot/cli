@@ -113,22 +113,27 @@ func (o *readOptions) owner(cmd *cobra.Command) error {
 	return o.authenticate(cmd)
 }
 
-// appRefusal says what the API's refusal means for an owner at a terminal.
-func appRefusal(err error, org, id string, registering bool) error {
+// appRefusal says what the API's refusal of register, update or delete means for an owner at a terminal.
+func appRefusal(err error, org, id, verb string) error {
 	switch connect.CodeOf(err) {
 	case connect.CodeUnauthenticated:
 		return fmt.Errorf("%w\nApp registration takes a personal credential only: run `depot login`, or pass --token or set DEPOT_TOKEN to a personal API token. Organization tokens and CI tokens are refused", err)
 	case connect.CodePermissionDenied:
-		return fmt.Errorf("%w\nOnly an owner of organization %s can register or change its apps", err, org)
+		return fmt.Errorf("%w\nOnly an owner of organization %s can register, change or delete its apps", err, org)
 	case connect.CodeAlreadyExists:
 		return fmt.Errorf("%w\nThe app ID %s is taken. To change an app this organization registered, run `depot code apps update`", err, id)
 	case connect.CodeNotFound:
-		if registering {
+		switch verb {
+		case "register":
 			return fmt.Errorf("%w\nApps are not available to organization %s", err, org)
+		case "update":
+			return fmt.Errorf("%w\nOrganization %s has no app %s, or apps are not available to it. To register the app, run `depot code apps register`", err, org, id)
 		}
-		return fmt.Errorf("%w\nOrganization %s has no app %s, or apps are not available to it. To register the app, run `depot code apps register`", err, org, id)
+		return fmt.Errorf("%w\nOrganization %s has no app %s, or apps are not available to it. Nothing was deleted", err, org, id)
 	case connect.CodeInvalidArgument:
-		return fmt.Errorf("%w\nCheck the file: every URL is a public https URL, each permission and event is one the API offers, and each event has its permission", err)
+		if verb != "delete" {
+			return fmt.Errorf("%w\nCheck the file: every URL is a public https URL, each permission and event is one the API offers, and each event has its permission", err)
+		}
 	}
 	return err
 }
@@ -181,7 +186,7 @@ accept the app's permissions.`,
 				SetupUrl: app.SetupURL, WebhookUrl: app.WebhookURL, Permissions: app.Permissions, Events: app.Events, Icon: app.icon,
 			}), o.token))
 			if err != nil {
-				return appRefusal(err, o.org, app.ID, true)
+				return appRefusal(err, o.org, app.ID, "register")
 			}
 			install, _ := appLinks(app.ID)
 			out := cmd.OutOrStdout()
@@ -245,7 +250,7 @@ and are not printed.`,
 				before = read.Msg
 			}
 			if err != nil && !api.Unserved(err) {
-				return appRefusal(err, o.org, app.ID, false)
+				return appRefusal(err, o.org, app.ID, "update")
 			}
 			details := &apps.UpdateAppRequest{OrgId: o.org, AppId: app.ID, Name: app.Name, Website: app.Website, Visibility: app.Visibility}
 			if app.Icon != nil {
@@ -255,13 +260,13 @@ and are not printed.`,
 				}
 			}
 			if _, err := client.UpdateApp(ctx, api.WithAuthentication(connect.NewRequest(details), o.token)); err != nil {
-				return appRefusal(err, o.org, app.ID, false)
+				return appRefusal(err, o.org, app.ID, "update")
 			}
 			changed, err := client.UpdateAppManifest(ctx, api.WithAuthentication(connect.NewRequest(&apps.UpdateAppManifestRequest{
 				OrgId: o.org, AppId: app.ID, Permissions: app.Permissions, Events: app.Events, SetupUrl: app.SetupURL, WebhookUrl: app.WebhookURL,
 			}), o.token))
 			if err != nil {
-				return fmt.Errorf("the name, website, visibility and icon were saved, but the permissions, events and URLs were not: %w", appRefusal(err, o.org, app.ID, false))
+				return fmt.Errorf("the name, website, visibility and icon were saved, but the permissions, events and URLs were not: %w", appRefusal(err, o.org, app.ID, "update"))
 			}
 			version := changed.Msg.GetManifestVersion()
 			result := struct {
@@ -332,7 +337,7 @@ Organization tokens and CI tokens are refused.`,
 				return fmt.Errorf("this Depot API can't delete an app yet; delete it under Your apps in the Depot dashboard: %w", err)
 			}
 			if err != nil {
-				return appRefusal(err, o.org, id, false)
+				return appRefusal(err, o.org, id, "delete")
 			}
 			if !yes {
 				fmt.Fprintf(cmd.ErrOrStderr(), "Delete app %s (%s, %s) in organization %s? This is permanent, and the app ID can't be registered again.\nType the app ID to confirm: ", read.Msg.GetName(), id, read.Msg.GetVisibility(), o.org)
@@ -346,7 +351,7 @@ Organization tokens and CI tokens are refused.`,
 					_, page := appLinks(id)
 					return fmt.Errorf("%w\nApp %s was not deleted. An owner of each organization that installed it uninstalls it on the app's page, then you can delete it: %s\nAn uninstall finishes after Depot notifies the app, which can take a while", err, id, page)
 				}
-				return appRefusal(err, o.org, id, false)
+				return appRefusal(err, o.org, id, "delete")
 			}
 			out := cmd.OutOrStdout()
 			if o.output == "json" {
