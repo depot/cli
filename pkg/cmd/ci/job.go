@@ -63,6 +63,9 @@ func NewCmdJob() *cobra.Command {
 			fmt.Fprintf(out, "Workflow: %s\n", stepDisplayText(resp.WorkflowPath))
 			fmt.Fprintf(out, "Status:   %s\n", stepDisplayText(strings.TrimSpace(resp.JobStatus+" "+resp.JobConclusion)))
 			fmt.Fprintf(out, "Runs on:  %s\n", stepDisplayText(jobRunsOnText(resp.RunsOn)))
+			if resp.JobErrorMessage != "" {
+				fmt.Fprintf(out, "Error:    %s\n", stepDisplayText(resp.JobErrorMessage))
+			}
 			if len(resp.Attempts) == 0 {
 				_, err = fmt.Fprintln(out, "No attempts yet.")
 				return err
@@ -99,6 +102,12 @@ func jobRunsOnText(runsOn *civ1.JobDetailRunsOn) string {
 	}
 	if runsOn.Size != "" {
 		parts = append(parts, "size "+runsOn.Size)
+	}
+	if runsOn.Cpus > 0 {
+		parts = append(parts, fmt.Sprintf("%d CPUs", runsOn.Cpus))
+	}
+	if runsOn.MemoryGb > 0 {
+		parts = append(parts, fmt.Sprintf("%d GB", runsOn.MemoryGb))
 	}
 	return strings.Join(parts, ", ")
 }

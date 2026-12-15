@@ -105,6 +105,21 @@ func TestJobTextShowsEachAttemptsRunnerAndDashesForUnknown(t *testing.T) {
 	}
 }
 
+func TestJobTextShowsARequestedSizeAndAJobErrorWithNoAttempts(t *testing.T) {
+	out, err := runJob(t, &civ1.GetJobResponse{
+		JobId: "job-a", JobStatus: "failed", JobErrorMessage: "base image was not found",
+		RunsOn: &civ1.JobDetailRunsOn{Image: "registry.example/app:1", Cpus: 8, MemoryGb: 32},
+	}, "job-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Runs on:  image registry.example/app:1, 8 CPUs, 32 GB", "Error:    base image was not found", "No attempts yet."} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
+		}
+	}
+}
+
 func TestJobRequiresOneJobID(t *testing.T) {
 	if _, err := runJob(t, jobFixture()); err == nil || !strings.Contains(err.Error(), "job ID is required") {
 		t.Fatalf("expected a missing job ID error, got %v", err)
