@@ -436,11 +436,26 @@ exec %q "$@"
 	if got := run(t, clone, realGit, "ls-files", "--", "new [1].txt"); got != "new [1].txt" {
 		t.Fatalf("expected the file in the index, got %q", got)
 	}
-	if err := runGitWithPathspecs(clone, []string{"new [1].txt"}, "reset", "--quiet"); err != nil {
-		t.Fatalf("reset: %v", err)
+}
+
+func TestDetectPatch_keepsStagedRemovalOfFileLeftOnDisk(t *testing.T) {
+	bare := initBareRemote(t)
+	clone := cloneRepo(t, bare)
+
+	run(t, clone, "git", "rm", "--cached", "--quiet", "README.md")
+	writeFile(t, filepath.Join(clone, "new.txt"), "new")
+	indexBefore := run(t, clone, "git", "ls-files", "--stage")
+	statusBefore := run(t, clone, "git", "status", "--porcelain")
+
+	if patch := detectPatch(clone); patch == nil {
+		t.Fatal("expected a patch")
 	}
-	if got := run(t, clone, realGit, "ls-files", "--", "new [1].txt"); got != "" {
-		t.Fatalf("expected the file out of the index, got %q", got)
+
+	if got := run(t, clone, "git", "ls-files", "--stage"); got != indexBefore {
+		t.Errorf("index changed:\nbefore:\n%s\nafter:\n%s", indexBefore, got)
+	}
+	if got := run(t, clone, "git", "status", "--porcelain"); got != statusBefore {
+		t.Errorf("git status changed:\nbefore:\n%s\nafter:\n%s", statusBefore, got)
 	}
 }
 

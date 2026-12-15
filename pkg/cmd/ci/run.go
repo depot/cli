@@ -331,7 +331,7 @@ func resolveHEADRef(workflowDir string) string {
 
 // maxWorkspacePatchBytes is the largest object the Depot Cache accepts in one
 // upload part, which is how UploadCacheEntry sends the patch.
-var maxWorkspacePatchBytes = 5 << 30
+var maxWorkspacePatchBytes int64 = 5 << 30
 
 const listedUntrackedFilesLimit = 20
 
@@ -356,7 +356,7 @@ func validateWorkspacePatch(patch *patchInfo) error {
 	if patch.mergeBase == "" {
 		return fmt.Errorf("cannot upload workspace patch: empty merge base")
 	}
-	if len(patch.content) > maxWorkspacePatchBytes {
+	if int64(len(patch.content)) > maxWorkspacePatchBytes {
 		return fmt.Errorf("cannot upload workspace patch: it is %s, more than the %s limit%s",
 			units.BytesSize(float64(len(patch.content))), units.BytesSize(float64(maxWorkspacePatchBytes)), largestUntrackedFilesHint(patch.untrackedFiles))
 	}
@@ -471,7 +471,7 @@ func detectPatch(workflowDir string) *patchInfo {
 			fmt.Fprintf(os.Stderr, "Warning: failed to add untracked files to the patch: %v\n", err)
 			untrackedFiles = nil
 		} else {
-			defer resetIntentToAdd(repoRoot, untrackedPaths)
+			defer removeIntentToAdd(repoRoot, untrackedPaths)
 		}
 	}
 
@@ -495,8 +495,13 @@ func detectPatch(workflowDir string) *patchInfo {
 	}
 }
 
-func resetIntentToAdd(repoRoot string, paths []string) {
-	if err := runGitWithPathspecs(repoRoot, paths, "reset", "--quiet"); err != nil {
+// removeIntentToAdd removes the entries that detectPatch added from the index.
+// git reset would restore a HEAD entry for a file the user removed from the
+// index with git rm --cached, so the entries are removed instead.
+func removeIntentToAdd(repoRoot string, paths []string) {
+	cmd := exec.Command("git", "-C", repoRoot, "update-index", "--force-remove", "-z", "--stdin")
+	cmd.Stdin = strings.NewReader(strings.Join(paths, "\x00"))
+	if err := cmd.Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: failed to remove untracked files from the git index; run 'git reset' to remove them: %v\n", err)
 	}
 }
