@@ -283,17 +283,17 @@ and are not printed.`,
 				encoder.SetIndent("", "  ")
 				return encoder.Encode(result)
 			}
-			fmt.Fprintf(out, "Updated app %s in organization %s\n", app.ID, o.org)
+			text := fmt.Sprintf("Updated app %s in organization %s\n", app.ID, o.org)
 			switch {
 			case before == nil:
-				fmt.Fprintf(out, "Manifest version: %d\nIf this added a permission or changed a URL, each installation keeps what its owner accepted until an owner of its organization accepts the change: %s\n", version, result.AppURL)
+				text += fmt.Sprintf("Manifest version: %d\nIf this added a permission or changed a URL, each installation keeps what its owner accepted until an owner of its organization accepts the change: %s\n", version, result.AppURL)
 			case !*result.ConsentRequired:
-				fmt.Fprintf(out, "Manifest version: %d (unchanged). No installation needs to accept anything.\n", version)
+				text += fmt.Sprintf("Manifest version: %d (unchanged). No installation needs to accept anything.\n", version)
 			default:
-				fmt.Fprintf(out, "Manifest version: %d -> %d. A permission was added or a URL changed.\n", *result.PreviousVersion, version)
-				fmt.Fprintf(out, "Each installation keeps what its owner accepted until an owner of its organization accepts the change. An owner accepts it on the app's page: %s\n", result.AppURL)
+				text += fmt.Sprintf("Manifest version: %d -> %d. A permission was added or a URL changed.\nEach installation keeps what its owner accepted until an owner of its organization accepts the change. An owner accepts it on the app's page: %s\n", *result.PreviousVersion, version, result.AppURL)
 			}
-			return nil
+			_, err = io.WriteString(out, text)
+			return err
 		},
 	}
 	o.flags(cmd)
