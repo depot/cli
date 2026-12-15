@@ -830,6 +830,8 @@ message CIMetricsStats {
   string observed_finished_at = 9;
   optional uint64 peak_memory_usage_bytes = 10;
   optional double average_memory_usage_bytes = 11;
+  // oom_kill_count is the number of processes the machine's kernel was seen to kill for lack of memory; unset when not reported
+  optional uint32 oom_kill_count = 12;
 }
 
 enum CIMetricsAvailabilityCode {

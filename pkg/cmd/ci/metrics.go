@@ -195,6 +195,7 @@ type statsJSON struct {
 	ObservedFinishedAt       string   `json:"observed_finished_at"`
 	PeakMemoryUsageBytes     *uint64  `json:"peak_memory_usage_bytes,omitempty"`
 	AverageMemoryUsageBytes  *float64 `json:"average_memory_usage_bytes,omitempty"`
+	OomKillCount             *uint32  `json:"oom_kill_count,omitempty"`
 }
 
 type capJSON struct {
@@ -326,6 +327,7 @@ func metricStatsJSON(stats *civ1.CIMetricsStats) statsJSON {
 		ObservedFinishedAt:       stats.GetObservedFinishedAt(),
 		PeakMemoryUsageBytes:     stats.PeakMemoryUsageBytes,
 		AverageMemoryUsageBytes:  stats.AverageMemoryUsageBytes,
+		OomKillCount:             stats.OomKillCount,
 	}
 }
 
@@ -394,6 +396,10 @@ func printAttemptSummaryFields(attempt *civ1.CIMetricsAttemptContext, availabili
 	}
 	if stats.PeakMemoryUtilization != nil || stats.AverageMemoryUtilization != nil {
 		fmt.Printf("    Memory: peak %s, avg %s (%d samples)\n", formatMetricRatio(stats.PeakMemoryUtilization), formatMetricRatio(stats.AverageMemoryUtilization), stats.GetMemorySampleCount())
+	}
+	// Zero is printed too: it means the machine reported and saw none, which unset does not.
+	if stats.OomKillCount != nil {
+		fmt.Printf("    Kills for lack of memory seen: %d\n", stats.GetOomKillCount())
 	}
 	if metricsCommand != "" && attempt.GetAttemptId() != "" {
 		fmt.Printf("    Metrics: %s\n", metricsCommand)

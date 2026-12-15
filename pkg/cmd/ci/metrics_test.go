@@ -433,3 +433,44 @@ func metricsCap() *civ1.CIMetricsCapMetadata {
 func float64Ptr(value float64) *float64 {
 	return &value
 }
+
+func TestMetricsShowsKillsForLackOfMemoryOnlyWhenReported(t *testing.T) {
+	originalGetAttemptMetrics := ciGetJobAttemptMetrics
+	t.Cleanup(func() { ciGetJobAttemptMetrics = originalGetAttemptMetrics })
+
+	run := func(count *uint32, args ...string) string {
+		t.Helper()
+		ciGetJobAttemptMetrics = func(ctx context.Context, token, orgID, attemptID string) (*civ1.GetJobAttemptMetricsResponse, error) {
+			response := attemptMetricsResponse()
+			response.Attempt.Stats.OomKillCount = count
+			return response, nil
+		}
+		cmd := NewCmdMetrics()
+		cmd.SetArgs(append([]string{"--org", "org-123", "--token", "token-123", "att-1"}, args...))
+		cmd.SetOut(io.Discard)
+		cmd.SetErr(io.Discard)
+		stdout, err := captureStdout(t, cmd.Execute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stdout
+	}
+	zero, two := uint32(0), uint32(2)
+
+	// A reported zero is shown; a count the machine never reported is absent, not zero.
+	if out := run(&two, "--output", "json"); !strings.Contains(out, `"oom_kill_count": 2`) {
+		t.Fatalf("JSON output missing the count:\n%s", out)
+	}
+	if out := run(&zero, "--output", "json"); !strings.Contains(out, `"oom_kill_count": 0`) {
+		t.Fatalf("JSON output must keep a reported zero:\n%s", out)
+	}
+	if out := run(nil, "--output", "json"); strings.Contains(out, "oom_kill_count") {
+		t.Fatalf("JSON output must omit an unreported count:\n%s", out)
+	}
+	if out := run(&two); !strings.Contains(out, "Kills for lack of memory seen: 2") {
+		t.Fatalf("text output missing the count:\n%s", out)
+	}
+	if out := run(nil); strings.Contains(out, "Kills for lack of memory") {
+		t.Fatalf("text output must say nothing when unreported:\n%s", out)
+	}
+}
