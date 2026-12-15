@@ -477,6 +477,9 @@ func detectPatch(workflowDir string) (*patchInfo, error) {
 		indexDir, err := os.MkdirTemp("", "depot-ci-index-")
 		if err == nil {
 			defer os.RemoveAll(indexDir)
+			indexDir, err = filepath.Abs(indexDir)
+		}
+		if err == nil {
 			indexFile := filepath.Join(indexDir, "index")
 			err = writeIntentToAddIndex(repoRoot, indexFile, untrackedFiles)
 			diff.Env = append(os.Environ(), "GIT_INDEX_FILE="+indexFile)
@@ -521,10 +524,10 @@ func writeIntentToAddIndex(repoRoot, indexFile string, files []untrackedFile) er
 		indexPath = filepath.Join(repoRoot, indexPath)
 	}
 	index, err := os.ReadFile(indexPath)
-	if err == nil {
-		err = os.WriteFile(indexFile, index, 0600)
-	} else if errors.Is(err, os.ErrNotExist) {
+	if errors.Is(err, os.ErrNotExist) {
 		err = nil
+	} else if err == nil {
+		err = copyIndexFile(indexPath, indexFile, index)
 	}
 	if err != nil {
 		return err
@@ -535,6 +538,20 @@ func writeIntentToAddIndex(repoRoot, indexFile string, files []untrackedFile) er
 		paths[i] = file.path
 	}
 	return runGitWithPathspecs(repoRoot, indexFile, paths, "-c", "core.splitIndex=false", "add", "--intent-to-add")
+}
+
+// copyIndexFile keeps the modification time of the index in the copy. Git
+// compares file contents for entries changed in the same second as the index
+// was written, and it finds those entries by the modification time.
+func copyIndexFile(indexPath, indexFile string, index []byte) error {
+	info, err := os.Stat(indexPath)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(indexFile, index, 0600); err != nil {
+		return err
+	}
+	return os.Chtimes(indexFile, info.ModTime(), info.ModTime())
 }
 
 // runGitWithPathspecs runs a git command with the given index file on literal
