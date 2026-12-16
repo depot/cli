@@ -83,7 +83,7 @@ github.event.client_payload. For a GitHub repository, send repository_dispatch t
 			}
 
 			fmt.Printf("Sent repository_dispatch %q; run %s queued\n", eventType, resp.RunId)
-			fmt.Printf("View in Depot: https://depot.dev/orgs/%s/workflows/dispatched/%s\n", resp.OrgId, resp.RunId)
+			fmt.Printf("View in Depot: https://depot.dev/orgs/%s/workflows/%s\n", resp.OrgId, resp.RunId)
 			return nil
 		},
 	}
