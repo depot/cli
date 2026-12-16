@@ -123,6 +123,10 @@ func NewRulesetClient() codev1beta2connect.RulesetServiceClient {
 	return codev1beta2connect.NewRulesetServiceClient(getHTTPClient(getBaseURL()), getBaseURL(), WithUserAgent())
 }
 
+func NewWebhookClient() codev1beta2connect.WebhookServiceClient {
+	return codev1beta2connect.NewWebhookServiceClient(getHTTPClient(getBaseURL()), getBaseURL(), WithUserAgent())
+}
+
 func NewMergeQueueClient() codev1beta2connect.MergeQueueServiceClient {
 	return codev1beta2connect.NewMergeQueueServiceClient(getHTTPClient(getBaseURL()), getBaseURL(), WithUserAgent())
 }
