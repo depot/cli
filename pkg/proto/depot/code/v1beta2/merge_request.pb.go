@@ -4513,6 +4513,1105 @@ func (x *MergeRequestViewerPermissions) GetCanWithdrawApproval() bool {
 	return false
 }
 
+// One immutable snapshot, without its content.
+type MergeRequestArtifactVersion struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	// Increasing version number starting at 1.
+	Version uint32 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
+	// Actor who published this version, which can differ from the original creator.
+	Editor *MergeRequestActor `protobuf:"bytes,2,opt,name=editor,proto3" json:"editor,omitempty"`
+	// Publication time, in RFC 3339 format.
+	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	// Full commit OID recorded at publication. Unset for an unpinned version.
+	CommitOid *string `protobuf:"bytes,4,opt,name=commit_oid,json=commitOid,proto3,oneof" json:"commit_oid,omitempty"`
+	// Permanent link to this version.
+	Url string `protobuf:"bytes,5,opt,name=url,proto3" json:"url,omitempty"`
+}
+
+func (x *MergeRequestArtifactVersion) Reset() {
+	*x = MergeRequestArtifactVersion{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[53]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *MergeRequestArtifactVersion) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MergeRequestArtifactVersion) ProtoMessage() {}
+
+func (x *MergeRequestArtifactVersion) ProtoReflect() protoreflect.Message {
+	mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[53]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MergeRequestArtifactVersion.ProtoReflect.Descriptor instead.
+func (*MergeRequestArtifactVersion) Descriptor() ([]byte, []int) {
+	return file_depot_code_v1beta2_merge_request_proto_rawDescGZIP(), []int{53}
+}
+
+func (x *MergeRequestArtifactVersion) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *MergeRequestArtifactVersion) GetEditor() *MergeRequestActor {
+	if x != nil {
+		return x.Editor
+	}
+	return nil
+}
+
+func (x *MergeRequestArtifactVersion) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+func (x *MergeRequestArtifactVersion) GetCommitOid() string {
+	if x != nil && x.CommitOid != nil {
+		return *x.CommitOid
+	}
+	return ""
+}
+
+func (x *MergeRequestArtifactVersion) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+// A live document with one version selected for display.
+type MergeRequestArtifactSummary struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	// Unique identifier for the artifact.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Non-reusable number within the merge request.
+	Number uint32 `protobuf:"varint,2,opt,name=number,proto3" json:"number,omitempty"`
+	// Exact name, unique among the creator's live artifacts on this merge request.
+	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	// Immutable content type. Currently only "generic" (Markdown).
+	Type string `protobuf:"bytes,4,opt,name=type,proto3" json:"type,omitempty"`
+	// Original publisher, even after another writer edits the document.
+	Creator *MergeRequestActor `protobuf:"bytes,5,opt,name=creator,proto3" json:"creator,omitempty"`
+	// Most recent version number across all commits.
+	LatestVersion uint32 `protobuf:"varint,6,opt,name=latest_version,json=latestVersion,proto3" json:"latest_version,omitempty"`
+	// Snapshot selected by the query. Use its `version` with `GetMergeRequestArtifact` to read the same content.
+	SelectedVersion *MergeRequestArtifactVersion `protobuf:"bytes,7,opt,name=selected_version,json=selectedVersion,proto3" json:"selected_version,omitempty"`
+}
+
+func (x *MergeRequestArtifactSummary) Reset() {
+	*x = MergeRequestArtifactSummary{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[54]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *MergeRequestArtifactSummary) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MergeRequestArtifactSummary) ProtoMessage() {}
+
+func (x *MergeRequestArtifactSummary) ProtoReflect() protoreflect.Message {
+	mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[54]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MergeRequestArtifactSummary.ProtoReflect.Descriptor instead.
+func (*MergeRequestArtifactSummary) Descriptor() ([]byte, []int) {
+	return file_depot_code_v1beta2_merge_request_proto_rawDescGZIP(), []int{54}
+}
+
+func (x *MergeRequestArtifactSummary) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *MergeRequestArtifactSummary) GetNumber() uint32 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
+func (x *MergeRequestArtifactSummary) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *MergeRequestArtifactSummary) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *MergeRequestArtifactSummary) GetCreator() *MergeRequestActor {
+	if x != nil {
+		return x.Creator
+	}
+	return nil
+}
+
+func (x *MergeRequestArtifactSummary) GetLatestVersion() uint32 {
+	if x != nil {
+		return x.LatestVersion
+	}
+	return 0
+}
+
+func (x *MergeRequestArtifactSummary) GetSelectedVersion() *MergeRequestArtifactVersion {
+	if x != nil {
+		return x.SelectedVersion
+	}
+	return nil
+}
+
+type MergeRequestArtifact struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	// Identity and version metadata for the document.
+	Summary *MergeRequestArtifactSummary `protobuf:"bytes,1,opt,name=summary,proto3" json:"summary,omitempty"`
+	// Markdown source for the selected version. Always present for "generic" documents.
+	Body *string `protobuf:"bytes,2,opt,name=body,proto3,oneof" json:"body,omitempty"`
+}
+
+func (x *MergeRequestArtifact) Reset() {
+	*x = MergeRequestArtifact{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[55]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *MergeRequestArtifact) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MergeRequestArtifact) ProtoMessage() {}
+
+func (x *MergeRequestArtifact) ProtoReflect() protoreflect.Message {
+	mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[55]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MergeRequestArtifact.ProtoReflect.Descriptor instead.
+func (*MergeRequestArtifact) Descriptor() ([]byte, []int) {
+	return file_depot_code_v1beta2_merge_request_proto_rawDescGZIP(), []int{55}
+}
+
+func (x *MergeRequestArtifact) GetSummary() *MergeRequestArtifactSummary {
+	if x != nil {
+		return x.Summary
+	}
+	return nil
+}
+
+func (x *MergeRequestArtifact) GetBody() string {
+	if x != nil && x.Body != nil {
+		return *x.Body
+	}
+	return ""
+}
+
+type CreateMergeRequestArtifactRequest struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	// Unique identifier for the repository. Returned by `GetMergeRequest`.
+	RepositoryId string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// Unique identifier for the merge request. Returned by `GetMergeRequest`.
+	MergeRequestId string `protobuf:"bytes,2,opt,name=merge_request_id,json=mergeRequestId,proto3" json:"merge_request_id,omitempty"`
+	// Exact, case-sensitive name within the caller's own artifacts.
+	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	// Only "generic" is supported. Explicit HTML and unknown types return InvalidArgument. Default: "generic".
+	Type *string `protobuf:"bytes,4,opt,name=type,proto3,oneof" json:"type,omitempty"`
+	// Required, nonempty Markdown source, up to 64 KiB and ten images.
+	Body *string `protobuf:"bytes,5,opt,name=body,proto3,oneof" json:"body,omitempty"`
+	// Full OID visible in the repository or merge request history, including the base.
+	// Leave unset to publish an unpinned version. An inaccessible commit returns NotFound.
+	CommitOid *string `protobuf:"bytes,6,opt,name=commit_oid,json=commitOid,proto3,oneof" json:"commit_oid,omitempty"`
+	// Required retry key scoped to this merge request and actor. Identical retries replay the original
+	// result before version checks. Changed input returns InvalidArgument and deleted results return NotFound.
+	RequestId string `protobuf:"bytes,7,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+}
+
+func (x *CreateMergeRequestArtifactRequest) Reset() {
+	*x = CreateMergeRequestArtifactRequest{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[56]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *CreateMergeRequestArtifactRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateMergeRequestArtifactRequest) ProtoMessage() {}
+
+func (x *CreateMergeRequestArtifactRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[56]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateMergeRequestArtifactRequest.ProtoReflect.Descriptor instead.
+func (*CreateMergeRequestArtifactRequest) Descriptor() ([]byte, []int) {
+	return file_depot_code_v1beta2_merge_request_proto_rawDescGZIP(), []int{56}
+}
+
+func (x *CreateMergeRequestArtifactRequest) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *CreateMergeRequestArtifactRequest) GetMergeRequestId() string {
+	if x != nil {
+		return x.MergeRequestId
+	}
+	return ""
+}
+
+func (x *CreateMergeRequestArtifactRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CreateMergeRequestArtifactRequest) GetType() string {
+	if x != nil && x.Type != nil {
+		return *x.Type
+	}
+	return ""
+}
+
+func (x *CreateMergeRequestArtifactRequest) GetBody() string {
+	if x != nil && x.Body != nil {
+		return *x.Body
+	}
+	return ""
+}
+
+func (x *CreateMergeRequestArtifactRequest) GetCommitOid() string {
+	if x != nil && x.CommitOid != nil {
+		return *x.CommitOid
+	}
+	return ""
+}
+
+func (x *CreateMergeRequestArtifactRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+type CreateMergeRequestArtifactResponse struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	// Published document and permanent version link.
+	Artifact *MergeRequestArtifact `protobuf:"bytes,1,opt,name=artifact,proto3" json:"artifact,omitempty"`
+}
+
+func (x *CreateMergeRequestArtifactResponse) Reset() {
+	*x = CreateMergeRequestArtifactResponse{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[57]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *CreateMergeRequestArtifactResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateMergeRequestArtifactResponse) ProtoMessage() {}
+
+func (x *CreateMergeRequestArtifactResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[57]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateMergeRequestArtifactResponse.ProtoReflect.Descriptor instead.
+func (*CreateMergeRequestArtifactResponse) Descriptor() ([]byte, []int) {
+	return file_depot_code_v1beta2_merge_request_proto_rawDescGZIP(), []int{57}
+}
+
+func (x *CreateMergeRequestArtifactResponse) GetArtifact() *MergeRequestArtifact {
+	if x != nil {
+		return x.Artifact
+	}
+	return nil
+}
+
+type UpdateMergeRequestArtifactRequest struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	// Unique identifier for the repository. Returned by `GetMergeRequest`.
+	RepositoryId string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// Unique identifier for the merge request. Returned by `GetMergeRequest`.
+	MergeRequestId string `protobuf:"bytes,2,opt,name=merge_request_id,json=mergeRequestId,proto3" json:"merge_request_id,omitempty"`
+	// Choose exactly one. A number can target another creator's artifact.
+	//
+	// Types that are assignable to Target:
+	//
+	//	*UpdateMergeRequestArtifactRequest_Number
+	//	*UpdateMergeRequestArtifactRequest_Name
+	Target isUpdateMergeRequestArtifactRequest_Target `protobuf_oneof:"target"`
+	// Must match the existing type. Leave unset to preserve it or default to "generic" on creation.
+	// Changes and unsupported types, including HTML, return InvalidArgument.
+	Type *string `protobuf:"bytes,5,opt,name=type,proto3,oneof" json:"type,omitempty"`
+	// Nonempty Markdown source, up to 64 KiB and ten images. Leave unset to keep the latest body.
+	// Required when creating a missing artifact.
+	Body *string `protobuf:"bytes,6,opt,name=body,proto3,oneof" json:"body,omitempty"`
+	// Full OID visible in the repository or merge request history, including the base.
+	// Leave unset to keep the latest association or create unpinned. An inaccessible commit returns NotFound.
+	CommitOid *string `protobuf:"bytes,7,opt,name=commit_oid,json=commitOid,proto3,oneof" json:"commit_oid,omitempty"`
+	// Remove the commit association. Combining this with `commitOid` returns InvalidArgument.
+	ClearCommit bool `protobuf:"varint,8,opt,name=clear_commit,json=clearCommit,proto3" json:"clear_commit,omitempty"`
+	// Create version 1 if the name is missing. Only valid with `name` and a complete creation payload.
+	// A missing artifact cannot satisfy `expectedVersion`.
+	AllowMissing bool `protobuf:"varint,9,opt,name=allow_missing,json=allowMissing,proto3" json:"allow_missing,omitempty"`
+	// Require this latest version before writing. Leave unset for an unconditional write.
+	// A mismatch returns Aborted. Read the latest version before retrying.
+	ExpectedVersion *uint32 `protobuf:"varint,10,opt,name=expected_version,json=expectedVersion,proto3,oneof" json:"expected_version,omitempty"`
+	// Required retry key scoped to this merge request and actor. Identical retries replay the original
+	// result before version checks. Changed input returns InvalidArgument and deleted results return NotFound.
+	RequestId string `protobuf:"bytes,11,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+}
+
+func (x *UpdateMergeRequestArtifactRequest) Reset() {
+	*x = UpdateMergeRequestArtifactRequest{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[58]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *UpdateMergeRequestArtifactRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateMergeRequestArtifactRequest) ProtoMessage() {}
+
+func (x *UpdateMergeRequestArtifactRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[58]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateMergeRequestArtifactRequest.ProtoReflect.Descriptor instead.
+func (*UpdateMergeRequestArtifactRequest) Descriptor() ([]byte, []int) {
+	return file_depot_code_v1beta2_merge_request_proto_rawDescGZIP(), []int{58}
+}
+
+func (x *UpdateMergeRequestArtifactRequest) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *UpdateMergeRequestArtifactRequest) GetMergeRequestId() string {
+	if x != nil {
+		return x.MergeRequestId
+	}
+	return ""
+}
+
+func (m *UpdateMergeRequestArtifactRequest) GetTarget() isUpdateMergeRequestArtifactRequest_Target {
+	if m != nil {
+		return m.Target
+	}
+	return nil
+}
+
+func (x *UpdateMergeRequestArtifactRequest) GetNumber() uint32 {
+	if x, ok := x.GetTarget().(*UpdateMergeRequestArtifactRequest_Number); ok {
+		return x.Number
+	}
+	return 0
+}
+
+func (x *UpdateMergeRequestArtifactRequest) GetName() string {
+	if x, ok := x.GetTarget().(*UpdateMergeRequestArtifactRequest_Name); ok {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *UpdateMergeRequestArtifactRequest) GetType() string {
+	if x != nil && x.Type != nil {
+		return *x.Type
+	}
+	return ""
+}
+
+func (x *UpdateMergeRequestArtifactRequest) GetBody() string {
+	if x != nil && x.Body != nil {
+		return *x.Body
+	}
+	return ""
+}
+
+func (x *UpdateMergeRequestArtifactRequest) GetCommitOid() string {
+	if x != nil && x.CommitOid != nil {
+		return *x.CommitOid
+	}
+	return ""
+}
+
+func (x *UpdateMergeRequestArtifactRequest) GetClearCommit() bool {
+	if x != nil {
+		return x.ClearCommit
+	}
+	return false
+}
+
+func (x *UpdateMergeRequestArtifactRequest) GetAllowMissing() bool {
+	if x != nil {
+		return x.AllowMissing
+	}
+	return false
+}
+
+func (x *UpdateMergeRequestArtifactRequest) GetExpectedVersion() uint32 {
+	if x != nil && x.ExpectedVersion != nil {
+		return *x.ExpectedVersion
+	}
+	return 0
+}
+
+func (x *UpdateMergeRequestArtifactRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+type isUpdateMergeRequestArtifactRequest_Target interface {
+	isUpdateMergeRequestArtifactRequest_Target()
+}
+
+type UpdateMergeRequestArtifactRequest_Number struct {
+	// Non-reusable number within the merge request. Returned by `ListMergeRequestArtifacts`.
+	Number uint32 `protobuf:"varint,3,opt,name=number,proto3,oneof"`
+}
+
+type UpdateMergeRequestArtifactRequest_Name struct {
+	// Exact, case-sensitive name within the caller's own artifacts.
+	Name string `protobuf:"bytes,4,opt,name=name,proto3,oneof"`
+}
+
+func (*UpdateMergeRequestArtifactRequest_Number) isUpdateMergeRequestArtifactRequest_Target() {}
+
+func (*UpdateMergeRequestArtifactRequest_Name) isUpdateMergeRequestArtifactRequest_Target() {}
+
+type UpdateMergeRequestArtifactResponse struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	// Published document and permanent version link.
+	Artifact *MergeRequestArtifact `protobuf:"bytes,1,opt,name=artifact,proto3" json:"artifact,omitempty"`
+}
+
+func (x *UpdateMergeRequestArtifactResponse) Reset() {
+	*x = UpdateMergeRequestArtifactResponse{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[59]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *UpdateMergeRequestArtifactResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateMergeRequestArtifactResponse) ProtoMessage() {}
+
+func (x *UpdateMergeRequestArtifactResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[59]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateMergeRequestArtifactResponse.ProtoReflect.Descriptor instead.
+func (*UpdateMergeRequestArtifactResponse) Descriptor() ([]byte, []int) {
+	return file_depot_code_v1beta2_merge_request_proto_rawDescGZIP(), []int{59}
+}
+
+func (x *UpdateMergeRequestArtifactResponse) GetArtifact() *MergeRequestArtifact {
+	if x != nil {
+		return x.Artifact
+	}
+	return nil
+}
+
+type ListMergeRequestArtifactsRequest struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	// Unique identifier for the repository. Returned by `GetMergeRequest`.
+	RepositoryId string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// Unique identifier for the merge request. Returned by `GetMergeRequest`.
+	MergeRequestId string `protobuf:"bytes,2,opt,name=merge_request_id,json=mergeRequestId,proto3" json:"merge_request_id,omitempty"`
+	// Use "all" for the latest version of each artifact. For "current" (the merge request head) or a full
+	// commit OID, select the newest matching version, falling back to the newest unpinned version.
+	// Omit artifacts with neither before pagination. Invalid selectors return InvalidArgument. Default: "all".
+	Commit *string `protobuf:"bytes,3,opt,name=commit,proto3,oneof" json:"commit,omitempty"`
+	// Number of entries to return. Maximum: 100. Default: 30.
+	PageSize uint32 `protobuf:"varint,4,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	// Token to fetch the next page for the same query. Leave empty to fetch the first page.
+	// If the head or list generation changes, restart from the first page on Aborted.
+	PageToken string `protobuf:"bytes,5,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+}
+
+func (x *ListMergeRequestArtifactsRequest) Reset() {
+	*x = ListMergeRequestArtifactsRequest{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[60]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *ListMergeRequestArtifactsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListMergeRequestArtifactsRequest) ProtoMessage() {}
+
+func (x *ListMergeRequestArtifactsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[60]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListMergeRequestArtifactsRequest.ProtoReflect.Descriptor instead.
+func (*ListMergeRequestArtifactsRequest) Descriptor() ([]byte, []int) {
+	return file_depot_code_v1beta2_merge_request_proto_rawDescGZIP(), []int{60}
+}
+
+func (x *ListMergeRequestArtifactsRequest) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *ListMergeRequestArtifactsRequest) GetMergeRequestId() string {
+	if x != nil {
+		return x.MergeRequestId
+	}
+	return ""
+}
+
+func (x *ListMergeRequestArtifactsRequest) GetCommit() string {
+	if x != nil && x.Commit != nil {
+		return *x.Commit
+	}
+	return ""
+}
+
+func (x *ListMergeRequestArtifactsRequest) GetPageSize() uint32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *ListMergeRequestArtifactsRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+type ListMergeRequestArtifactsResponse struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	// Full commit OID at the head of the merge request.
+	HeadOid string `protobuf:"bytes,1,opt,name=head_oid,json=headOid,proto3" json:"head_oid,omitempty"`
+	// Total live documents across all commits before filtering or pagination.
+	LiveCount uint32 `protobuf:"varint,2,opt,name=live_count,json=liveCount,proto3" json:"live_count,omitempty"`
+	// One summary per matching artifact, most recently updated first, breaking ties by number.
+	Artifacts []*MergeRequestArtifactSummary `protobuf:"bytes,3,rep,name=artifacts,proto3" json:"artifacts,omitempty"`
+	// Token to fetch the next page. Empty on the last page.
+	NextPageToken string `protobuf:"bytes,4,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+}
+
+func (x *ListMergeRequestArtifactsResponse) Reset() {
+	*x = ListMergeRequestArtifactsResponse{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[61]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *ListMergeRequestArtifactsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListMergeRequestArtifactsResponse) ProtoMessage() {}
+
+func (x *ListMergeRequestArtifactsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[61]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListMergeRequestArtifactsResponse.ProtoReflect.Descriptor instead.
+func (*ListMergeRequestArtifactsResponse) Descriptor() ([]byte, []int) {
+	return file_depot_code_v1beta2_merge_request_proto_rawDescGZIP(), []int{61}
+}
+
+func (x *ListMergeRequestArtifactsResponse) GetHeadOid() string {
+	if x != nil {
+		return x.HeadOid
+	}
+	return ""
+}
+
+func (x *ListMergeRequestArtifactsResponse) GetLiveCount() uint32 {
+	if x != nil {
+		return x.LiveCount
+	}
+	return 0
+}
+
+func (x *ListMergeRequestArtifactsResponse) GetArtifacts() []*MergeRequestArtifactSummary {
+	if x != nil {
+		return x.Artifacts
+	}
+	return nil
+}
+
+func (x *ListMergeRequestArtifactsResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
+type GetMergeRequestArtifactRequest struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	// Unique identifier for the repository. Returned by `GetMergeRequest`.
+	RepositoryId string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// Unique identifier for the merge request. Returned by `GetMergeRequest`.
+	MergeRequestId string `protobuf:"bytes,2,opt,name=merge_request_id,json=mergeRequestId,proto3" json:"merge_request_id,omitempty"`
+	// Non-reusable number within the merge request. Returned by `ListMergeRequestArtifacts`.
+	Number uint32 `protobuf:"varint,3,opt,name=number,proto3" json:"number,omitempty"`
+	// Version to read. Leave unset for the latest version across all commits.
+	Version *uint32 `protobuf:"varint,4,opt,name=version,proto3,oneof" json:"version,omitempty"`
+	// Number of entries to return. Maximum: 100. Default: 30.
+	PageSize uint32 `protobuf:"varint,5,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	// Token to fetch the next page for the same query. Leave empty to fetch the first page.
+	// If the head or list generation changes, restart from the first page on Aborted.
+	PageToken string `protobuf:"bytes,6,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+}
+
+func (x *GetMergeRequestArtifactRequest) Reset() {
+	*x = GetMergeRequestArtifactRequest{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[62]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *GetMergeRequestArtifactRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetMergeRequestArtifactRequest) ProtoMessage() {}
+
+func (x *GetMergeRequestArtifactRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[62]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetMergeRequestArtifactRequest.ProtoReflect.Descriptor instead.
+func (*GetMergeRequestArtifactRequest) Descriptor() ([]byte, []int) {
+	return file_depot_code_v1beta2_merge_request_proto_rawDescGZIP(), []int{62}
+}
+
+func (x *GetMergeRequestArtifactRequest) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *GetMergeRequestArtifactRequest) GetMergeRequestId() string {
+	if x != nil {
+		return x.MergeRequestId
+	}
+	return ""
+}
+
+func (x *GetMergeRequestArtifactRequest) GetNumber() uint32 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
+func (x *GetMergeRequestArtifactRequest) GetVersion() uint32 {
+	if x != nil && x.Version != nil {
+		return *x.Version
+	}
+	return 0
+}
+
+func (x *GetMergeRequestArtifactRequest) GetPageSize() uint32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *GetMergeRequestArtifactRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+type GetMergeRequestArtifactResponse struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	// Full commit OID at the head of the merge request.
+	HeadOid string `protobuf:"bytes,1,opt,name=head_oid,json=headOid,proto3" json:"head_oid,omitempty"`
+	// Document at the requested version.
+	Artifact *MergeRequestArtifact `protobuf:"bytes,2,opt,name=artifact,proto3" json:"artifact,omitempty"`
+	// Version history across all commits, newest first, independent of the requested version.
+	Versions []*MergeRequestArtifactVersion `protobuf:"bytes,3,rep,name=versions,proto3" json:"versions,omitempty"`
+	// Token to fetch the next page. Empty on the last page.
+	NextPageToken string `protobuf:"bytes,4,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+}
+
+func (x *GetMergeRequestArtifactResponse) Reset() {
+	*x = GetMergeRequestArtifactResponse{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[63]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *GetMergeRequestArtifactResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetMergeRequestArtifactResponse) ProtoMessage() {}
+
+func (x *GetMergeRequestArtifactResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[63]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetMergeRequestArtifactResponse.ProtoReflect.Descriptor instead.
+func (*GetMergeRequestArtifactResponse) Descriptor() ([]byte, []int) {
+	return file_depot_code_v1beta2_merge_request_proto_rawDescGZIP(), []int{63}
+}
+
+func (x *GetMergeRequestArtifactResponse) GetHeadOid() string {
+	if x != nil {
+		return x.HeadOid
+	}
+	return ""
+}
+
+func (x *GetMergeRequestArtifactResponse) GetArtifact() *MergeRequestArtifact {
+	if x != nil {
+		return x.Artifact
+	}
+	return nil
+}
+
+func (x *GetMergeRequestArtifactResponse) GetVersions() []*MergeRequestArtifactVersion {
+	if x != nil {
+		return x.Versions
+	}
+	return nil
+}
+
+func (x *GetMergeRequestArtifactResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
+type DeleteMergeRequestArtifactRequest struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	// Unique identifier for the repository. Returned by `GetMergeRequest`.
+	RepositoryId string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// Unique identifier for the merge request. Returned by `GetMergeRequest`.
+	MergeRequestId string `protobuf:"bytes,2,opt,name=merge_request_id,json=mergeRequestId,proto3" json:"merge_request_id,omitempty"`
+	// Choose exactly one. A number can target another creator's artifact.
+	//
+	// Types that are assignable to Target:
+	//
+	//	*DeleteMergeRequestArtifactRequest_Number
+	//	*DeleteMergeRequestArtifactRequest_Name
+	Target isDeleteMergeRequestArtifactRequest_Target `protobuf_oneof:"target"`
+	// Require this latest version before writing. Leave unset for an unconditional write.
+	// A mismatch returns Aborted. Read the latest version before retrying.
+	ExpectedVersion *uint32 `protobuf:"varint,5,opt,name=expected_version,json=expectedVersion,proto3,oneof" json:"expected_version,omitempty"`
+}
+
+func (x *DeleteMergeRequestArtifactRequest) Reset() {
+	*x = DeleteMergeRequestArtifactRequest{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[64]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *DeleteMergeRequestArtifactRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteMergeRequestArtifactRequest) ProtoMessage() {}
+
+func (x *DeleteMergeRequestArtifactRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[64]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteMergeRequestArtifactRequest.ProtoReflect.Descriptor instead.
+func (*DeleteMergeRequestArtifactRequest) Descriptor() ([]byte, []int) {
+	return file_depot_code_v1beta2_merge_request_proto_rawDescGZIP(), []int{64}
+}
+
+func (x *DeleteMergeRequestArtifactRequest) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *DeleteMergeRequestArtifactRequest) GetMergeRequestId() string {
+	if x != nil {
+		return x.MergeRequestId
+	}
+	return ""
+}
+
+func (m *DeleteMergeRequestArtifactRequest) GetTarget() isDeleteMergeRequestArtifactRequest_Target {
+	if m != nil {
+		return m.Target
+	}
+	return nil
+}
+
+func (x *DeleteMergeRequestArtifactRequest) GetNumber() uint32 {
+	if x, ok := x.GetTarget().(*DeleteMergeRequestArtifactRequest_Number); ok {
+		return x.Number
+	}
+	return 0
+}
+
+func (x *DeleteMergeRequestArtifactRequest) GetName() string {
+	if x, ok := x.GetTarget().(*DeleteMergeRequestArtifactRequest_Name); ok {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *DeleteMergeRequestArtifactRequest) GetExpectedVersion() uint32 {
+	if x != nil && x.ExpectedVersion != nil {
+		return *x.ExpectedVersion
+	}
+	return 0
+}
+
+type isDeleteMergeRequestArtifactRequest_Target interface {
+	isDeleteMergeRequestArtifactRequest_Target()
+}
+
+type DeleteMergeRequestArtifactRequest_Number struct {
+	// Non-reusable number within the merge request. Returned by `ListMergeRequestArtifacts`.
+	Number uint32 `protobuf:"varint,3,opt,name=number,proto3,oneof"`
+}
+
+type DeleteMergeRequestArtifactRequest_Name struct {
+	// Exact, case-sensitive name within the caller's own artifacts.
+	Name string `protobuf:"bytes,4,opt,name=name,proto3,oneof"`
+}
+
+func (*DeleteMergeRequestArtifactRequest_Number) isDeleteMergeRequestArtifactRequest_Target() {}
+
+func (*DeleteMergeRequestArtifactRequest_Name) isDeleteMergeRequestArtifactRequest_Target() {}
+
+type DeleteMergeRequestArtifactResponse struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+}
+
+func (x *DeleteMergeRequestArtifactResponse) Reset() {
+	*x = DeleteMergeRequestArtifactResponse{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[65]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *DeleteMergeRequestArtifactResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteMergeRequestArtifactResponse) ProtoMessage() {}
+
+func (x *DeleteMergeRequestArtifactResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[65]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteMergeRequestArtifactResponse.ProtoReflect.Descriptor instead.
+func (*DeleteMergeRequestArtifactResponse) Descriptor() ([]byte, []int) {
+	return file_depot_code_v1beta2_merge_request_proto_rawDescGZIP(), []int{65}
+}
+
 type GetMergeRequestRequest_HeadRef struct {
 	state         protoimpl.MessageState
 	sizeCache     protoimpl.SizeCache
@@ -4525,7 +5624,7 @@ type GetMergeRequestRequest_HeadRef struct {
 func (x *GetMergeRequestRequest_HeadRef) Reset() {
 	*x = GetMergeRequestRequest_HeadRef{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[53]
+		mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[66]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -4538,7 +5637,7 @@ func (x *GetMergeRequestRequest_HeadRef) String() string {
 func (*GetMergeRequestRequest_HeadRef) ProtoMessage() {}
 
 func (x *GetMergeRequestRequest_HeadRef) ProtoReflect() protoreflect.Message {
-	mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[53]
+	mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[66]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4583,7 +5682,7 @@ type MergeRequestReadiness_Reason struct {
 func (x *MergeRequestReadiness_Reason) Reset() {
 	*x = MergeRequestReadiness_Reason{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[54]
+		mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[67]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -4596,7 +5695,7 @@ func (x *MergeRequestReadiness_Reason) String() string {
 func (*MergeRequestReadiness_Reason) ProtoMessage() {}
 
 func (x *MergeRequestReadiness_Reason) ProtoReflect() protoreflect.Message {
-	mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[54]
+	mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[67]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4645,7 +5744,7 @@ type MergeRequestReadiness_CiWorkflow struct {
 func (x *MergeRequestReadiness_CiWorkflow) Reset() {
 	*x = MergeRequestReadiness_CiWorkflow{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[55]
+		mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[68]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -4658,7 +5757,7 @@ func (x *MergeRequestReadiness_CiWorkflow) String() string {
 func (*MergeRequestReadiness_CiWorkflow) ProtoMessage() {}
 
 func (x *MergeRequestReadiness_CiWorkflow) ProtoReflect() protoreflect.Message {
-	mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[55]
+	mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[68]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4723,7 +5822,7 @@ type MergeRequestReadiness_AgentCheck struct {
 func (x *MergeRequestReadiness_AgentCheck) Reset() {
 	*x = MergeRequestReadiness_AgentCheck{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[56]
+		mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[69]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -4736,7 +5835,7 @@ func (x *MergeRequestReadiness_AgentCheck) String() string {
 func (*MergeRequestReadiness_AgentCheck) ProtoMessage() {}
 
 func (x *MergeRequestReadiness_AgentCheck) ProtoReflect() protoreflect.Message {
-	mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[56]
+	mi := &file_depot_code_v1beta2_merge_request_proto_msgTypes[69]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5605,7 +6704,186 @@ var file_depot_code_v1beta2_merge_request_proto_rawDesc = []byte{
 	0x63, 0x61, 0x6e, 0x41, 0x70, 0x70, 0x72, 0x6f, 0x76, 0x65, 0x12, 0x32, 0x0a, 0x15, 0x63, 0x61,
 	0x6e, 0x5f, 0x77, 0x69, 0x74, 0x68, 0x64, 0x72, 0x61, 0x77, 0x5f, 0x61, 0x70, 0x70, 0x72, 0x6f,
 	0x76, 0x61, 0x6c, 0x18, 0x09, 0x20, 0x01, 0x28, 0x08, 0x52, 0x13, 0x63, 0x61, 0x6e, 0x57, 0x69,
-	0x74, 0x68, 0x64, 0x72, 0x61, 0x77, 0x41, 0x70, 0x70, 0x72, 0x6f, 0x76, 0x61, 0x6c, 0x2a, 0xad,
+	0x74, 0x68, 0x64, 0x72, 0x61, 0x77, 0x41, 0x70, 0x70, 0x72, 0x6f, 0x76, 0x61, 0x6c, 0x22, 0xf6,
+	0x01, 0x0a, 0x1b, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41,
+	0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74, 0x56, 0x65, 0x72, 0x73, 0x69, 0x6f, 0x6e, 0x12, 0x18,
+	0x0a, 0x07, 0x76, 0x65, 0x72, 0x73, 0x69, 0x6f, 0x6e, 0x18, 0x01, 0x20, 0x01, 0x28, 0x0d, 0x52,
+	0x07, 0x76, 0x65, 0x72, 0x73, 0x69, 0x6f, 0x6e, 0x12, 0x3d, 0x0a, 0x06, 0x65, 0x64, 0x69, 0x74,
+	0x6f, 0x72, 0x18, 0x02, 0x20, 0x01, 0x28, 0x0b, 0x32, 0x25, 0x2e, 0x64, 0x65, 0x70, 0x6f, 0x74,
+	0x2e, 0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x2e, 0x4d, 0x65,
+	0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41, 0x63, 0x74, 0x6f, 0x72, 0x52,
+	0x06, 0x65, 0x64, 0x69, 0x74, 0x6f, 0x72, 0x12, 0x39, 0x0a, 0x0a, 0x63, 0x72, 0x65, 0x61, 0x74,
+	0x65, 0x64, 0x5f, 0x61, 0x74, 0x18, 0x03, 0x20, 0x01, 0x28, 0x0b, 0x32, 0x1a, 0x2e, 0x67, 0x6f,
+	0x6f, 0x67, 0x6c, 0x65, 0x2e, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x62, 0x75, 0x66, 0x2e, 0x54, 0x69,
+	0x6d, 0x65, 0x73, 0x74, 0x61, 0x6d, 0x70, 0x52, 0x09, 0x63, 0x72, 0x65, 0x61, 0x74, 0x65, 0x64,
+	0x41, 0x74, 0x12, 0x22, 0x0a, 0x0a, 0x63, 0x6f, 0x6d, 0x6d, 0x69, 0x74, 0x5f, 0x6f, 0x69, 0x64,
+	0x18, 0x04, 0x20, 0x01, 0x28, 0x09, 0x48, 0x00, 0x52, 0x09, 0x63, 0x6f, 0x6d, 0x6d, 0x69, 0x74,
+	0x4f, 0x69, 0x64, 0x88, 0x01, 0x01, 0x12, 0x10, 0x0a, 0x03, 0x75, 0x72, 0x6c, 0x18, 0x05, 0x20,
+	0x01, 0x28, 0x09, 0x52, 0x03, 0x75, 0x72, 0x6c, 0x42, 0x0d, 0x0a, 0x0b, 0x5f, 0x63, 0x6f, 0x6d,
+	0x6d, 0x69, 0x74, 0x5f, 0x6f, 0x69, 0x64, 0x22, 0xb1, 0x02, 0x0a, 0x1b, 0x4d, 0x65, 0x72, 0x67,
+	0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41, 0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74,
+	0x53, 0x75, 0x6d, 0x6d, 0x61, 0x72, 0x79, 0x12, 0x0e, 0x0a, 0x02, 0x69, 0x64, 0x18, 0x01, 0x20,
+	0x01, 0x28, 0x09, 0x52, 0x02, 0x69, 0x64, 0x12, 0x16, 0x0a, 0x06, 0x6e, 0x75, 0x6d, 0x62, 0x65,
+	0x72, 0x18, 0x02, 0x20, 0x01, 0x28, 0x0d, 0x52, 0x06, 0x6e, 0x75, 0x6d, 0x62, 0x65, 0x72, 0x12,
+	0x12, 0x0a, 0x04, 0x6e, 0x61, 0x6d, 0x65, 0x18, 0x03, 0x20, 0x01, 0x28, 0x09, 0x52, 0x04, 0x6e,
+	0x61, 0x6d, 0x65, 0x12, 0x12, 0x0a, 0x04, 0x74, 0x79, 0x70, 0x65, 0x18, 0x04, 0x20, 0x01, 0x28,
+	0x09, 0x52, 0x04, 0x74, 0x79, 0x70, 0x65, 0x12, 0x3f, 0x0a, 0x07, 0x63, 0x72, 0x65, 0x61, 0x74,
+	0x6f, 0x72, 0x18, 0x05, 0x20, 0x01, 0x28, 0x0b, 0x32, 0x25, 0x2e, 0x64, 0x65, 0x70, 0x6f, 0x74,
+	0x2e, 0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x2e, 0x4d, 0x65,
+	0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41, 0x63, 0x74, 0x6f, 0x72, 0x52,
+	0x07, 0x63, 0x72, 0x65, 0x61, 0x74, 0x6f, 0x72, 0x12, 0x25, 0x0a, 0x0e, 0x6c, 0x61, 0x74, 0x65,
+	0x73, 0x74, 0x5f, 0x76, 0x65, 0x72, 0x73, 0x69, 0x6f, 0x6e, 0x18, 0x06, 0x20, 0x01, 0x28, 0x0d,
+	0x52, 0x0d, 0x6c, 0x61, 0x74, 0x65, 0x73, 0x74, 0x56, 0x65, 0x72, 0x73, 0x69, 0x6f, 0x6e, 0x12,
+	0x5a, 0x0a, 0x10, 0x73, 0x65, 0x6c, 0x65, 0x63, 0x74, 0x65, 0x64, 0x5f, 0x76, 0x65, 0x72, 0x73,
+	0x69, 0x6f, 0x6e, 0x18, 0x07, 0x20, 0x01, 0x28, 0x0b, 0x32, 0x2f, 0x2e, 0x64, 0x65, 0x70, 0x6f,
+	0x74, 0x2e, 0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x2e, 0x4d,
+	0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41, 0x72, 0x74, 0x69, 0x66,
+	0x61, 0x63, 0x74, 0x56, 0x65, 0x72, 0x73, 0x69, 0x6f, 0x6e, 0x52, 0x0f, 0x73, 0x65, 0x6c, 0x65,
+	0x63, 0x74, 0x65, 0x64, 0x56, 0x65, 0x72, 0x73, 0x69, 0x6f, 0x6e, 0x22, 0x83, 0x01, 0x0a, 0x14,
+	0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41, 0x72, 0x74, 0x69,
+	0x66, 0x61, 0x63, 0x74, 0x12, 0x49, 0x0a, 0x07, 0x73, 0x75, 0x6d, 0x6d, 0x61, 0x72, 0x79, 0x18,
+	0x01, 0x20, 0x01, 0x28, 0x0b, 0x32, 0x2f, 0x2e, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2e, 0x63, 0x6f,
+	0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x2e, 0x4d, 0x65, 0x72, 0x67, 0x65,
+	0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41, 0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74, 0x53,
+	0x75, 0x6d, 0x6d, 0x61, 0x72, 0x79, 0x52, 0x07, 0x73, 0x75, 0x6d, 0x6d, 0x61, 0x72, 0x79, 0x12,
+	0x17, 0x0a, 0x04, 0x62, 0x6f, 0x64, 0x79, 0x18, 0x02, 0x20, 0x01, 0x28, 0x09, 0x48, 0x00, 0x52,
+	0x04, 0x62, 0x6f, 0x64, 0x79, 0x88, 0x01, 0x01, 0x42, 0x07, 0x0a, 0x05, 0x5f, 0x62, 0x6f, 0x64,
+	0x79, 0x22, 0x9c, 0x02, 0x0a, 0x21, 0x43, 0x72, 0x65, 0x61, 0x74, 0x65, 0x4d, 0x65, 0x72, 0x67,
+	0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41, 0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74,
+	0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x12, 0x23, 0x0a, 0x0d, 0x72, 0x65, 0x70, 0x6f, 0x73,
+	0x69, 0x74, 0x6f, 0x72, 0x79, 0x5f, 0x69, 0x64, 0x18, 0x01, 0x20, 0x01, 0x28, 0x09, 0x52, 0x0c,
+	0x72, 0x65, 0x70, 0x6f, 0x73, 0x69, 0x74, 0x6f, 0x72, 0x79, 0x49, 0x64, 0x12, 0x28, 0x0a, 0x10,
+	0x6d, 0x65, 0x72, 0x67, 0x65, 0x5f, 0x72, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x5f, 0x69, 0x64,
+	0x18, 0x02, 0x20, 0x01, 0x28, 0x09, 0x52, 0x0e, 0x6d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71,
+	0x75, 0x65, 0x73, 0x74, 0x49, 0x64, 0x12, 0x12, 0x0a, 0x04, 0x6e, 0x61, 0x6d, 0x65, 0x18, 0x03,
+	0x20, 0x01, 0x28, 0x09, 0x52, 0x04, 0x6e, 0x61, 0x6d, 0x65, 0x12, 0x17, 0x0a, 0x04, 0x74, 0x79,
+	0x70, 0x65, 0x18, 0x04, 0x20, 0x01, 0x28, 0x09, 0x48, 0x00, 0x52, 0x04, 0x74, 0x79, 0x70, 0x65,
+	0x88, 0x01, 0x01, 0x12, 0x17, 0x0a, 0x04, 0x62, 0x6f, 0x64, 0x79, 0x18, 0x05, 0x20, 0x01, 0x28,
+	0x09, 0x48, 0x01, 0x52, 0x04, 0x62, 0x6f, 0x64, 0x79, 0x88, 0x01, 0x01, 0x12, 0x22, 0x0a, 0x0a,
+	0x63, 0x6f, 0x6d, 0x6d, 0x69, 0x74, 0x5f, 0x6f, 0x69, 0x64, 0x18, 0x06, 0x20, 0x01, 0x28, 0x09,
+	0x48, 0x02, 0x52, 0x09, 0x63, 0x6f, 0x6d, 0x6d, 0x69, 0x74, 0x4f, 0x69, 0x64, 0x88, 0x01, 0x01,
+	0x12, 0x1d, 0x0a, 0x0a, 0x72, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x5f, 0x69, 0x64, 0x18, 0x07,
+	0x20, 0x01, 0x28, 0x09, 0x52, 0x09, 0x72, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x49, 0x64, 0x42,
+	0x07, 0x0a, 0x05, 0x5f, 0x74, 0x79, 0x70, 0x65, 0x42, 0x07, 0x0a, 0x05, 0x5f, 0x62, 0x6f, 0x64,
+	0x79, 0x42, 0x0d, 0x0a, 0x0b, 0x5f, 0x63, 0x6f, 0x6d, 0x6d, 0x69, 0x74, 0x5f, 0x6f, 0x69, 0x64,
+	0x22, 0x6a, 0x0a, 0x22, 0x43, 0x72, 0x65, 0x61, 0x74, 0x65, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52,
+	0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41, 0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74, 0x52, 0x65,
+	0x73, 0x70, 0x6f, 0x6e, 0x73, 0x65, 0x12, 0x44, 0x0a, 0x08, 0x61, 0x72, 0x74, 0x69, 0x66, 0x61,
+	0x63, 0x74, 0x18, 0x01, 0x20, 0x01, 0x28, 0x0b, 0x32, 0x28, 0x2e, 0x64, 0x65, 0x70, 0x6f, 0x74,
+	0x2e, 0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x2e, 0x4d, 0x65,
+	0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41, 0x72, 0x74, 0x69, 0x66, 0x61,
+	0x63, 0x74, 0x52, 0x08, 0x61, 0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74, 0x22, 0xcf, 0x03, 0x0a,
+	0x21, 0x55, 0x70, 0x64, 0x61, 0x74, 0x65, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75,
+	0x65, 0x73, 0x74, 0x41, 0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74, 0x52, 0x65, 0x71, 0x75, 0x65,
+	0x73, 0x74, 0x12, 0x23, 0x0a, 0x0d, 0x72, 0x65, 0x70, 0x6f, 0x73, 0x69, 0x74, 0x6f, 0x72, 0x79,
+	0x5f, 0x69, 0x64, 0x18, 0x01, 0x20, 0x01, 0x28, 0x09, 0x52, 0x0c, 0x72, 0x65, 0x70, 0x6f, 0x73,
+	0x69, 0x74, 0x6f, 0x72, 0x79, 0x49, 0x64, 0x12, 0x28, 0x0a, 0x10, 0x6d, 0x65, 0x72, 0x67, 0x65,
+	0x5f, 0x72, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x5f, 0x69, 0x64, 0x18, 0x02, 0x20, 0x01, 0x28,
+	0x09, 0x52, 0x0e, 0x6d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x49,
+	0x64, 0x12, 0x18, 0x0a, 0x06, 0x6e, 0x75, 0x6d, 0x62, 0x65, 0x72, 0x18, 0x03, 0x20, 0x01, 0x28,
+	0x0d, 0x48, 0x00, 0x52, 0x06, 0x6e, 0x75, 0x6d, 0x62, 0x65, 0x72, 0x12, 0x14, 0x0a, 0x04, 0x6e,
+	0x61, 0x6d, 0x65, 0x18, 0x04, 0x20, 0x01, 0x28, 0x09, 0x48, 0x00, 0x52, 0x04, 0x6e, 0x61, 0x6d,
+	0x65, 0x12, 0x17, 0x0a, 0x04, 0x74, 0x79, 0x70, 0x65, 0x18, 0x05, 0x20, 0x01, 0x28, 0x09, 0x48,
+	0x01, 0x52, 0x04, 0x74, 0x79, 0x70, 0x65, 0x88, 0x01, 0x01, 0x12, 0x17, 0x0a, 0x04, 0x62, 0x6f,
+	0x64, 0x79, 0x18, 0x06, 0x20, 0x01, 0x28, 0x09, 0x48, 0x02, 0x52, 0x04, 0x62, 0x6f, 0x64, 0x79,
+	0x88, 0x01, 0x01, 0x12, 0x22, 0x0a, 0x0a, 0x63, 0x6f, 0x6d, 0x6d, 0x69, 0x74, 0x5f, 0x6f, 0x69,
+	0x64, 0x18, 0x07, 0x20, 0x01, 0x28, 0x09, 0x48, 0x03, 0x52, 0x09, 0x63, 0x6f, 0x6d, 0x6d, 0x69,
+	0x74, 0x4f, 0x69, 0x64, 0x88, 0x01, 0x01, 0x12, 0x21, 0x0a, 0x0c, 0x63, 0x6c, 0x65, 0x61, 0x72,
+	0x5f, 0x63, 0x6f, 0x6d, 0x6d, 0x69, 0x74, 0x18, 0x08, 0x20, 0x01, 0x28, 0x08, 0x52, 0x0b, 0x63,
+	0x6c, 0x65, 0x61, 0x72, 0x43, 0x6f, 0x6d, 0x6d, 0x69, 0x74, 0x12, 0x23, 0x0a, 0x0d, 0x61, 0x6c,
+	0x6c, 0x6f, 0x77, 0x5f, 0x6d, 0x69, 0x73, 0x73, 0x69, 0x6e, 0x67, 0x18, 0x09, 0x20, 0x01, 0x28,
+	0x08, 0x52, 0x0c, 0x61, 0x6c, 0x6c, 0x6f, 0x77, 0x4d, 0x69, 0x73, 0x73, 0x69, 0x6e, 0x67, 0x12,
+	0x2e, 0x0a, 0x10, 0x65, 0x78, 0x70, 0x65, 0x63, 0x74, 0x65, 0x64, 0x5f, 0x76, 0x65, 0x72, 0x73,
+	0x69, 0x6f, 0x6e, 0x18, 0x0a, 0x20, 0x01, 0x28, 0x0d, 0x48, 0x04, 0x52, 0x0f, 0x65, 0x78, 0x70,
+	0x65, 0x63, 0x74, 0x65, 0x64, 0x56, 0x65, 0x72, 0x73, 0x69, 0x6f, 0x6e, 0x88, 0x01, 0x01, 0x12,
+	0x1d, 0x0a, 0x0a, 0x72, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x5f, 0x69, 0x64, 0x18, 0x0b, 0x20,
+	0x01, 0x28, 0x09, 0x52, 0x09, 0x72, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x49, 0x64, 0x42, 0x08,
+	0x0a, 0x06, 0x74, 0x61, 0x72, 0x67, 0x65, 0x74, 0x42, 0x07, 0x0a, 0x05, 0x5f, 0x74, 0x79, 0x70,
+	0x65, 0x42, 0x07, 0x0a, 0x05, 0x5f, 0x62, 0x6f, 0x64, 0x79, 0x42, 0x0d, 0x0a, 0x0b, 0x5f, 0x63,
+	0x6f, 0x6d, 0x6d, 0x69, 0x74, 0x5f, 0x6f, 0x69, 0x64, 0x42, 0x13, 0x0a, 0x11, 0x5f, 0x65, 0x78,
+	0x70, 0x65, 0x63, 0x74, 0x65, 0x64, 0x5f, 0x76, 0x65, 0x72, 0x73, 0x69, 0x6f, 0x6e, 0x22, 0x6a,
+	0x0a, 0x22, 0x55, 0x70, 0x64, 0x61, 0x74, 0x65, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71,
+	0x75, 0x65, 0x73, 0x74, 0x41, 0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74, 0x52, 0x65, 0x73, 0x70,
+	0x6f, 0x6e, 0x73, 0x65, 0x12, 0x44, 0x0a, 0x08, 0x61, 0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74,
+	0x18, 0x01, 0x20, 0x01, 0x28, 0x0b, 0x32, 0x28, 0x2e, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2e, 0x63,
+	0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x2e, 0x4d, 0x65, 0x72, 0x67,
+	0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41, 0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74,
+	0x52, 0x08, 0x61, 0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74, 0x22, 0xd5, 0x01, 0x0a, 0x20, 0x4c,
+	0x69, 0x73, 0x74, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41,
+	0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74, 0x73, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x12,
+	0x23, 0x0a, 0x0d, 0x72, 0x65, 0x70, 0x6f, 0x73, 0x69, 0x74, 0x6f, 0x72, 0x79, 0x5f, 0x69, 0x64,
+	0x18, 0x01, 0x20, 0x01, 0x28, 0x09, 0x52, 0x0c, 0x72, 0x65, 0x70, 0x6f, 0x73, 0x69, 0x74, 0x6f,
+	0x72, 0x79, 0x49, 0x64, 0x12, 0x28, 0x0a, 0x10, 0x6d, 0x65, 0x72, 0x67, 0x65, 0x5f, 0x72, 0x65,
+	0x71, 0x75, 0x65, 0x73, 0x74, 0x5f, 0x69, 0x64, 0x18, 0x02, 0x20, 0x01, 0x28, 0x09, 0x52, 0x0e,
+	0x6d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x49, 0x64, 0x12, 0x1b,
+	0x0a, 0x06, 0x63, 0x6f, 0x6d, 0x6d, 0x69, 0x74, 0x18, 0x03, 0x20, 0x01, 0x28, 0x09, 0x48, 0x00,
+	0x52, 0x06, 0x63, 0x6f, 0x6d, 0x6d, 0x69, 0x74, 0x88, 0x01, 0x01, 0x12, 0x1b, 0x0a, 0x09, 0x70,
+	0x61, 0x67, 0x65, 0x5f, 0x73, 0x69, 0x7a, 0x65, 0x18, 0x04, 0x20, 0x01, 0x28, 0x0d, 0x52, 0x08,
+	0x70, 0x61, 0x67, 0x65, 0x53, 0x69, 0x7a, 0x65, 0x12, 0x1d, 0x0a, 0x0a, 0x70, 0x61, 0x67, 0x65,
+	0x5f, 0x74, 0x6f, 0x6b, 0x65, 0x6e, 0x18, 0x05, 0x20, 0x01, 0x28, 0x09, 0x52, 0x09, 0x70, 0x61,
+	0x67, 0x65, 0x54, 0x6f, 0x6b, 0x65, 0x6e, 0x42, 0x09, 0x0a, 0x07, 0x5f, 0x63, 0x6f, 0x6d, 0x6d,
+	0x69, 0x74, 0x22, 0xd4, 0x01, 0x0a, 0x21, 0x4c, 0x69, 0x73, 0x74, 0x4d, 0x65, 0x72, 0x67, 0x65,
+	0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41, 0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74, 0x73,
+	0x52, 0x65, 0x73, 0x70, 0x6f, 0x6e, 0x73, 0x65, 0x12, 0x19, 0x0a, 0x08, 0x68, 0x65, 0x61, 0x64,
+	0x5f, 0x6f, 0x69, 0x64, 0x18, 0x01, 0x20, 0x01, 0x28, 0x09, 0x52, 0x07, 0x68, 0x65, 0x61, 0x64,
+	0x4f, 0x69, 0x64, 0x12, 0x1d, 0x0a, 0x0a, 0x6c, 0x69, 0x76, 0x65, 0x5f, 0x63, 0x6f, 0x75, 0x6e,
+	0x74, 0x18, 0x02, 0x20, 0x01, 0x28, 0x0d, 0x52, 0x09, 0x6c, 0x69, 0x76, 0x65, 0x43, 0x6f, 0x75,
+	0x6e, 0x74, 0x12, 0x4d, 0x0a, 0x09, 0x61, 0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74, 0x73, 0x18,
+	0x03, 0x20, 0x03, 0x28, 0x0b, 0x32, 0x2f, 0x2e, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2e, 0x63, 0x6f,
+	0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x2e, 0x4d, 0x65, 0x72, 0x67, 0x65,
+	0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41, 0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74, 0x53,
+	0x75, 0x6d, 0x6d, 0x61, 0x72, 0x79, 0x52, 0x09, 0x61, 0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74,
+	0x73, 0x12, 0x26, 0x0a, 0x0f, 0x6e, 0x65, 0x78, 0x74, 0x5f, 0x70, 0x61, 0x67, 0x65, 0x5f, 0x74,
+	0x6f, 0x6b, 0x65, 0x6e, 0x18, 0x04, 0x20, 0x01, 0x28, 0x09, 0x52, 0x0d, 0x6e, 0x65, 0x78, 0x74,
+	0x50, 0x61, 0x67, 0x65, 0x54, 0x6f, 0x6b, 0x65, 0x6e, 0x22, 0xee, 0x01, 0x0a, 0x1e, 0x47, 0x65,
+	0x74, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41, 0x72, 0x74,
+	0x69, 0x66, 0x61, 0x63, 0x74, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x12, 0x23, 0x0a, 0x0d,
+	0x72, 0x65, 0x70, 0x6f, 0x73, 0x69, 0x74, 0x6f, 0x72, 0x79, 0x5f, 0x69, 0x64, 0x18, 0x01, 0x20,
+	0x01, 0x28, 0x09, 0x52, 0x0c, 0x72, 0x65, 0x70, 0x6f, 0x73, 0x69, 0x74, 0x6f, 0x72, 0x79, 0x49,
+	0x64, 0x12, 0x28, 0x0a, 0x10, 0x6d, 0x65, 0x72, 0x67, 0x65, 0x5f, 0x72, 0x65, 0x71, 0x75, 0x65,
+	0x73, 0x74, 0x5f, 0x69, 0x64, 0x18, 0x02, 0x20, 0x01, 0x28, 0x09, 0x52, 0x0e, 0x6d, 0x65, 0x72,
+	0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x49, 0x64, 0x12, 0x16, 0x0a, 0x06, 0x6e,
+	0x75, 0x6d, 0x62, 0x65, 0x72, 0x18, 0x03, 0x20, 0x01, 0x28, 0x0d, 0x52, 0x06, 0x6e, 0x75, 0x6d,
+	0x62, 0x65, 0x72, 0x12, 0x1d, 0x0a, 0x07, 0x76, 0x65, 0x72, 0x73, 0x69, 0x6f, 0x6e, 0x18, 0x04,
+	0x20, 0x01, 0x28, 0x0d, 0x48, 0x00, 0x52, 0x07, 0x76, 0x65, 0x72, 0x73, 0x69, 0x6f, 0x6e, 0x88,
+	0x01, 0x01, 0x12, 0x1b, 0x0a, 0x09, 0x70, 0x61, 0x67, 0x65, 0x5f, 0x73, 0x69, 0x7a, 0x65, 0x18,
+	0x05, 0x20, 0x01, 0x28, 0x0d, 0x52, 0x08, 0x70, 0x61, 0x67, 0x65, 0x53, 0x69, 0x7a, 0x65, 0x12,
+	0x1d, 0x0a, 0x0a, 0x70, 0x61, 0x67, 0x65, 0x5f, 0x74, 0x6f, 0x6b, 0x65, 0x6e, 0x18, 0x06, 0x20,
+	0x01, 0x28, 0x09, 0x52, 0x09, 0x70, 0x61, 0x67, 0x65, 0x54, 0x6f, 0x6b, 0x65, 0x6e, 0x42, 0x0a,
+	0x0a, 0x08, 0x5f, 0x76, 0x65, 0x72, 0x73, 0x69, 0x6f, 0x6e, 0x22, 0xf7, 0x01, 0x0a, 0x1f, 0x47,
+	0x65, 0x74, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41, 0x72,
+	0x74, 0x69, 0x66, 0x61, 0x63, 0x74, 0x52, 0x65, 0x73, 0x70, 0x6f, 0x6e, 0x73, 0x65, 0x12, 0x19,
+	0x0a, 0x08, 0x68, 0x65, 0x61, 0x64, 0x5f, 0x6f, 0x69, 0x64, 0x18, 0x01, 0x20, 0x01, 0x28, 0x09,
+	0x52, 0x07, 0x68, 0x65, 0x61, 0x64, 0x4f, 0x69, 0x64, 0x12, 0x44, 0x0a, 0x08, 0x61, 0x72, 0x74,
+	0x69, 0x66, 0x61, 0x63, 0x74, 0x18, 0x02, 0x20, 0x01, 0x28, 0x0b, 0x32, 0x28, 0x2e, 0x64, 0x65,
+	0x70, 0x6f, 0x74, 0x2e, 0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32,
+	0x2e, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41, 0x72, 0x74,
+	0x69, 0x66, 0x61, 0x63, 0x74, 0x52, 0x08, 0x61, 0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74, 0x12,
+	0x4b, 0x0a, 0x08, 0x76, 0x65, 0x72, 0x73, 0x69, 0x6f, 0x6e, 0x73, 0x18, 0x03, 0x20, 0x03, 0x28,
+	0x0b, 0x32, 0x2f, 0x2e, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2e, 0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76,
+	0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x2e, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75,
+	0x65, 0x73, 0x74, 0x41, 0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74, 0x56, 0x65, 0x72, 0x73, 0x69,
+	0x6f, 0x6e, 0x52, 0x08, 0x76, 0x65, 0x72, 0x73, 0x69, 0x6f, 0x6e, 0x73, 0x12, 0x26, 0x0a, 0x0f,
+	0x6e, 0x65, 0x78, 0x74, 0x5f, 0x70, 0x61, 0x67, 0x65, 0x5f, 0x74, 0x6f, 0x6b, 0x65, 0x6e, 0x18,
+	0x04, 0x20, 0x01, 0x28, 0x09, 0x52, 0x0d, 0x6e, 0x65, 0x78, 0x74, 0x50, 0x61, 0x67, 0x65, 0x54,
+	0x6f, 0x6b, 0x65, 0x6e, 0x22, 0xf1, 0x01, 0x0a, 0x21, 0x44, 0x65, 0x6c, 0x65, 0x74, 0x65, 0x4d,
+	0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41, 0x72, 0x74, 0x69, 0x66,
+	0x61, 0x63, 0x74, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x12, 0x23, 0x0a, 0x0d, 0x72, 0x65,
+	0x70, 0x6f, 0x73, 0x69, 0x74, 0x6f, 0x72, 0x79, 0x5f, 0x69, 0x64, 0x18, 0x01, 0x20, 0x01, 0x28,
+	0x09, 0x52, 0x0c, 0x72, 0x65, 0x70, 0x6f, 0x73, 0x69, 0x74, 0x6f, 0x72, 0x79, 0x49, 0x64, 0x12,
+	0x28, 0x0a, 0x10, 0x6d, 0x65, 0x72, 0x67, 0x65, 0x5f, 0x72, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74,
+	0x5f, 0x69, 0x64, 0x18, 0x02, 0x20, 0x01, 0x28, 0x09, 0x52, 0x0e, 0x6d, 0x65, 0x72, 0x67, 0x65,
+	0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x49, 0x64, 0x12, 0x18, 0x0a, 0x06, 0x6e, 0x75, 0x6d,
+	0x62, 0x65, 0x72, 0x18, 0x03, 0x20, 0x01, 0x28, 0x0d, 0x48, 0x00, 0x52, 0x06, 0x6e, 0x75, 0x6d,
+	0x62, 0x65, 0x72, 0x12, 0x14, 0x0a, 0x04, 0x6e, 0x61, 0x6d, 0x65, 0x18, 0x04, 0x20, 0x01, 0x28,
+	0x09, 0x48, 0x00, 0x52, 0x04, 0x6e, 0x61, 0x6d, 0x65, 0x12, 0x2e, 0x0a, 0x10, 0x65, 0x78, 0x70,
+	0x65, 0x63, 0x74, 0x65, 0x64, 0x5f, 0x76, 0x65, 0x72, 0x73, 0x69, 0x6f, 0x6e, 0x18, 0x05, 0x20,
+	0x01, 0x28, 0x0d, 0x48, 0x01, 0x52, 0x0f, 0x65, 0x78, 0x70, 0x65, 0x63, 0x74, 0x65, 0x64, 0x56,
+	0x65, 0x72, 0x73, 0x69, 0x6f, 0x6e, 0x88, 0x01, 0x01, 0x42, 0x08, 0x0a, 0x06, 0x74, 0x61, 0x72,
+	0x67, 0x65, 0x74, 0x42, 0x13, 0x0a, 0x11, 0x5f, 0x65, 0x78, 0x70, 0x65, 0x63, 0x74, 0x65, 0x64,
+	0x5f, 0x76, 0x65, 0x72, 0x73, 0x69, 0x6f, 0x6e, 0x22, 0x24, 0x0a, 0x22, 0x44, 0x65, 0x6c, 0x65,
+	0x74, 0x65, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41, 0x72,
+	0x74, 0x69, 0x66, 0x61, 0x63, 0x74, 0x52, 0x65, 0x73, 0x70, 0x6f, 0x6e, 0x73, 0x65, 0x2a, 0xad,
 	0x02, 0x0a, 0x16, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x43,
 	0x68, 0x65, 0x63, 0x6b, 0x53, 0x74, 0x61, 0x74, 0x65, 0x12, 0x29, 0x0a, 0x25, 0x4d, 0x45, 0x52,
 	0x47, 0x45, 0x5f, 0x52, 0x45, 0x51, 0x55, 0x45, 0x53, 0x54, 0x5f, 0x43, 0x48, 0x45, 0x43, 0x4b,
@@ -5624,8 +6902,8 @@ var file_depot_code_v1beta2_merge_request_proto_rawDesc = []byte{
 	0x5f, 0x43, 0x48, 0x45, 0x43, 0x4b, 0x5f, 0x53, 0x54, 0x41, 0x54, 0x45, 0x5f, 0x51, 0x55, 0x45,
 	0x55, 0x45, 0x44, 0x10, 0x05, 0x12, 0x27, 0x0a, 0x23, 0x4d, 0x45, 0x52, 0x47, 0x45, 0x5f, 0x52,
 	0x45, 0x51, 0x55, 0x45, 0x53, 0x54, 0x5f, 0x43, 0x48, 0x45, 0x43, 0x4b, 0x5f, 0x53, 0x54, 0x41,
-	0x54, 0x45, 0x5f, 0x43, 0x41, 0x4e, 0x43, 0x45, 0x4c, 0x4c, 0x45, 0x44, 0x10, 0x06, 0x32, 0xb9,
-	0x16, 0x0a, 0x13, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x53,
+	0x54, 0x45, 0x5f, 0x43, 0x41, 0x4e, 0x43, 0x45, 0x4c, 0x4c, 0x45, 0x44, 0x10, 0x06, 0x32, 0x83,
+	0x1c, 0x0a, 0x13, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x53,
 	0x65, 0x72, 0x76, 0x69, 0x63, 0x65, 0x12, 0x5d, 0x0a, 0x09, 0x47, 0x65, 0x74, 0x56, 0x69, 0x65,
 	0x77, 0x65, 0x72, 0x12, 0x24, 0x2e, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2e, 0x63, 0x6f, 0x64, 0x65,
 	0x2e, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x2e, 0x47, 0x65, 0x74, 0x56, 0x69, 0x65, 0x77,
@@ -5804,21 +7082,66 @@ var file_depot_code_v1beta2_merge_request_proto_rawDesc = []byte{
 	0x74, 0x73, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x1a, 0x2d, 0x2e, 0x64, 0x65, 0x70, 0x6f,
 	0x74, 0x2e, 0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x2e, 0x4c,
 	0x69, 0x73, 0x74, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x73,
-	0x52, 0x65, 0x73, 0x70, 0x6f, 0x6e, 0x73, 0x65, 0x22, 0x00, 0x42, 0xd4, 0x01, 0x0a, 0x16, 0x63,
-	0x6f, 0x6d, 0x2e, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2e, 0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31,
-	0x62, 0x65, 0x74, 0x61, 0x32, 0x42, 0x11, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75,
-	0x65, 0x73, 0x74, 0x50, 0x72, 0x6f, 0x74, 0x6f, 0x50, 0x01, 0x5a, 0x3d, 0x67, 0x69, 0x74, 0x68,
-	0x75, 0x62, 0x2e, 0x63, 0x6f, 0x6d, 0x2f, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2f, 0x63, 0x6c, 0x69,
-	0x2f, 0x70, 0x6b, 0x67, 0x2f, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x2f, 0x64, 0x65, 0x70, 0x6f, 0x74,
-	0x2f, 0x63, 0x6f, 0x64, 0x65, 0x2f, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x3b, 0x63, 0x6f,
-	0x64, 0x65, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0xa2, 0x02, 0x03, 0x44, 0x43, 0x58, 0xaa,
-	0x02, 0x12, 0x44, 0x65, 0x70, 0x6f, 0x74, 0x2e, 0x43, 0x6f, 0x64, 0x65, 0x2e, 0x56, 0x31, 0x62,
-	0x65, 0x74, 0x61, 0x32, 0xca, 0x02, 0x12, 0x44, 0x65, 0x70, 0x6f, 0x74, 0x5c, 0x43, 0x6f, 0x64,
-	0x65, 0x5c, 0x56, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0xe2, 0x02, 0x1e, 0x44, 0x65, 0x70, 0x6f,
-	0x74, 0x5c, 0x43, 0x6f, 0x64, 0x65, 0x5c, 0x56, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x5c, 0x47,
-	0x50, 0x42, 0x4d, 0x65, 0x74, 0x61, 0x64, 0x61, 0x74, 0x61, 0xea, 0x02, 0x14, 0x44, 0x65, 0x70,
-	0x6f, 0x74, 0x3a, 0x3a, 0x43, 0x6f, 0x64, 0x65, 0x3a, 0x3a, 0x56, 0x31, 0x62, 0x65, 0x74, 0x61,
-	0x32, 0x62, 0x06, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x33,
+	0x52, 0x65, 0x73, 0x70, 0x6f, 0x6e, 0x73, 0x65, 0x22, 0x00, 0x12, 0x8d, 0x01, 0x0a, 0x1a, 0x43,
+	0x72, 0x65, 0x61, 0x74, 0x65, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73,
+	0x74, 0x41, 0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74, 0x12, 0x35, 0x2e, 0x64, 0x65, 0x70, 0x6f,
+	0x74, 0x2e, 0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x2e, 0x43,
+	0x72, 0x65, 0x61, 0x74, 0x65, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73,
+	0x74, 0x41, 0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74,
+	0x1a, 0x36, 0x2e, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2e, 0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31,
+	0x62, 0x65, 0x74, 0x61, 0x32, 0x2e, 0x43, 0x72, 0x65, 0x61, 0x74, 0x65, 0x4d, 0x65, 0x72, 0x67,
+	0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41, 0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74,
+	0x52, 0x65, 0x73, 0x70, 0x6f, 0x6e, 0x73, 0x65, 0x22, 0x00, 0x12, 0x8d, 0x01, 0x0a, 0x1a, 0x55,
+	0x70, 0x64, 0x61, 0x74, 0x65, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73,
+	0x74, 0x41, 0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74, 0x12, 0x35, 0x2e, 0x64, 0x65, 0x70, 0x6f,
+	0x74, 0x2e, 0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x2e, 0x55,
+	0x70, 0x64, 0x61, 0x74, 0x65, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73,
+	0x74, 0x41, 0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74,
+	0x1a, 0x36, 0x2e, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2e, 0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31,
+	0x62, 0x65, 0x74, 0x61, 0x32, 0x2e, 0x55, 0x70, 0x64, 0x61, 0x74, 0x65, 0x4d, 0x65, 0x72, 0x67,
+	0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41, 0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74,
+	0x52, 0x65, 0x73, 0x70, 0x6f, 0x6e, 0x73, 0x65, 0x22, 0x00, 0x12, 0x8d, 0x01, 0x0a, 0x19, 0x4c,
+	0x69, 0x73, 0x74, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41,
+	0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74, 0x73, 0x12, 0x34, 0x2e, 0x64, 0x65, 0x70, 0x6f, 0x74,
+	0x2e, 0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x2e, 0x4c, 0x69,
+	0x73, 0x74, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41, 0x72,
+	0x74, 0x69, 0x66, 0x61, 0x63, 0x74, 0x73, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x1a, 0x35,
+	0x2e, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2e, 0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65,
+	0x74, 0x61, 0x32, 0x2e, 0x4c, 0x69, 0x73, 0x74, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71,
+	0x75, 0x65, 0x73, 0x74, 0x41, 0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74, 0x73, 0x52, 0x65, 0x73,
+	0x70, 0x6f, 0x6e, 0x73, 0x65, 0x22, 0x03, 0x90, 0x02, 0x01, 0x12, 0x87, 0x01, 0x0a, 0x17, 0x47,
+	0x65, 0x74, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41, 0x72,
+	0x74, 0x69, 0x66, 0x61, 0x63, 0x74, 0x12, 0x32, 0x2e, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2e, 0x63,
+	0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x2e, 0x47, 0x65, 0x74, 0x4d,
+	0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41, 0x72, 0x74, 0x69, 0x66,
+	0x61, 0x63, 0x74, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x1a, 0x33, 0x2e, 0x64, 0x65, 0x70,
+	0x6f, 0x74, 0x2e, 0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x2e,
+	0x47, 0x65, 0x74, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41,
+	0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74, 0x52, 0x65, 0x73, 0x70, 0x6f, 0x6e, 0x73, 0x65, 0x22,
+	0x03, 0x90, 0x02, 0x01, 0x12, 0x8d, 0x01, 0x0a, 0x1a, 0x44, 0x65, 0x6c, 0x65, 0x74, 0x65, 0x4d,
+	0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41, 0x72, 0x74, 0x69, 0x66,
+	0x61, 0x63, 0x74, 0x12, 0x35, 0x2e, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2e, 0x63, 0x6f, 0x64, 0x65,
+	0x2e, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x2e, 0x44, 0x65, 0x6c, 0x65, 0x74, 0x65, 0x4d,
+	0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x41, 0x72, 0x74, 0x69, 0x66,
+	0x61, 0x63, 0x74, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x1a, 0x36, 0x2e, 0x64, 0x65, 0x70,
+	0x6f, 0x74, 0x2e, 0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x2e,
+	0x44, 0x65, 0x6c, 0x65, 0x74, 0x65, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65,
+	0x73, 0x74, 0x41, 0x72, 0x74, 0x69, 0x66, 0x61, 0x63, 0x74, 0x52, 0x65, 0x73, 0x70, 0x6f, 0x6e,
+	0x73, 0x65, 0x22, 0x00, 0x42, 0xd4, 0x01, 0x0a, 0x16, 0x63, 0x6f, 0x6d, 0x2e, 0x64, 0x65, 0x70,
+	0x6f, 0x74, 0x2e, 0x63, 0x6f, 0x64, 0x65, 0x2e, 0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x42,
+	0x11, 0x4d, 0x65, 0x72, 0x67, 0x65, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x50, 0x72, 0x6f,
+	0x74, 0x6f, 0x50, 0x01, 0x5a, 0x3d, 0x67, 0x69, 0x74, 0x68, 0x75, 0x62, 0x2e, 0x63, 0x6f, 0x6d,
+	0x2f, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2f, 0x63, 0x6c, 0x69, 0x2f, 0x70, 0x6b, 0x67, 0x2f, 0x70,
+	0x72, 0x6f, 0x74, 0x6f, 0x2f, 0x64, 0x65, 0x70, 0x6f, 0x74, 0x2f, 0x63, 0x6f, 0x64, 0x65, 0x2f,
+	0x76, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x3b, 0x63, 0x6f, 0x64, 0x65, 0x76, 0x31, 0x62, 0x65,
+	0x74, 0x61, 0x32, 0xa2, 0x02, 0x03, 0x44, 0x43, 0x58, 0xaa, 0x02, 0x12, 0x44, 0x65, 0x70, 0x6f,
+	0x74, 0x2e, 0x43, 0x6f, 0x64, 0x65, 0x2e, 0x56, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0xca, 0x02,
+	0x12, 0x44, 0x65, 0x70, 0x6f, 0x74, 0x5c, 0x43, 0x6f, 0x64, 0x65, 0x5c, 0x56, 0x31, 0x62, 0x65,
+	0x74, 0x61, 0x32, 0xe2, 0x02, 0x1e, 0x44, 0x65, 0x70, 0x6f, 0x74, 0x5c, 0x43, 0x6f, 0x64, 0x65,
+	0x5c, 0x56, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x5c, 0x47, 0x50, 0x42, 0x4d, 0x65, 0x74, 0x61,
+	0x64, 0x61, 0x74, 0x61, 0xea, 0x02, 0x14, 0x44, 0x65, 0x70, 0x6f, 0x74, 0x3a, 0x3a, 0x43, 0x6f,
+	0x64, 0x65, 0x3a, 0x3a, 0x56, 0x31, 0x62, 0x65, 0x74, 0x61, 0x32, 0x62, 0x06, 0x70, 0x72, 0x6f,
+	0x74, 0x6f, 0x33,
 }
 
 var (
@@ -5834,7 +7157,7 @@ func file_depot_code_v1beta2_merge_request_proto_rawDescGZIP() []byte {
 }
 
 var file_depot_code_v1beta2_merge_request_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
-var file_depot_code_v1beta2_merge_request_proto_msgTypes = make([]protoimpl.MessageInfo, 58)
+var file_depot_code_v1beta2_merge_request_proto_msgTypes = make([]protoimpl.MessageInfo, 71)
 var file_depot_code_v1beta2_merge_request_proto_goTypes = []interface{}{
 	(MergeRequestCheckState)(0),                     // 0: depot.code.v1beta2.MergeRequestCheckState
 	(MergeRequestActor_Kind)(0),                     // 1: depot.code.v1beta2.MergeRequestActor.Kind
@@ -5899,135 +7222,168 @@ var file_depot_code_v1beta2_merge_request_proto_goTypes = []interface{}{
 	(*GetViewerRequest)(nil),                        // 60: depot.code.v1beta2.GetViewerRequest
 	(*GetViewerResponse)(nil),                       // 61: depot.code.v1beta2.GetViewerResponse
 	(*MergeRequestViewerPermissions)(nil),           // 62: depot.code.v1beta2.MergeRequestViewerPermissions
-	(*GetMergeRequestRequest_HeadRef)(nil),          // 63: depot.code.v1beta2.GetMergeRequestRequest.HeadRef
-	(*MergeRequestReadiness_Reason)(nil),            // 64: depot.code.v1beta2.MergeRequestReadiness.Reason
-	(*MergeRequestReadiness_CiWorkflow)(nil),        // 65: depot.code.v1beta2.MergeRequestReadiness.CiWorkflow
-	(*MergeRequestReadiness_AgentCheck)(nil),        // 66: depot.code.v1beta2.MergeRequestReadiness.AgentCheck
-	nil,                                             // 67: depot.code.v1beta2.BeginMergeRequestAssetUploadResponse.UploadHeadersEntry
-	(*timestamppb.Timestamp)(nil),                   // 68: google.protobuf.Timestamp
-	(*RuleResults)(nil),                             // 69: depot.code.v1beta2.RuleResults
-	(*RuleBypass)(nil),                              // 70: depot.code.v1beta2.RuleBypass
+	(*MergeRequestArtifactVersion)(nil),             // 63: depot.code.v1beta2.MergeRequestArtifactVersion
+	(*MergeRequestArtifactSummary)(nil),             // 64: depot.code.v1beta2.MergeRequestArtifactSummary
+	(*MergeRequestArtifact)(nil),                    // 65: depot.code.v1beta2.MergeRequestArtifact
+	(*CreateMergeRequestArtifactRequest)(nil),       // 66: depot.code.v1beta2.CreateMergeRequestArtifactRequest
+	(*CreateMergeRequestArtifactResponse)(nil),      // 67: depot.code.v1beta2.CreateMergeRequestArtifactResponse
+	(*UpdateMergeRequestArtifactRequest)(nil),       // 68: depot.code.v1beta2.UpdateMergeRequestArtifactRequest
+	(*UpdateMergeRequestArtifactResponse)(nil),      // 69: depot.code.v1beta2.UpdateMergeRequestArtifactResponse
+	(*ListMergeRequestArtifactsRequest)(nil),        // 70: depot.code.v1beta2.ListMergeRequestArtifactsRequest
+	(*ListMergeRequestArtifactsResponse)(nil),       // 71: depot.code.v1beta2.ListMergeRequestArtifactsResponse
+	(*GetMergeRequestArtifactRequest)(nil),          // 72: depot.code.v1beta2.GetMergeRequestArtifactRequest
+	(*GetMergeRequestArtifactResponse)(nil),         // 73: depot.code.v1beta2.GetMergeRequestArtifactResponse
+	(*DeleteMergeRequestArtifactRequest)(nil),       // 74: depot.code.v1beta2.DeleteMergeRequestArtifactRequest
+	(*DeleteMergeRequestArtifactResponse)(nil),      // 75: depot.code.v1beta2.DeleteMergeRequestArtifactResponse
+	(*GetMergeRequestRequest_HeadRef)(nil),          // 76: depot.code.v1beta2.GetMergeRequestRequest.HeadRef
+	(*MergeRequestReadiness_Reason)(nil),            // 77: depot.code.v1beta2.MergeRequestReadiness.Reason
+	(*MergeRequestReadiness_CiWorkflow)(nil),        // 78: depot.code.v1beta2.MergeRequestReadiness.CiWorkflow
+	(*MergeRequestReadiness_AgentCheck)(nil),        // 79: depot.code.v1beta2.MergeRequestReadiness.AgentCheck
+	nil,                                             // 80: depot.code.v1beta2.BeginMergeRequestAssetUploadResponse.UploadHeadersEntry
+	(*timestamppb.Timestamp)(nil),                   // 81: google.protobuf.Timestamp
+	(*RuleResults)(nil),                             // 82: depot.code.v1beta2.RuleResults
+	(*RuleBypass)(nil),                              // 83: depot.code.v1beta2.RuleBypass
 }
 var file_depot_code_v1beta2_merge_request_proto_depIdxs = []int32{
-	1,  // 0: depot.code.v1beta2.MergeRequestActor.kind:type_name -> depot.code.v1beta2.MergeRequestActor.Kind
-	10, // 1: depot.code.v1beta2.MergeRequestActor.on_behalf_of:type_name -> depot.code.v1beta2.MergeRequestActor
-	2,  // 2: depot.code.v1beta2.MergeRequest.state:type_name -> depot.code.v1beta2.MergeRequest.State
-	10, // 3: depot.code.v1beta2.MergeRequest.author:type_name -> depot.code.v1beta2.MergeRequestActor
-	68, // 4: depot.code.v1beta2.MergeRequest.merged_at:type_name -> google.protobuf.Timestamp
-	10, // 5: depot.code.v1beta2.MergeRequest.merged_by:type_name -> depot.code.v1beta2.MergeRequestActor
-	68, // 6: depot.code.v1beta2.MergeRequest.closed_at:type_name -> google.protobuf.Timestamp
-	68, // 7: depot.code.v1beta2.MergeRequest.created_at:type_name -> google.protobuf.Timestamp
-	68, // 8: depot.code.v1beta2.MergeRequest.updated_at:type_name -> google.protobuf.Timestamp
-	12, // 9: depot.code.v1beta2.MergeRequest.queue_when_ready:type_name -> depot.code.v1beta2.QueueWhenReady
-	10, // 10: depot.code.v1beta2.QueueWhenReady.requested_by:type_name -> depot.code.v1beta2.MergeRequestActor
-	68, // 11: depot.code.v1beta2.QueueWhenReady.requested_at:type_name -> google.protobuf.Timestamp
-	10, // 12: depot.code.v1beta2.MergeRequestHeadChange.actor:type_name -> depot.code.v1beta2.MergeRequestActor
-	68, // 13: depot.code.v1beta2.MergeRequestHeadChange.created_at:type_name -> google.protobuf.Timestamp
-	10, // 14: depot.code.v1beta2.MergeRequestComment.author:type_name -> depot.code.v1beta2.MergeRequestActor
-	68, // 15: depot.code.v1beta2.MergeRequestComment.created_at:type_name -> google.protobuf.Timestamp
-	68, // 16: depot.code.v1beta2.MergeRequestComment.edited_at:type_name -> google.protobuf.Timestamp
-	68, // 17: depot.code.v1beta2.MergeRequestComment.deleted_at:type_name -> google.protobuf.Timestamp
-	15, // 18: depot.code.v1beta2.MergeRequestComment.anchor:type_name -> depot.code.v1beta2.MergeRequestCommentAnchor
-	68, // 19: depot.code.v1beta2.MergeRequestComment.resolved_at:type_name -> google.protobuf.Timestamp
-	10, // 20: depot.code.v1beta2.MergeRequestComment.resolved_by:type_name -> depot.code.v1beta2.MergeRequestActor
-	3,  // 21: depot.code.v1beta2.MergeRequestCommentAnchor.side:type_name -> depot.code.v1beta2.MergeRequestCommentAnchor.Side
-	10, // 22: depot.code.v1beta2.MergeRequestApproval.approver:type_name -> depot.code.v1beta2.MergeRequestActor
-	68, // 23: depot.code.v1beta2.MergeRequestApproval.created_at:type_name -> google.protobuf.Timestamp
-	68, // 24: depot.code.v1beta2.MergeRequestApproval.withdrawn_at:type_name -> google.protobuf.Timestamp
-	11, // 25: depot.code.v1beta2.CreateMergeRequestWithBaseResponse.merge_request:type_name -> depot.code.v1beta2.MergeRequest
-	21, // 26: depot.code.v1beta2.CreateMergeRequestWithBaseResponse.overlaps:type_name -> depot.code.v1beta2.MergeRequestOverlaps
-	11, // 27: depot.code.v1beta2.CreateMergeRequestResponse.merge_request:type_name -> depot.code.v1beta2.MergeRequest
-	21, // 28: depot.code.v1beta2.CreateMergeRequestResponse.overlaps:type_name -> depot.code.v1beta2.MergeRequestOverlaps
-	22, // 29: depot.code.v1beta2.MergeRequestOverlaps.merge_requests:type_name -> depot.code.v1beta2.MergeRequestOverlap
-	63, // 30: depot.code.v1beta2.GetMergeRequestRequest.head:type_name -> depot.code.v1beta2.GetMergeRequestRequest.HeadRef
-	11, // 31: depot.code.v1beta2.GetMergeRequestResponse.merge_request:type_name -> depot.code.v1beta2.MergeRequest
-	13, // 32: depot.code.v1beta2.GetMergeRequestResponse.head_changes:type_name -> depot.code.v1beta2.MergeRequestHeadChange
-	14, // 33: depot.code.v1beta2.GetMergeRequestResponse.comments:type_name -> depot.code.v1beta2.MergeRequestComment
-	16, // 34: depot.code.v1beta2.GetMergeRequestResponse.approvals:type_name -> depot.code.v1beta2.MergeRequestApproval
-	25, // 35: depot.code.v1beta2.GetMergeRequestResponse.readiness:type_name -> depot.code.v1beta2.MergeRequestReadiness
-	21, // 36: depot.code.v1beta2.GetMergeRequestResponse.overlaps:type_name -> depot.code.v1beta2.MergeRequestOverlaps
-	10, // 37: depot.code.v1beta2.GetMergeRequestResponse.viewer:type_name -> depot.code.v1beta2.MergeRequestActor
-	62, // 38: depot.code.v1beta2.GetMergeRequestResponse.viewer_permissions:type_name -> depot.code.v1beta2.MergeRequestViewerPermissions
-	69, // 39: depot.code.v1beta2.GetMergeRequestResponse.rule_results:type_name -> depot.code.v1beta2.RuleResults
-	70, // 40: depot.code.v1beta2.GetMergeRequestResponse.rule_bypass:type_name -> depot.code.v1beta2.RuleBypass
-	4,  // 41: depot.code.v1beta2.MergeRequestReadiness.verdict:type_name -> depot.code.v1beta2.MergeRequestReadiness.Verdict
-	5,  // 42: depot.code.v1beta2.MergeRequestReadiness.mergeability:type_name -> depot.code.v1beta2.MergeRequestReadiness.Mergeability
-	6,  // 43: depot.code.v1beta2.MergeRequestReadiness.standing:type_name -> depot.code.v1beta2.MergeRequestReadiness.Standing
-	64, // 44: depot.code.v1beta2.MergeRequestReadiness.reasons:type_name -> depot.code.v1beta2.MergeRequestReadiness.Reason
-	0,  // 45: depot.code.v1beta2.MergeRequestReadiness.ci_state:type_name -> depot.code.v1beta2.MergeRequestCheckState
-	65, // 46: depot.code.v1beta2.MergeRequestReadiness.ci_workflows:type_name -> depot.code.v1beta2.MergeRequestReadiness.CiWorkflow
-	0,  // 47: depot.code.v1beta2.MergeRequestReadiness.agent_checks_state:type_name -> depot.code.v1beta2.MergeRequestCheckState
-	66, // 48: depot.code.v1beta2.MergeRequestReadiness.agent_checks:type_name -> depot.code.v1beta2.MergeRequestReadiness.AgentCheck
-	16, // 49: depot.code.v1beta2.MergeRequestReadiness.counting_approvals:type_name -> depot.code.v1beta2.MergeRequestApproval
-	63, // 50: depot.code.v1beta2.MergeMergeRequestRequest.head:type_name -> depot.code.v1beta2.GetMergeRequestRequest.HeadRef
-	11, // 51: depot.code.v1beta2.MergeMergeRequestResponse.merge_request:type_name -> depot.code.v1beta2.MergeRequest
-	63, // 52: depot.code.v1beta2.MergeMergeRequestWithMethodRequest.head:type_name -> depot.code.v1beta2.GetMergeRequestRequest.HeadRef
-	8,  // 53: depot.code.v1beta2.MergeMergeRequestWithMethodRequest.method:type_name -> depot.code.v1beta2.MergeMergeRequestWithMethodRequest.Method
-	11, // 54: depot.code.v1beta2.MergeMergeRequestWithMethodResponse.merge_request:type_name -> depot.code.v1beta2.MergeRequest
-	2,  // 55: depot.code.v1beta2.UpdateMergeRequestRequest.state:type_name -> depot.code.v1beta2.MergeRequest.State
-	11, // 56: depot.code.v1beta2.UpdateMergeRequestResponse.merge_request:type_name -> depot.code.v1beta2.MergeRequest
-	15, // 57: depot.code.v1beta2.CreateMergeRequestCommentRequest.anchor:type_name -> depot.code.v1beta2.MergeRequestCommentAnchor
-	14, // 58: depot.code.v1beta2.CreateMergeRequestCommentResponse.comment:type_name -> depot.code.v1beta2.MergeRequestComment
-	14, // 59: depot.code.v1beta2.UpdateMergeRequestCommentResponse.comment:type_name -> depot.code.v1beta2.MergeRequestComment
-	14, // 60: depot.code.v1beta2.ResolveMergeRequestThreadResponse.comment:type_name -> depot.code.v1beta2.MergeRequestComment
-	14, // 61: depot.code.v1beta2.UnresolveMergeRequestThreadResponse.comment:type_name -> depot.code.v1beta2.MergeRequestComment
-	16, // 62: depot.code.v1beta2.ApproveMergeRequestAtRevisionResponse.approval:type_name -> depot.code.v1beta2.MergeRequestApproval
-	16, // 63: depot.code.v1beta2.ApproveMergeRequestResponse.approval:type_name -> depot.code.v1beta2.MergeRequestApproval
-	67, // 64: depot.code.v1beta2.BeginMergeRequestAssetUploadResponse.upload_headers:type_name -> depot.code.v1beta2.BeginMergeRequestAssetUploadResponse.UploadHeadersEntry
-	9,  // 65: depot.code.v1beta2.ListMergeRequestsRequest.state:type_name -> depot.code.v1beta2.ListMergeRequestsRequest.StateFilter
-	10, // 66: depot.code.v1beta2.ListMergeRequestsRequest.author:type_name -> depot.code.v1beta2.MergeRequestActor
-	11, // 67: depot.code.v1beta2.ListMergeRequestsResponse.merge_requests:type_name -> depot.code.v1beta2.MergeRequest
-	10, // 68: depot.code.v1beta2.GetViewerResponse.viewer:type_name -> depot.code.v1beta2.MergeRequestActor
-	7,  // 69: depot.code.v1beta2.MergeRequestReadiness.Reason.kind:type_name -> depot.code.v1beta2.MergeRequestReadiness.Reason.Kind
-	0,  // 70: depot.code.v1beta2.MergeRequestReadiness.CiWorkflow.state:type_name -> depot.code.v1beta2.MergeRequestCheckState
-	0,  // 71: depot.code.v1beta2.MergeRequestReadiness.AgentCheck.state:type_name -> depot.code.v1beta2.MergeRequestCheckState
-	60, // 72: depot.code.v1beta2.MergeRequestService.GetViewer:input_type -> depot.code.v1beta2.GetViewerRequest
-	52, // 73: depot.code.v1beta2.MergeRequestService.BeginMergeRequestAssetUpload:input_type -> depot.code.v1beta2.BeginMergeRequestAssetUploadRequest
-	54, // 74: depot.code.v1beta2.MergeRequestService.CompleteMergeRequestAssetUpload:input_type -> depot.code.v1beta2.CompleteMergeRequestAssetUploadRequest
-	56, // 75: depot.code.v1beta2.MergeRequestService.GetMergeRequestAssetURL:input_type -> depot.code.v1beta2.GetMergeRequestAssetURLRequest
-	48, // 76: depot.code.v1beta2.MergeRequestService.GetRepositoryReviewSettings:input_type -> depot.code.v1beta2.GetRepositoryReviewSettingsRequest
-	49, // 77: depot.code.v1beta2.MergeRequestService.UpdateRepositoryReviewSettings:input_type -> depot.code.v1beta2.UpdateRepositoryReviewSettingsRequest
-	17, // 78: depot.code.v1beta2.MergeRequestService.CreateMergeRequestWithBase:input_type -> depot.code.v1beta2.CreateMergeRequestWithBaseRequest
-	19, // 79: depot.code.v1beta2.MergeRequestService.CreateMergeRequest:input_type -> depot.code.v1beta2.CreateMergeRequestRequest
-	23, // 80: depot.code.v1beta2.MergeRequestService.GetMergeRequest:input_type -> depot.code.v1beta2.GetMergeRequestRequest
-	26, // 81: depot.code.v1beta2.MergeRequestService.MergeMergeRequest:input_type -> depot.code.v1beta2.MergeMergeRequestRequest
-	28, // 82: depot.code.v1beta2.MergeRequestService.MergeMergeRequestWithMethod:input_type -> depot.code.v1beta2.MergeMergeRequestWithMethodRequest
-	30, // 83: depot.code.v1beta2.MergeRequestService.UpdateMergeRequest:input_type -> depot.code.v1beta2.UpdateMergeRequestRequest
-	32, // 84: depot.code.v1beta2.MergeRequestService.CreateMergeRequestComment:input_type -> depot.code.v1beta2.CreateMergeRequestCommentRequest
-	34, // 85: depot.code.v1beta2.MergeRequestService.UpdateMergeRequestComment:input_type -> depot.code.v1beta2.UpdateMergeRequestCommentRequest
-	36, // 86: depot.code.v1beta2.MergeRequestService.DeleteMergeRequestComment:input_type -> depot.code.v1beta2.DeleteMergeRequestCommentRequest
-	38, // 87: depot.code.v1beta2.MergeRequestService.ResolveMergeRequestThread:input_type -> depot.code.v1beta2.ResolveMergeRequestThreadRequest
-	40, // 88: depot.code.v1beta2.MergeRequestService.UnresolveMergeRequestThread:input_type -> depot.code.v1beta2.UnresolveMergeRequestThreadRequest
-	42, // 89: depot.code.v1beta2.MergeRequestService.ApproveMergeRequest:input_type -> depot.code.v1beta2.ApproveMergeRequestRequest
-	43, // 90: depot.code.v1beta2.MergeRequestService.ApproveMergeRequestAtRevision:input_type -> depot.code.v1beta2.ApproveMergeRequestAtRevisionRequest
-	46, // 91: depot.code.v1beta2.MergeRequestService.RemoveMergeRequestApproval:input_type -> depot.code.v1beta2.RemoveMergeRequestApprovalRequest
-	58, // 92: depot.code.v1beta2.MergeRequestService.ListMergeRequests:input_type -> depot.code.v1beta2.ListMergeRequestsRequest
-	61, // 93: depot.code.v1beta2.MergeRequestService.GetViewer:output_type -> depot.code.v1beta2.GetViewerResponse
-	53, // 94: depot.code.v1beta2.MergeRequestService.BeginMergeRequestAssetUpload:output_type -> depot.code.v1beta2.BeginMergeRequestAssetUploadResponse
-	55, // 95: depot.code.v1beta2.MergeRequestService.CompleteMergeRequestAssetUpload:output_type -> depot.code.v1beta2.CompleteMergeRequestAssetUploadResponse
-	57, // 96: depot.code.v1beta2.MergeRequestService.GetMergeRequestAssetURL:output_type -> depot.code.v1beta2.GetMergeRequestAssetURLResponse
-	50, // 97: depot.code.v1beta2.MergeRequestService.GetRepositoryReviewSettings:output_type -> depot.code.v1beta2.GetRepositoryReviewSettingsResponse
-	51, // 98: depot.code.v1beta2.MergeRequestService.UpdateRepositoryReviewSettings:output_type -> depot.code.v1beta2.UpdateRepositoryReviewSettingsResponse
-	18, // 99: depot.code.v1beta2.MergeRequestService.CreateMergeRequestWithBase:output_type -> depot.code.v1beta2.CreateMergeRequestWithBaseResponse
-	20, // 100: depot.code.v1beta2.MergeRequestService.CreateMergeRequest:output_type -> depot.code.v1beta2.CreateMergeRequestResponse
-	24, // 101: depot.code.v1beta2.MergeRequestService.GetMergeRequest:output_type -> depot.code.v1beta2.GetMergeRequestResponse
-	27, // 102: depot.code.v1beta2.MergeRequestService.MergeMergeRequest:output_type -> depot.code.v1beta2.MergeMergeRequestResponse
-	29, // 103: depot.code.v1beta2.MergeRequestService.MergeMergeRequestWithMethod:output_type -> depot.code.v1beta2.MergeMergeRequestWithMethodResponse
-	31, // 104: depot.code.v1beta2.MergeRequestService.UpdateMergeRequest:output_type -> depot.code.v1beta2.UpdateMergeRequestResponse
-	33, // 105: depot.code.v1beta2.MergeRequestService.CreateMergeRequestComment:output_type -> depot.code.v1beta2.CreateMergeRequestCommentResponse
-	35, // 106: depot.code.v1beta2.MergeRequestService.UpdateMergeRequestComment:output_type -> depot.code.v1beta2.UpdateMergeRequestCommentResponse
-	37, // 107: depot.code.v1beta2.MergeRequestService.DeleteMergeRequestComment:output_type -> depot.code.v1beta2.DeleteMergeRequestCommentResponse
-	39, // 108: depot.code.v1beta2.MergeRequestService.ResolveMergeRequestThread:output_type -> depot.code.v1beta2.ResolveMergeRequestThreadResponse
-	41, // 109: depot.code.v1beta2.MergeRequestService.UnresolveMergeRequestThread:output_type -> depot.code.v1beta2.UnresolveMergeRequestThreadResponse
-	45, // 110: depot.code.v1beta2.MergeRequestService.ApproveMergeRequest:output_type -> depot.code.v1beta2.ApproveMergeRequestResponse
-	44, // 111: depot.code.v1beta2.MergeRequestService.ApproveMergeRequestAtRevision:output_type -> depot.code.v1beta2.ApproveMergeRequestAtRevisionResponse
-	47, // 112: depot.code.v1beta2.MergeRequestService.RemoveMergeRequestApproval:output_type -> depot.code.v1beta2.RemoveMergeRequestApprovalResponse
-	59, // 113: depot.code.v1beta2.MergeRequestService.ListMergeRequests:output_type -> depot.code.v1beta2.ListMergeRequestsResponse
-	93, // [93:114] is the sub-list for method output_type
-	72, // [72:93] is the sub-list for method input_type
-	72, // [72:72] is the sub-list for extension type_name
-	72, // [72:72] is the sub-list for extension extendee
-	0,  // [0:72] is the sub-list for field type_name
+	1,   // 0: depot.code.v1beta2.MergeRequestActor.kind:type_name -> depot.code.v1beta2.MergeRequestActor.Kind
+	10,  // 1: depot.code.v1beta2.MergeRequestActor.on_behalf_of:type_name -> depot.code.v1beta2.MergeRequestActor
+	2,   // 2: depot.code.v1beta2.MergeRequest.state:type_name -> depot.code.v1beta2.MergeRequest.State
+	10,  // 3: depot.code.v1beta2.MergeRequest.author:type_name -> depot.code.v1beta2.MergeRequestActor
+	81,  // 4: depot.code.v1beta2.MergeRequest.merged_at:type_name -> google.protobuf.Timestamp
+	10,  // 5: depot.code.v1beta2.MergeRequest.merged_by:type_name -> depot.code.v1beta2.MergeRequestActor
+	81,  // 6: depot.code.v1beta2.MergeRequest.closed_at:type_name -> google.protobuf.Timestamp
+	81,  // 7: depot.code.v1beta2.MergeRequest.created_at:type_name -> google.protobuf.Timestamp
+	81,  // 8: depot.code.v1beta2.MergeRequest.updated_at:type_name -> google.protobuf.Timestamp
+	12,  // 9: depot.code.v1beta2.MergeRequest.queue_when_ready:type_name -> depot.code.v1beta2.QueueWhenReady
+	10,  // 10: depot.code.v1beta2.QueueWhenReady.requested_by:type_name -> depot.code.v1beta2.MergeRequestActor
+	81,  // 11: depot.code.v1beta2.QueueWhenReady.requested_at:type_name -> google.protobuf.Timestamp
+	10,  // 12: depot.code.v1beta2.MergeRequestHeadChange.actor:type_name -> depot.code.v1beta2.MergeRequestActor
+	81,  // 13: depot.code.v1beta2.MergeRequestHeadChange.created_at:type_name -> google.protobuf.Timestamp
+	10,  // 14: depot.code.v1beta2.MergeRequestComment.author:type_name -> depot.code.v1beta2.MergeRequestActor
+	81,  // 15: depot.code.v1beta2.MergeRequestComment.created_at:type_name -> google.protobuf.Timestamp
+	81,  // 16: depot.code.v1beta2.MergeRequestComment.edited_at:type_name -> google.protobuf.Timestamp
+	81,  // 17: depot.code.v1beta2.MergeRequestComment.deleted_at:type_name -> google.protobuf.Timestamp
+	15,  // 18: depot.code.v1beta2.MergeRequestComment.anchor:type_name -> depot.code.v1beta2.MergeRequestCommentAnchor
+	81,  // 19: depot.code.v1beta2.MergeRequestComment.resolved_at:type_name -> google.protobuf.Timestamp
+	10,  // 20: depot.code.v1beta2.MergeRequestComment.resolved_by:type_name -> depot.code.v1beta2.MergeRequestActor
+	3,   // 21: depot.code.v1beta2.MergeRequestCommentAnchor.side:type_name -> depot.code.v1beta2.MergeRequestCommentAnchor.Side
+	10,  // 22: depot.code.v1beta2.MergeRequestApproval.approver:type_name -> depot.code.v1beta2.MergeRequestActor
+	81,  // 23: depot.code.v1beta2.MergeRequestApproval.created_at:type_name -> google.protobuf.Timestamp
+	81,  // 24: depot.code.v1beta2.MergeRequestApproval.withdrawn_at:type_name -> google.protobuf.Timestamp
+	11,  // 25: depot.code.v1beta2.CreateMergeRequestWithBaseResponse.merge_request:type_name -> depot.code.v1beta2.MergeRequest
+	21,  // 26: depot.code.v1beta2.CreateMergeRequestWithBaseResponse.overlaps:type_name -> depot.code.v1beta2.MergeRequestOverlaps
+	11,  // 27: depot.code.v1beta2.CreateMergeRequestResponse.merge_request:type_name -> depot.code.v1beta2.MergeRequest
+	21,  // 28: depot.code.v1beta2.CreateMergeRequestResponse.overlaps:type_name -> depot.code.v1beta2.MergeRequestOverlaps
+	22,  // 29: depot.code.v1beta2.MergeRequestOverlaps.merge_requests:type_name -> depot.code.v1beta2.MergeRequestOverlap
+	76,  // 30: depot.code.v1beta2.GetMergeRequestRequest.head:type_name -> depot.code.v1beta2.GetMergeRequestRequest.HeadRef
+	11,  // 31: depot.code.v1beta2.GetMergeRequestResponse.merge_request:type_name -> depot.code.v1beta2.MergeRequest
+	13,  // 32: depot.code.v1beta2.GetMergeRequestResponse.head_changes:type_name -> depot.code.v1beta2.MergeRequestHeadChange
+	14,  // 33: depot.code.v1beta2.GetMergeRequestResponse.comments:type_name -> depot.code.v1beta2.MergeRequestComment
+	16,  // 34: depot.code.v1beta2.GetMergeRequestResponse.approvals:type_name -> depot.code.v1beta2.MergeRequestApproval
+	25,  // 35: depot.code.v1beta2.GetMergeRequestResponse.readiness:type_name -> depot.code.v1beta2.MergeRequestReadiness
+	21,  // 36: depot.code.v1beta2.GetMergeRequestResponse.overlaps:type_name -> depot.code.v1beta2.MergeRequestOverlaps
+	10,  // 37: depot.code.v1beta2.GetMergeRequestResponse.viewer:type_name -> depot.code.v1beta2.MergeRequestActor
+	62,  // 38: depot.code.v1beta2.GetMergeRequestResponse.viewer_permissions:type_name -> depot.code.v1beta2.MergeRequestViewerPermissions
+	82,  // 39: depot.code.v1beta2.GetMergeRequestResponse.rule_results:type_name -> depot.code.v1beta2.RuleResults
+	83,  // 40: depot.code.v1beta2.GetMergeRequestResponse.rule_bypass:type_name -> depot.code.v1beta2.RuleBypass
+	4,   // 41: depot.code.v1beta2.MergeRequestReadiness.verdict:type_name -> depot.code.v1beta2.MergeRequestReadiness.Verdict
+	5,   // 42: depot.code.v1beta2.MergeRequestReadiness.mergeability:type_name -> depot.code.v1beta2.MergeRequestReadiness.Mergeability
+	6,   // 43: depot.code.v1beta2.MergeRequestReadiness.standing:type_name -> depot.code.v1beta2.MergeRequestReadiness.Standing
+	77,  // 44: depot.code.v1beta2.MergeRequestReadiness.reasons:type_name -> depot.code.v1beta2.MergeRequestReadiness.Reason
+	0,   // 45: depot.code.v1beta2.MergeRequestReadiness.ci_state:type_name -> depot.code.v1beta2.MergeRequestCheckState
+	78,  // 46: depot.code.v1beta2.MergeRequestReadiness.ci_workflows:type_name -> depot.code.v1beta2.MergeRequestReadiness.CiWorkflow
+	0,   // 47: depot.code.v1beta2.MergeRequestReadiness.agent_checks_state:type_name -> depot.code.v1beta2.MergeRequestCheckState
+	79,  // 48: depot.code.v1beta2.MergeRequestReadiness.agent_checks:type_name -> depot.code.v1beta2.MergeRequestReadiness.AgentCheck
+	16,  // 49: depot.code.v1beta2.MergeRequestReadiness.counting_approvals:type_name -> depot.code.v1beta2.MergeRequestApproval
+	76,  // 50: depot.code.v1beta2.MergeMergeRequestRequest.head:type_name -> depot.code.v1beta2.GetMergeRequestRequest.HeadRef
+	11,  // 51: depot.code.v1beta2.MergeMergeRequestResponse.merge_request:type_name -> depot.code.v1beta2.MergeRequest
+	76,  // 52: depot.code.v1beta2.MergeMergeRequestWithMethodRequest.head:type_name -> depot.code.v1beta2.GetMergeRequestRequest.HeadRef
+	8,   // 53: depot.code.v1beta2.MergeMergeRequestWithMethodRequest.method:type_name -> depot.code.v1beta2.MergeMergeRequestWithMethodRequest.Method
+	11,  // 54: depot.code.v1beta2.MergeMergeRequestWithMethodResponse.merge_request:type_name -> depot.code.v1beta2.MergeRequest
+	2,   // 55: depot.code.v1beta2.UpdateMergeRequestRequest.state:type_name -> depot.code.v1beta2.MergeRequest.State
+	11,  // 56: depot.code.v1beta2.UpdateMergeRequestResponse.merge_request:type_name -> depot.code.v1beta2.MergeRequest
+	15,  // 57: depot.code.v1beta2.CreateMergeRequestCommentRequest.anchor:type_name -> depot.code.v1beta2.MergeRequestCommentAnchor
+	14,  // 58: depot.code.v1beta2.CreateMergeRequestCommentResponse.comment:type_name -> depot.code.v1beta2.MergeRequestComment
+	14,  // 59: depot.code.v1beta2.UpdateMergeRequestCommentResponse.comment:type_name -> depot.code.v1beta2.MergeRequestComment
+	14,  // 60: depot.code.v1beta2.ResolveMergeRequestThreadResponse.comment:type_name -> depot.code.v1beta2.MergeRequestComment
+	14,  // 61: depot.code.v1beta2.UnresolveMergeRequestThreadResponse.comment:type_name -> depot.code.v1beta2.MergeRequestComment
+	16,  // 62: depot.code.v1beta2.ApproveMergeRequestAtRevisionResponse.approval:type_name -> depot.code.v1beta2.MergeRequestApproval
+	16,  // 63: depot.code.v1beta2.ApproveMergeRequestResponse.approval:type_name -> depot.code.v1beta2.MergeRequestApproval
+	80,  // 64: depot.code.v1beta2.BeginMergeRequestAssetUploadResponse.upload_headers:type_name -> depot.code.v1beta2.BeginMergeRequestAssetUploadResponse.UploadHeadersEntry
+	9,   // 65: depot.code.v1beta2.ListMergeRequestsRequest.state:type_name -> depot.code.v1beta2.ListMergeRequestsRequest.StateFilter
+	10,  // 66: depot.code.v1beta2.ListMergeRequestsRequest.author:type_name -> depot.code.v1beta2.MergeRequestActor
+	11,  // 67: depot.code.v1beta2.ListMergeRequestsResponse.merge_requests:type_name -> depot.code.v1beta2.MergeRequest
+	10,  // 68: depot.code.v1beta2.GetViewerResponse.viewer:type_name -> depot.code.v1beta2.MergeRequestActor
+	10,  // 69: depot.code.v1beta2.MergeRequestArtifactVersion.editor:type_name -> depot.code.v1beta2.MergeRequestActor
+	81,  // 70: depot.code.v1beta2.MergeRequestArtifactVersion.created_at:type_name -> google.protobuf.Timestamp
+	10,  // 71: depot.code.v1beta2.MergeRequestArtifactSummary.creator:type_name -> depot.code.v1beta2.MergeRequestActor
+	63,  // 72: depot.code.v1beta2.MergeRequestArtifactSummary.selected_version:type_name -> depot.code.v1beta2.MergeRequestArtifactVersion
+	64,  // 73: depot.code.v1beta2.MergeRequestArtifact.summary:type_name -> depot.code.v1beta2.MergeRequestArtifactSummary
+	65,  // 74: depot.code.v1beta2.CreateMergeRequestArtifactResponse.artifact:type_name -> depot.code.v1beta2.MergeRequestArtifact
+	65,  // 75: depot.code.v1beta2.UpdateMergeRequestArtifactResponse.artifact:type_name -> depot.code.v1beta2.MergeRequestArtifact
+	64,  // 76: depot.code.v1beta2.ListMergeRequestArtifactsResponse.artifacts:type_name -> depot.code.v1beta2.MergeRequestArtifactSummary
+	65,  // 77: depot.code.v1beta2.GetMergeRequestArtifactResponse.artifact:type_name -> depot.code.v1beta2.MergeRequestArtifact
+	63,  // 78: depot.code.v1beta2.GetMergeRequestArtifactResponse.versions:type_name -> depot.code.v1beta2.MergeRequestArtifactVersion
+	7,   // 79: depot.code.v1beta2.MergeRequestReadiness.Reason.kind:type_name -> depot.code.v1beta2.MergeRequestReadiness.Reason.Kind
+	0,   // 80: depot.code.v1beta2.MergeRequestReadiness.CiWorkflow.state:type_name -> depot.code.v1beta2.MergeRequestCheckState
+	0,   // 81: depot.code.v1beta2.MergeRequestReadiness.AgentCheck.state:type_name -> depot.code.v1beta2.MergeRequestCheckState
+	60,  // 82: depot.code.v1beta2.MergeRequestService.GetViewer:input_type -> depot.code.v1beta2.GetViewerRequest
+	52,  // 83: depot.code.v1beta2.MergeRequestService.BeginMergeRequestAssetUpload:input_type -> depot.code.v1beta2.BeginMergeRequestAssetUploadRequest
+	54,  // 84: depot.code.v1beta2.MergeRequestService.CompleteMergeRequestAssetUpload:input_type -> depot.code.v1beta2.CompleteMergeRequestAssetUploadRequest
+	56,  // 85: depot.code.v1beta2.MergeRequestService.GetMergeRequestAssetURL:input_type -> depot.code.v1beta2.GetMergeRequestAssetURLRequest
+	48,  // 86: depot.code.v1beta2.MergeRequestService.GetRepositoryReviewSettings:input_type -> depot.code.v1beta2.GetRepositoryReviewSettingsRequest
+	49,  // 87: depot.code.v1beta2.MergeRequestService.UpdateRepositoryReviewSettings:input_type -> depot.code.v1beta2.UpdateRepositoryReviewSettingsRequest
+	17,  // 88: depot.code.v1beta2.MergeRequestService.CreateMergeRequestWithBase:input_type -> depot.code.v1beta2.CreateMergeRequestWithBaseRequest
+	19,  // 89: depot.code.v1beta2.MergeRequestService.CreateMergeRequest:input_type -> depot.code.v1beta2.CreateMergeRequestRequest
+	23,  // 90: depot.code.v1beta2.MergeRequestService.GetMergeRequest:input_type -> depot.code.v1beta2.GetMergeRequestRequest
+	26,  // 91: depot.code.v1beta2.MergeRequestService.MergeMergeRequest:input_type -> depot.code.v1beta2.MergeMergeRequestRequest
+	28,  // 92: depot.code.v1beta2.MergeRequestService.MergeMergeRequestWithMethod:input_type -> depot.code.v1beta2.MergeMergeRequestWithMethodRequest
+	30,  // 93: depot.code.v1beta2.MergeRequestService.UpdateMergeRequest:input_type -> depot.code.v1beta2.UpdateMergeRequestRequest
+	32,  // 94: depot.code.v1beta2.MergeRequestService.CreateMergeRequestComment:input_type -> depot.code.v1beta2.CreateMergeRequestCommentRequest
+	34,  // 95: depot.code.v1beta2.MergeRequestService.UpdateMergeRequestComment:input_type -> depot.code.v1beta2.UpdateMergeRequestCommentRequest
+	36,  // 96: depot.code.v1beta2.MergeRequestService.DeleteMergeRequestComment:input_type -> depot.code.v1beta2.DeleteMergeRequestCommentRequest
+	38,  // 97: depot.code.v1beta2.MergeRequestService.ResolveMergeRequestThread:input_type -> depot.code.v1beta2.ResolveMergeRequestThreadRequest
+	40,  // 98: depot.code.v1beta2.MergeRequestService.UnresolveMergeRequestThread:input_type -> depot.code.v1beta2.UnresolveMergeRequestThreadRequest
+	42,  // 99: depot.code.v1beta2.MergeRequestService.ApproveMergeRequest:input_type -> depot.code.v1beta2.ApproveMergeRequestRequest
+	43,  // 100: depot.code.v1beta2.MergeRequestService.ApproveMergeRequestAtRevision:input_type -> depot.code.v1beta2.ApproveMergeRequestAtRevisionRequest
+	46,  // 101: depot.code.v1beta2.MergeRequestService.RemoveMergeRequestApproval:input_type -> depot.code.v1beta2.RemoveMergeRequestApprovalRequest
+	58,  // 102: depot.code.v1beta2.MergeRequestService.ListMergeRequests:input_type -> depot.code.v1beta2.ListMergeRequestsRequest
+	66,  // 103: depot.code.v1beta2.MergeRequestService.CreateMergeRequestArtifact:input_type -> depot.code.v1beta2.CreateMergeRequestArtifactRequest
+	68,  // 104: depot.code.v1beta2.MergeRequestService.UpdateMergeRequestArtifact:input_type -> depot.code.v1beta2.UpdateMergeRequestArtifactRequest
+	70,  // 105: depot.code.v1beta2.MergeRequestService.ListMergeRequestArtifacts:input_type -> depot.code.v1beta2.ListMergeRequestArtifactsRequest
+	72,  // 106: depot.code.v1beta2.MergeRequestService.GetMergeRequestArtifact:input_type -> depot.code.v1beta2.GetMergeRequestArtifactRequest
+	74,  // 107: depot.code.v1beta2.MergeRequestService.DeleteMergeRequestArtifact:input_type -> depot.code.v1beta2.DeleteMergeRequestArtifactRequest
+	61,  // 108: depot.code.v1beta2.MergeRequestService.GetViewer:output_type -> depot.code.v1beta2.GetViewerResponse
+	53,  // 109: depot.code.v1beta2.MergeRequestService.BeginMergeRequestAssetUpload:output_type -> depot.code.v1beta2.BeginMergeRequestAssetUploadResponse
+	55,  // 110: depot.code.v1beta2.MergeRequestService.CompleteMergeRequestAssetUpload:output_type -> depot.code.v1beta2.CompleteMergeRequestAssetUploadResponse
+	57,  // 111: depot.code.v1beta2.MergeRequestService.GetMergeRequestAssetURL:output_type -> depot.code.v1beta2.GetMergeRequestAssetURLResponse
+	50,  // 112: depot.code.v1beta2.MergeRequestService.GetRepositoryReviewSettings:output_type -> depot.code.v1beta2.GetRepositoryReviewSettingsResponse
+	51,  // 113: depot.code.v1beta2.MergeRequestService.UpdateRepositoryReviewSettings:output_type -> depot.code.v1beta2.UpdateRepositoryReviewSettingsResponse
+	18,  // 114: depot.code.v1beta2.MergeRequestService.CreateMergeRequestWithBase:output_type -> depot.code.v1beta2.CreateMergeRequestWithBaseResponse
+	20,  // 115: depot.code.v1beta2.MergeRequestService.CreateMergeRequest:output_type -> depot.code.v1beta2.CreateMergeRequestResponse
+	24,  // 116: depot.code.v1beta2.MergeRequestService.GetMergeRequest:output_type -> depot.code.v1beta2.GetMergeRequestResponse
+	27,  // 117: depot.code.v1beta2.MergeRequestService.MergeMergeRequest:output_type -> depot.code.v1beta2.MergeMergeRequestResponse
+	29,  // 118: depot.code.v1beta2.MergeRequestService.MergeMergeRequestWithMethod:output_type -> depot.code.v1beta2.MergeMergeRequestWithMethodResponse
+	31,  // 119: depot.code.v1beta2.MergeRequestService.UpdateMergeRequest:output_type -> depot.code.v1beta2.UpdateMergeRequestResponse
+	33,  // 120: depot.code.v1beta2.MergeRequestService.CreateMergeRequestComment:output_type -> depot.code.v1beta2.CreateMergeRequestCommentResponse
+	35,  // 121: depot.code.v1beta2.MergeRequestService.UpdateMergeRequestComment:output_type -> depot.code.v1beta2.UpdateMergeRequestCommentResponse
+	37,  // 122: depot.code.v1beta2.MergeRequestService.DeleteMergeRequestComment:output_type -> depot.code.v1beta2.DeleteMergeRequestCommentResponse
+	39,  // 123: depot.code.v1beta2.MergeRequestService.ResolveMergeRequestThread:output_type -> depot.code.v1beta2.ResolveMergeRequestThreadResponse
+	41,  // 124: depot.code.v1beta2.MergeRequestService.UnresolveMergeRequestThread:output_type -> depot.code.v1beta2.UnresolveMergeRequestThreadResponse
+	45,  // 125: depot.code.v1beta2.MergeRequestService.ApproveMergeRequest:output_type -> depot.code.v1beta2.ApproveMergeRequestResponse
+	44,  // 126: depot.code.v1beta2.MergeRequestService.ApproveMergeRequestAtRevision:output_type -> depot.code.v1beta2.ApproveMergeRequestAtRevisionResponse
+	47,  // 127: depot.code.v1beta2.MergeRequestService.RemoveMergeRequestApproval:output_type -> depot.code.v1beta2.RemoveMergeRequestApprovalResponse
+	59,  // 128: depot.code.v1beta2.MergeRequestService.ListMergeRequests:output_type -> depot.code.v1beta2.ListMergeRequestsResponse
+	67,  // 129: depot.code.v1beta2.MergeRequestService.CreateMergeRequestArtifact:output_type -> depot.code.v1beta2.CreateMergeRequestArtifactResponse
+	69,  // 130: depot.code.v1beta2.MergeRequestService.UpdateMergeRequestArtifact:output_type -> depot.code.v1beta2.UpdateMergeRequestArtifactResponse
+	71,  // 131: depot.code.v1beta2.MergeRequestService.ListMergeRequestArtifacts:output_type -> depot.code.v1beta2.ListMergeRequestArtifactsResponse
+	73,  // 132: depot.code.v1beta2.MergeRequestService.GetMergeRequestArtifact:output_type -> depot.code.v1beta2.GetMergeRequestArtifactResponse
+	75,  // 133: depot.code.v1beta2.MergeRequestService.DeleteMergeRequestArtifact:output_type -> depot.code.v1beta2.DeleteMergeRequestArtifactResponse
+	108, // [108:134] is the sub-list for method output_type
+	82,  // [82:108] is the sub-list for method input_type
+	82,  // [82:82] is the sub-list for extension type_name
+	82,  // [82:82] is the sub-list for extension extendee
+	0,   // [0:82] is the sub-list for field type_name
 }
 
 func init() { file_depot_code_v1beta2_merge_request_proto_init() }
@@ -6674,7 +8030,7 @@ func file_depot_code_v1beta2_merge_request_proto_init() {
 			}
 		}
 		file_depot_code_v1beta2_merge_request_proto_msgTypes[53].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*GetMergeRequestRequest_HeadRef); i {
+			switch v := v.(*MergeRequestArtifactVersion); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -6686,7 +8042,7 @@ func file_depot_code_v1beta2_merge_request_proto_init() {
 			}
 		}
 		file_depot_code_v1beta2_merge_request_proto_msgTypes[54].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*MergeRequestReadiness_Reason); i {
+			switch v := v.(*MergeRequestArtifactSummary); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -6698,7 +8054,7 @@ func file_depot_code_v1beta2_merge_request_proto_init() {
 			}
 		}
 		file_depot_code_v1beta2_merge_request_proto_msgTypes[55].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*MergeRequestReadiness_CiWorkflow); i {
+			switch v := v.(*MergeRequestArtifact); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -6710,6 +8066,162 @@ func file_depot_code_v1beta2_merge_request_proto_init() {
 			}
 		}
 		file_depot_code_v1beta2_merge_request_proto_msgTypes[56].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*CreateMergeRequestArtifactRequest); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
+		file_depot_code_v1beta2_merge_request_proto_msgTypes[57].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*CreateMergeRequestArtifactResponse); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
+		file_depot_code_v1beta2_merge_request_proto_msgTypes[58].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*UpdateMergeRequestArtifactRequest); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
+		file_depot_code_v1beta2_merge_request_proto_msgTypes[59].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*UpdateMergeRequestArtifactResponse); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
+		file_depot_code_v1beta2_merge_request_proto_msgTypes[60].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*ListMergeRequestArtifactsRequest); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
+		file_depot_code_v1beta2_merge_request_proto_msgTypes[61].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*ListMergeRequestArtifactsResponse); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
+		file_depot_code_v1beta2_merge_request_proto_msgTypes[62].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*GetMergeRequestArtifactRequest); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
+		file_depot_code_v1beta2_merge_request_proto_msgTypes[63].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*GetMergeRequestArtifactResponse); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
+		file_depot_code_v1beta2_merge_request_proto_msgTypes[64].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*DeleteMergeRequestArtifactRequest); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
+		file_depot_code_v1beta2_merge_request_proto_msgTypes[65].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*DeleteMergeRequestArtifactResponse); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
+		file_depot_code_v1beta2_merge_request_proto_msgTypes[66].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*GetMergeRequestRequest_HeadRef); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
+		file_depot_code_v1beta2_merge_request_proto_msgTypes[67].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*MergeRequestReadiness_Reason); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
+		file_depot_code_v1beta2_merge_request_proto_msgTypes[68].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*MergeRequestReadiness_CiWorkflow); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
+		file_depot_code_v1beta2_merge_request_proto_msgTypes[69].Exporter = func(v interface{}, i int) interface{} {
 			switch v := v.(*MergeRequestReadiness_AgentCheck); i {
 			case 0:
 				return &v.state
@@ -6738,13 +8250,26 @@ func file_depot_code_v1beta2_merge_request_proto_init() {
 		(*MergeMergeRequestWithMethodRequest_Head)(nil),
 	}
 	file_depot_code_v1beta2_merge_request_proto_msgTypes[20].OneofWrappers = []interface{}{}
+	file_depot_code_v1beta2_merge_request_proto_msgTypes[53].OneofWrappers = []interface{}{}
+	file_depot_code_v1beta2_merge_request_proto_msgTypes[55].OneofWrappers = []interface{}{}
+	file_depot_code_v1beta2_merge_request_proto_msgTypes[56].OneofWrappers = []interface{}{}
+	file_depot_code_v1beta2_merge_request_proto_msgTypes[58].OneofWrappers = []interface{}{
+		(*UpdateMergeRequestArtifactRequest_Number)(nil),
+		(*UpdateMergeRequestArtifactRequest_Name)(nil),
+	}
+	file_depot_code_v1beta2_merge_request_proto_msgTypes[60].OneofWrappers = []interface{}{}
+	file_depot_code_v1beta2_merge_request_proto_msgTypes[62].OneofWrappers = []interface{}{}
+	file_depot_code_v1beta2_merge_request_proto_msgTypes[64].OneofWrappers = []interface{}{
+		(*DeleteMergeRequestArtifactRequest_Number)(nil),
+		(*DeleteMergeRequestArtifactRequest_Name)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: file_depot_code_v1beta2_merge_request_proto_rawDesc,
 			NumEnums:      10,
-			NumMessages:   58,
+			NumMessages:   71,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
