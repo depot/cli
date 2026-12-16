@@ -1,0 +1,314 @@
+syntax = "proto3";
+
+package depot.code.v1beta2;
+
+import "depot/code/v1beta2/merge_request.proto";
+import "google/protobuf/timestamp.proto";
+
+// Webhooks on Depot Code repositories: Depot sends an HTTP POST with a JSON body to a webhook's URL when an event it
+// subscribes to happens in the repository. An organization's own webhooks, named by an empty `repository_id`, receive
+// the events of every repository. Every method requires organization owner access and webhooks to be available to the
+// organization. The same webhooks are served by the GitHub-compatible REST API under
+// `/api/v3/repos/{owner}/{repo}/hooks` and `/api/v3/orgs/{org}/hooks`.
+service WebhookService {
+  // Lists the webhooks of a repository, oldest first.
+  rpc ListWebhooks(ListWebhooksRequest) returns (ListWebhooksResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // Reads one webhook.
+  rpc GetWebhook(GetWebhookRequest) returns (GetWebhookResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // Creates a webhook. A repository, and an organization, can have at most 20 webhooks. An active webhook is sent a ping when it is
+  // created.
+  rpc CreateWebhook(CreateWebhookRequest) returns (CreateWebhookResponse) {}
+  // Changes the fields the request sets and leaves the others as they are. A webhook an app manages is changed only by
+  // that app: see `managedBy`.
+  rpc UpdateWebhook(UpdateWebhookRequest) returns (UpdateWebhookResponse) {}
+  // Deletes a webhook. Depot stops sending it events. A webhook an app manages is deleted only by that app: see
+  // `managedBy`.
+  rpc DeleteWebhook(DeleteWebhookRequest) returns (DeleteWebhookResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+  // Sends a ping event to a webhook. The method returns before the delivery is made, and the ping is not retried.
+  rpc PingWebhook(PingWebhookRequest) returns (PingWebhookResponse) {}
+  // Lists the events a webhook of the repository can subscribe to.
+  rpc ListWebhookEvents(ListWebhookEventsRequest) returns (ListWebhookEventsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // Lists a webhook's delivery attempts, newest first. Attempts are kept for 3 days. A deleted webhook's attempts
+  // can't be listed.
+  rpc ListWebhookDeliveries(ListWebhookDeliveriesRequest) returns (ListWebhookDeliveriesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // Reads one delivery attempt with the request Depot sent and the response it received.
+  rpc GetWebhookDelivery(GetWebhookDeliveryRequest) returns (GetWebhookDeliveryResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // Sends a past delivery again, with the same delivery id and body, as a new attempt marked as a redelivery. The
+  // method returns before the attempt is made, and a redelivery is not retried. A scheduled automatic retry of the
+  // delivery is still sent. Deliveries older than 3 days, and those of an inactive webhook, can't be redelivered.
+  rpc RedeliverWebhookDelivery(RedeliverWebhookDeliveryRequest) returns (RedeliverWebhookDeliveryResponse) {}
+}
+
+// A URL that Depot sends a repository's events to, or every repository's for an organization's webhook.
+message Webhook {
+  // Unique identifier for the webhook.
+  string id = 1;
+  // Unique identifier for the repository the webhook belongs to. Empty for an organization's webhook.
+  string repository_id = 2;
+  // HTTPS URL that receives the events.
+  string url = 3;
+  // An array of event names the webhook subscribes to, as `ListWebhookEvents` returns them. "*" subscribes to every
+  // event, including events added later.
+  repeated string events = 4;
+  // Whether Depot sends events to the webhook.
+  bool active = 5;
+  // Whether deliveries are signed with a secret. The secret itself is never returned.
+  bool has_secret = 6;
+  // Who created the webhook. Unset for a webhook whose creator was not recorded.
+  MergeRequestActor creator = 7;
+  // Outcome of the most recent delivery attempt. Unset when nothing has been sent to the webhook yet.
+  WebhookDeliveryOutcome last_delivery = 8;
+  // Creation time.
+  google.protobuf.Timestamp created_at = 9;
+  // Time of the last change.
+  google.protobuf.Timestamp updated_at = 10;
+  // The app that manages the webhook. `UpdateWebhook` and `DeleteWebhook` are refused for every caller but that app.
+  // Unset for a webhook anyone with access to webhooks can change: one a person or an organization token made, or one
+  // made by an app that is no longer installed on the repository with its webhooks permission.
+  WebhookApp managed_by = 11;
+}
+
+// The app that manages a webhook.
+message WebhookApp {
+  // Unique identifier for the app. The organization configures the app on its page in Depot, at
+  // `/orgs/{organizationId}/code/apps/{id}/manage`.
+  string id = 1;
+  // Name of the app.
+  string name = 2;
+  // Whether the webhook is the app's own: the one the events of its installation are delivered to. Its URL and secret
+  // come from the app's registration, so `UpdateWebhook`, `DeleteWebhook` and `PingWebhook` are refused for every
+  // caller, the app included.
+  bool own = 3;
+}
+
+// Outcome of one delivery attempt.
+message WebhookDeliveryOutcome {
+  // Whether the URL answered with a 2xx status.
+  bool succeeded = 1;
+  // HTTP status the URL answered with. 0 when no response was received.
+  uint32 status_code = 2;
+  // Why the attempt failed, as a code to map to text. For example, "timeout", "connection", "refused_url",
+  // "hook_busy", "secret", "internal", or "http_<class>xx" for an answer outside 2xx, such as "http_5xx". More codes
+  // can be added, so handle a code you don't know as a generic failure. Empty when the attempt succeeded.
+  string failure_reason = 3;
+}
+
+// One attempt to deliver an event to a webhook. Every attempt of one event to one webhook, automatic retries and
+// redeliveries included, shares a `deliveryId`.
+message WebhookDelivery {
+  // What happens after a failed attempt.
+  enum Retry {
+    // Nothing more is planned: the attempt succeeded, a later attempt exists, or the failure is not retried, such as a
+    // 4xx answer, a ping, or a redelivery.
+    RETRY_UNSPECIFIED = 0;
+    // Depot sends another automatic attempt later.
+    RETRY_SCHEDULED = 1;
+    // The attempt failed and was the last automatic attempt Depot makes.
+    RETRY_EXHAUSTED = 2;
+  }
+
+  // Unique identifier for the delivery, sent in its `X-GitHub-Delivery` header. The same for every attempt of one
+  // event to one webhook. Receivers use it to recognize a delivery they already handled.
+  string delivery_id = 1;
+  // Attempt number, starting at 1.
+  uint32 attempt = 2;
+  // Event name. For example, "merge_request" or "ping".
+  string event = 3;
+  // Event action. For example, "opened". Empty for an event without actions, such as "ping".
+  string action = 4;
+  // Whether a person asked for this attempt as a redelivery, rather than Depot retrying on its own.
+  bool redelivery = 5;
+  // Outcome of the attempt. An attempt Depot held back because of its own limits failed with `failureReason`
+  // "hook_busy" or "reader_busy": the URL was not called, and Depot retries it.
+  WebhookDeliveryOutcome outcome = 6;
+  // Time the URL took to answer, in milliseconds. 0 when the URL was not called.
+  uint32 duration_ms = 7;
+  // Time of the attempt.
+  google.protobuf.Timestamp delivered_at = 8;
+  // What happens after this attempt.
+  Retry retry = 9;
+  // Unique identifier for the repository the event happened in.
+  string repository_id = 10;
+}
+
+// An event a webhook can subscribe to.
+message WebhookEvent {
+  reserved 2, 3;
+  reserved "display_name", "group";
+
+  // Event name stored in a webhook's `events`. For example, "merge_request".
+  string name = 1;
+}
+
+message ListWebhooksRequest {
+  // Unique identifier for the repository. Empty for the organization's own webhooks.
+  string repository_id = 1;
+}
+
+message ListWebhooksResponse {
+  // Webhooks of the repository, oldest first.
+  repeated Webhook webhooks = 1;
+}
+
+message GetWebhookRequest {
+  // Unique identifier for the repository. Empty for the organization's own webhooks.
+  string repository_id = 1;
+  // Unique identifier for the webhook. Returned by `ListWebhooks` and `CreateWebhook`.
+  string webhook_id = 2;
+}
+
+message GetWebhookResponse {
+  Webhook webhook = 1;
+}
+
+message CreateWebhookRequest {
+  // Unique identifier for the repository. Empty for the organization's own webhooks.
+  string repository_id = 1;
+  // HTTPS URL to send events to. Its host must resolve to public addresses. Maximum: 2048 characters.
+  string url = 2;
+  // Secret Depot signs each delivery's body with, in the `X-Hub-Signature-256` header. Leave empty to send unsigned
+  // deliveries. Maximum: 1024 characters.
+  string secret = 3;
+  // An array of event names to subscribe to, from `ListWebhookEvents`. "*" subscribes to every event. Default:
+  // ["push"].
+  repeated string events = 4;
+  // Whether Depot sends events to the webhook. Default: true.
+  optional bool active = 5;
+}
+
+message CreateWebhookResponse {
+  Webhook webhook = 1;
+}
+
+message UpdateWebhookRequest {
+  // An array of event names.
+  message Events {
+    // An array of event names to subscribe to, from `ListWebhookEvents`. "*" subscribes to every event.
+    repeated string names = 1;
+  }
+
+  // Unique identifier for the repository. Empty for the organization's own webhooks.
+  string repository_id = 1;
+  // Unique identifier for the webhook. Returned by `ListWebhooks` and `CreateWebhook`.
+  string webhook_id = 2;
+  // HTTPS URL to send events to, in the same form as on `CreateWebhook`. Leave unset to keep the current URL.
+  optional string url = 3;
+  // Secret to sign deliveries with. Set it to an empty string to remove the secret and send unsigned deliveries.
+  // Leave unset to keep the current secret.
+  optional string secret = 4;
+  // Events to subscribe to, replacing the current ones. Leave unset to keep the current events.
+  Events events = 5;
+  // Whether Depot sends events to the webhook. Leave unset to keep the current value.
+  optional bool active = 6;
+}
+
+message UpdateWebhookResponse {
+  Webhook webhook = 1;
+}
+
+message DeleteWebhookRequest {
+  // Unique identifier for the repository. Empty for the organization's own webhooks.
+  string repository_id = 1;
+  // Unique identifier for the webhook. Returned by `ListWebhooks` and `CreateWebhook`.
+  string webhook_id = 2;
+}
+
+message DeleteWebhookResponse {}
+
+message PingWebhookRequest {
+  // Unique identifier for the repository. Empty for the organization's own webhooks.
+  string repository_id = 1;
+  // Unique identifier for the webhook. Returned by `ListWebhooks` and `CreateWebhook`.
+  string webhook_id = 2;
+}
+
+message PingWebhookResponse {
+  // Unique identifier for the ping's delivery, sent in its `X-GitHub-Delivery` header.
+  string delivery_id = 1;
+}
+
+message ListWebhookEventsRequest {
+  // Unique identifier for the repository. Empty for the organization's own webhooks.
+  string repository_id = 1;
+}
+
+message ListWebhookEventsResponse {
+  // Events a webhook of the repository can subscribe to, in the order to show them. Only events the organization
+  // can produce are listed: "repository_ruleset" is listed only where rulesets are available.
+  repeated WebhookEvent events = 1;
+}
+
+message ListWebhookDeliveriesRequest {
+  // Unique identifier for the repository.
+  string repository_id = 1;
+  // Unique identifier for the webhook. Returned by `ListWebhooks` and `CreateWebhook`.
+  string webhook_id = 2;
+  // Number of attempts to return per page. Maximum: 100. Default: 30.
+  uint32 page_size = 3;
+  // Token to fetch the next page, from the previous response's `nextPageToken`. Leave empty to fetch the first page.
+  string page_token = 4;
+  // Set to true to list only attempts that succeeded, or false to list only attempts that failed. Leave unset to list
+  // both.
+  optional bool succeeded = 5;
+}
+
+message ListWebhookDeliveriesResponse {
+  // Delivery attempts, newest first.
+  repeated WebhookDelivery deliveries = 1;
+  // Token to fetch the next page. Empty on the last page.
+  string next_page_token = 2;
+}
+
+message GetWebhookDeliveryRequest {
+  // Unique identifier for the repository.
+  string repository_id = 1;
+  // Unique identifier for the webhook. Returned by `ListWebhooks` and `CreateWebhook`.
+  string webhook_id = 2;
+  // Unique identifier for the delivery. Returned by `ListWebhookDeliveries` and `PingWebhook`.
+  string delivery_id = 3;
+  // Attempt number. Leave unset to read the latest attempt.
+  optional uint32 attempt = 4;
+}
+
+message GetWebhookDeliveryResponse {
+  WebhookDelivery delivery = 1;
+  // HTTP headers Depot sent, `X-Hub-Signature-256` included when the delivery was signed. Empty when the URL was not
+  // called.
+  map<string, string> request_headers = 2;
+  // JSON body Depot sent. Empty when it has expired.
+  string request_body = 3;
+  // HTTP headers the URL answered with. Empty when no response was received.
+  map<string, string> response_headers = 4;
+  // Body the URL answered with, up to 16 KiB. Empty when no response was received.
+  string response_body = 5;
+  // Whether `responseBody` was cut at 16 KiB.
+  bool response_body_truncated = 6;
+}
+
+message RedeliverWebhookDeliveryRequest {
+  // Unique identifier for the repository. Empty for the organization's own webhooks.
+  string repository_id = 1;
+  // Unique identifier for the webhook. Returned by `ListWebhooks` and `CreateWebhook`.
+  string webhook_id = 2;
+  // Unique identifier for the delivery. Returned by `ListWebhookDeliveries` and `PingWebhook`.
+  string delivery_id = 3;
+}
+
+message RedeliverWebhookDeliveryResponse {
+  // Unique identifier for the delivery, the same as the request's.
+  string delivery_id = 1;
+  // Attempt number the redelivery is recorded under once it is made.
+  uint32 attempt = 2;
+}
