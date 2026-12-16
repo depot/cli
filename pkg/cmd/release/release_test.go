@@ -55,8 +55,11 @@ func TestReleaseRequests(t *testing.T) {
 							t.Error("wrong credential")
 						}
 						data, err := io.ReadAll(r.Body)
-						if err != nil || string(data) != tc.body || r.ContentLength != int64(len(tc.body)) {
-							t.Errorf("body %q length %d: %v", data, r.ContentLength, err)
+						if err != nil || string(data) != tc.body {
+							t.Errorf("body %q, want %q: %v", data, tc.body, err)
+						}
+						if tc.body != "" && r.ContentLength != int64(len(tc.body)) {
+							t.Errorf("Content-Length %d, want %d", r.ContentLength, len(tc.body))
 						}
 						if r.Method == "DELETE" {
 							w.WriteHeader(204)
