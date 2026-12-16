@@ -138,3 +138,20 @@ func TestArtifactInvalidInput(t *testing.T) {
 		}
 	}
 }
+
+func TestArtifactBranchWritesRequireOpenMR(t *testing.T) {
+	for _, state := range []code.MergeRequest_State{code.MergeRequest_STATE_CLOSED, code.MergeRequest_STATE_MERGED} {
+		t.Run(stateName(state), func(t *testing.T) {
+			mux := apiServer(t)
+			mr := fixture("tip")
+			mr.State = state
+			getRPC(t, mux, mr, "feature")
+			for _, args := range [][]string{{"artifact", "publish", "feature", "--name", "report", "--body-file", "-"}, {"artifact", "delete", "7", "feature"}} {
+				_, err := executeIn(t, "report", args...)
+				if err == nil || !strings.Contains(err.Error(), "is "+stateName(state)+", not open") {
+					t.Errorf("%v: %v", args, err)
+				}
+			}
+		})
+	}
+}
