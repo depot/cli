@@ -20,6 +20,7 @@ func NewCmdCI() *cobra.Command {
 	cmd.AddCommand(NewCmdLogs())
 	cmd.AddCommand(NewCmdMetrics())
 	cmd.AddCommand(NewCmdMigrate())
+	cmd.AddCommand(NewCmdRepositoryDispatch())
 	cmd.AddCommand(NewCmdRerun())
 	cmd.AddCommand(NewCmdRetry())
 	cmd.AddCommand(NewCmdRun())

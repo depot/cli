@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package depot.ci.v1;
 
+import "google/protobuf/struct.proto";
+
 // CIService is the customer-facing API for managing CI runs, workflows, and jobs.
 // Authenticated with organization or app tokens.
 service CIService {
@@ -10,6 +12,10 @@ service CIService {
 
   // DispatchWorkflow triggers a single workflow via workflow_dispatch, validating inputs against the workflow's schema
   rpc DispatchWorkflow(DispatchWorkflowRequest) returns (DispatchWorkflowResponse) {}
+
+  // DispatchRepositoryEvent sends a repository_dispatch event to a standalone Depot Code repository, starting every
+  // workflow on its default branch whose on.repository_dispatch trigger accepts the event type
+  rpc DispatchRepositoryEvent(DispatchRepositoryEventRequest) returns (DispatchRepositoryEventResponse) {}
 
   // RetryJob retries a failed job within a running workflow
   rpc RetryJob(RetryJobRequest) returns (RetryJobResponse) {}
@@ -218,6 +224,24 @@ message DispatchWorkflowRequest {
 }
 
 message DispatchWorkflowResponse {
+  // org_id is the organization that owns this run
+  string org_id = 1;
+  // run_id is the unique identifier for the created CI run
+  string run_id = 2;
+}
+
+// DispatchRepositoryEvent messages
+
+message DispatchRepositoryEventRequest {
+  // repo is the Depot Code repository to send the event to, by name or ID
+  string repo = 1;
+  // event_type is matched against each workflow's on.repository_dispatch.types; workflows receive it as github.event.action
+  string event_type = 2;
+  // client_payload is the JSON object workflows receive as github.event.client_payload
+  google.protobuf.Struct client_payload = 3;
+}
+
+message DispatchRepositoryEventResponse {
   // org_id is the organization that owns this run
   string org_id = 1;
   // run_id is the unique identifier for the created CI run

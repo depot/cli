@@ -417,6 +417,16 @@ func CIDispatchWorkflow(ctx context.Context, token, orgID string, req *civ1.Disp
 	return resp.Msg, nil
 }
 
+// CIDispatchRepositoryEvent sends a repository_dispatch event to a Depot Code repository.
+func CIDispatchRepositoryEvent(ctx context.Context, token, orgID string, req *civ1.DispatchRepositoryEventRequest) (*civ1.DispatchRepositoryEventResponse, error) {
+	client := newCIServiceClient()
+	resp, err := client.DispatchRepositoryEvent(ctx, WithAuthenticationAndOrg(connect.NewRequest(req), token, orgID))
+	if err != nil {
+		return nil, err
+	}
+	return resp.Msg, nil
+}
+
 // CICancelRun cancels a queued or running CI run and all active child work.
 func CICancelRun(ctx context.Context, token, orgID, runID string) (*civ1.CancelRunResponse, error) {
 	client := newCIServiceClient()
