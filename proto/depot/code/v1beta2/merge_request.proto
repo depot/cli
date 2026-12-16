@@ -71,6 +71,24 @@ service MergeRequestService {
   // Pages do not share a snapshot: a merge request updated between pages can be skipped or repeated.
   // Returns InvalidArgument for invalid page tokens, branch names or filters.
   rpc ListMergeRequests(ListMergeRequestsRequest) returns (ListMergeRequestsResponse) {}
+
+  // Publishes version 1 immediately. A live name for the same creator returns AlreadyExists.
+  // Artifact methods require merge request read access and return NotFound for invisible or missing resources.
+  // Writes also require write access as a user or installed app. Invalid inputs return InvalidArgument.
+  rpc CreateMergeRequestArtifact(CreateMergeRequestArtifactRequest) returns (CreateMergeRequestArtifactResponse) {}
+  // Appends a version only when the effective body or commit changes. Otherwise returns the latest
+  // version without changing timestamps. Branch pushes never change published versions.
+  rpc UpdateMergeRequestArtifact(UpdateMergeRequestArtifactRequest) returns (UpdateMergeRequestArtifactResponse) {}
+  // Lists live documents without their bodies, selecting one version per document.
+  rpc ListMergeRequestArtifacts(ListMergeRequestArtifactsRequest) returns (ListMergeRequestArtifactsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // Reads a document and its version history. An unknown version returns NotFound.
+  rpc GetMergeRequestArtifact(GetMergeRequestArtifactRequest) returns (GetMergeRequestArtifactResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // Hides the document and all versions. Reusing the name creates a new number.
+  rpc DeleteMergeRequestArtifact(DeleteMergeRequestArtifactRequest) returns (DeleteMergeRequestArtifactResponse) {}
 }
 
 // Who performed an action on a merge request.
@@ -763,3 +781,178 @@ message MergeRequestViewerPermissions {
   // Whether the caller may withdraw their own approval, if one exists.
   bool can_withdraw_approval = 9;
 }
+
+// One immutable snapshot, without its content.
+message MergeRequestArtifactVersion {
+  // Increasing version number starting at 1.
+  uint32 version = 1;
+  // Actor who published this version, which can differ from the original creator.
+  MergeRequestActor editor = 2;
+  // Publication time, in RFC 3339 format.
+  google.protobuf.Timestamp created_at = 3;
+  // Full commit OID recorded at publication. Unset for an unpinned version.
+  optional string commit_oid = 4;
+  // Permanent link to this version.
+  string url = 5;
+}
+
+// A live document with one version selected for display.
+message MergeRequestArtifactSummary {
+  // Unique identifier for the artifact.
+  string id = 1;
+  // Non-reusable number within the merge request.
+  uint32 number = 2;
+  // Exact name, unique among the creator's live artifacts on this merge request.
+  string name = 3;
+  // Immutable content type. Currently only "generic" (Markdown).
+  string type = 4;
+  // Original publisher, even after another writer edits the document.
+  MergeRequestActor creator = 5;
+  // Most recent version number across all commits.
+  uint32 latest_version = 6;
+  // Snapshot selected by the query. Use its `version` with `GetMergeRequestArtifact` to read the same content.
+  MergeRequestArtifactVersion selected_version = 7;
+}
+
+message MergeRequestArtifact {
+  // Identity and version metadata for the document.
+  MergeRequestArtifactSummary summary = 1;
+  // Markdown source for the selected version. Always present for "generic" documents.
+  optional string body = 2;
+}
+
+message CreateMergeRequestArtifactRequest {
+  // Unique identifier for the repository. Returned by `GetMergeRequest`.
+  string repository_id = 1;
+  // Unique identifier for the merge request. Returned by `GetMergeRequest`.
+  string merge_request_id = 2;
+  // Exact, case-sensitive name within the caller's own artifacts.
+  string name = 3;
+  // Only "generic" is supported. Explicit HTML and unknown types return InvalidArgument. Default: "generic".
+  optional string type = 4;
+  // Required, nonempty Markdown source, up to 64 KiB and ten images.
+  optional string body = 5;
+  // Full OID visible in the repository or merge request history, including the base.
+  // Leave unset to publish an unpinned version. An inaccessible commit returns NotFound.
+  optional string commit_oid = 6;
+  // Required retry key scoped to this merge request and actor. Identical retries replay the original
+  // result before version checks. Changed input returns InvalidArgument and deleted results return NotFound.
+  string request_id = 7;
+}
+
+message CreateMergeRequestArtifactResponse {
+  // Published document and permanent version link.
+  MergeRequestArtifact artifact = 1;
+}
+
+message UpdateMergeRequestArtifactRequest {
+  // Unique identifier for the repository. Returned by `GetMergeRequest`.
+  string repository_id = 1;
+  // Unique identifier for the merge request. Returned by `GetMergeRequest`.
+  string merge_request_id = 2;
+  // Choose exactly one. A number can target another creator's artifact.
+  oneof target {
+    // Non-reusable number within the merge request. Returned by `ListMergeRequestArtifacts`.
+    uint32 number = 3;
+    // Exact, case-sensitive name within the caller's own artifacts.
+    string name = 4;
+  }
+  // Must match the existing type. Leave unset to preserve it or default to "generic" on creation.
+  // Changes and unsupported types, including HTML, return InvalidArgument.
+  optional string type = 5;
+  // Nonempty Markdown source, up to 64 KiB and ten images. Leave unset to keep the latest body.
+  // Required when creating a missing artifact.
+  optional string body = 6;
+  // Full OID visible in the repository or merge request history, including the base.
+  // Leave unset to keep the latest association or create unpinned. An inaccessible commit returns NotFound.
+  optional string commit_oid = 7;
+  // Remove the commit association. Combining this with `commitOid` returns InvalidArgument.
+  bool clear_commit = 8;
+  // Create version 1 if the name is missing. Only valid with `name` and a complete creation payload.
+  // A missing artifact cannot satisfy `expectedVersion`.
+  bool allow_missing = 9;
+  // Require this latest version before writing. Leave unset for an unconditional write.
+  // A mismatch returns Aborted. Read the latest version before retrying.
+  optional uint32 expected_version = 10;
+  // Required retry key scoped to this merge request and actor. Identical retries replay the original
+  // result before version checks. Changed input returns InvalidArgument and deleted results return NotFound.
+  string request_id = 11;
+}
+
+message UpdateMergeRequestArtifactResponse {
+  // Published document and permanent version link.
+  MergeRequestArtifact artifact = 1;
+}
+
+message ListMergeRequestArtifactsRequest {
+  // Unique identifier for the repository. Returned by `GetMergeRequest`.
+  string repository_id = 1;
+  // Unique identifier for the merge request. Returned by `GetMergeRequest`.
+  string merge_request_id = 2;
+  // Use "all" for the latest version of each artifact. For "current" (the merge request head) or a full
+  // commit OID, select the newest matching version, falling back to the newest unpinned version.
+  // Omit artifacts with neither before pagination. Invalid selectors return InvalidArgument. Default: "all".
+  optional string commit = 3;
+  // Number of entries to return. Maximum: 100. Default: 30.
+  uint32 page_size = 4;
+  // Token to fetch the next page for the same query. Leave empty to fetch the first page.
+  // If the head or list generation changes, restart from the first page on Aborted.
+  string page_token = 5;
+}
+
+message ListMergeRequestArtifactsResponse {
+  // Full commit OID at the head of the merge request.
+  string head_oid = 1;
+  // Total live documents across all commits before filtering or pagination.
+  uint32 live_count = 2;
+  // One summary per matching artifact, most recently updated first, breaking ties by number.
+  repeated MergeRequestArtifactSummary artifacts = 3;
+  // Token to fetch the next page. Empty on the last page.
+  string next_page_token = 4;
+}
+
+message GetMergeRequestArtifactRequest {
+  // Unique identifier for the repository. Returned by `GetMergeRequest`.
+  string repository_id = 1;
+  // Unique identifier for the merge request. Returned by `GetMergeRequest`.
+  string merge_request_id = 2;
+  // Non-reusable number within the merge request. Returned by `ListMergeRequestArtifacts`.
+  uint32 number = 3;
+  // Version to read. Leave unset for the latest version across all commits.
+  optional uint32 version = 4;
+  // Number of entries to return. Maximum: 100. Default: 30.
+  uint32 page_size = 5;
+  // Token to fetch the next page for the same query. Leave empty to fetch the first page.
+  // If the head or list generation changes, restart from the first page on Aborted.
+  string page_token = 6;
+}
+
+message GetMergeRequestArtifactResponse {
+  // Full commit OID at the head of the merge request.
+  string head_oid = 1;
+  // Document at the requested version.
+  MergeRequestArtifact artifact = 2;
+  // Version history across all commits, newest first, independent of the requested version.
+  repeated MergeRequestArtifactVersion versions = 3;
+  // Token to fetch the next page. Empty on the last page.
+  string next_page_token = 4;
+}
+
+message DeleteMergeRequestArtifactRequest {
+  // Unique identifier for the repository. Returned by `GetMergeRequest`.
+  string repository_id = 1;
+  // Unique identifier for the merge request. Returned by `GetMergeRequest`.
+  string merge_request_id = 2;
+  // Choose exactly one. A number can target another creator's artifact.
+  oneof target {
+    // Non-reusable number within the merge request. Returned by `ListMergeRequestArtifacts`.
+    uint32 number = 3;
+    // Exact, case-sensitive name within the caller's own artifacts.
+    string name = 4;
+  }
+  // Require this latest version before writing. Leave unset for an unconditional write.
+  // A mismatch returns Aborted. Read the latest version before retrying.
+  optional uint32 expected_version = 5;
+}
+
+message DeleteMergeRequestArtifactResponse {}

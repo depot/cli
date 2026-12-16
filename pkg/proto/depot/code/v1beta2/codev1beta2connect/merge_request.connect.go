@@ -96,6 +96,21 @@ const (
 	// MergeRequestServiceListMergeRequestsProcedure is the fully-qualified name of the
 	// MergeRequestService's ListMergeRequests RPC.
 	MergeRequestServiceListMergeRequestsProcedure = "/depot.code.v1beta2.MergeRequestService/ListMergeRequests"
+	// MergeRequestServiceCreateMergeRequestArtifactProcedure is the fully-qualified name of the
+	// MergeRequestService's CreateMergeRequestArtifact RPC.
+	MergeRequestServiceCreateMergeRequestArtifactProcedure = "/depot.code.v1beta2.MergeRequestService/CreateMergeRequestArtifact"
+	// MergeRequestServiceUpdateMergeRequestArtifactProcedure is the fully-qualified name of the
+	// MergeRequestService's UpdateMergeRequestArtifact RPC.
+	MergeRequestServiceUpdateMergeRequestArtifactProcedure = "/depot.code.v1beta2.MergeRequestService/UpdateMergeRequestArtifact"
+	// MergeRequestServiceListMergeRequestArtifactsProcedure is the fully-qualified name of the
+	// MergeRequestService's ListMergeRequestArtifacts RPC.
+	MergeRequestServiceListMergeRequestArtifactsProcedure = "/depot.code.v1beta2.MergeRequestService/ListMergeRequestArtifacts"
+	// MergeRequestServiceGetMergeRequestArtifactProcedure is the fully-qualified name of the
+	// MergeRequestService's GetMergeRequestArtifact RPC.
+	MergeRequestServiceGetMergeRequestArtifactProcedure = "/depot.code.v1beta2.MergeRequestService/GetMergeRequestArtifact"
+	// MergeRequestServiceDeleteMergeRequestArtifactProcedure is the fully-qualified name of the
+	// MergeRequestService's DeleteMergeRequestArtifact RPC.
+	MergeRequestServiceDeleteMergeRequestArtifactProcedure = "/depot.code.v1beta2.MergeRequestService/DeleteMergeRequestArtifact"
 )
 
 // MergeRequestServiceClient is a client for the depot.code.v1beta2.MergeRequestService service.
@@ -153,6 +168,19 @@ type MergeRequestServiceClient interface {
 	// Pages do not share a snapshot: a merge request updated between pages can be skipped or repeated.
 	// Returns InvalidArgument for invalid page tokens, branch names or filters.
 	ListMergeRequests(context.Context, *connect.Request[v1beta2.ListMergeRequestsRequest]) (*connect.Response[v1beta2.ListMergeRequestsResponse], error)
+	// Publishes version 1 immediately. A live name for the same creator returns AlreadyExists.
+	// Artifact methods require merge request read access and return NotFound for invisible or missing resources.
+	// Writes also require write access as a user or installed app. Invalid inputs return InvalidArgument.
+	CreateMergeRequestArtifact(context.Context, *connect.Request[v1beta2.CreateMergeRequestArtifactRequest]) (*connect.Response[v1beta2.CreateMergeRequestArtifactResponse], error)
+	// Appends a version only when the effective body or commit changes. Otherwise returns the latest
+	// version without changing timestamps. Branch pushes never change published versions.
+	UpdateMergeRequestArtifact(context.Context, *connect.Request[v1beta2.UpdateMergeRequestArtifactRequest]) (*connect.Response[v1beta2.UpdateMergeRequestArtifactResponse], error)
+	// Lists live documents without their bodies, selecting one version per document.
+	ListMergeRequestArtifacts(context.Context, *connect.Request[v1beta2.ListMergeRequestArtifactsRequest]) (*connect.Response[v1beta2.ListMergeRequestArtifactsResponse], error)
+	// Reads a document and its version history. An unknown version returns NotFound.
+	GetMergeRequestArtifact(context.Context, *connect.Request[v1beta2.GetMergeRequestArtifactRequest]) (*connect.Response[v1beta2.GetMergeRequestArtifactResponse], error)
+	// Hides the document and all versions. Reusing the name creates a new number.
+	DeleteMergeRequestArtifact(context.Context, *connect.Request[v1beta2.DeleteMergeRequestArtifactRequest]) (*connect.Response[v1beta2.DeleteMergeRequestArtifactResponse], error)
 }
 
 // NewMergeRequestServiceClient constructs a client for the depot.code.v1beta2.MergeRequestService
@@ -274,6 +302,33 @@ func NewMergeRequestServiceClient(httpClient connect.HTTPClient, baseURL string,
 			baseURL+MergeRequestServiceListMergeRequestsProcedure,
 			opts...,
 		),
+		createMergeRequestArtifact: connect.NewClient[v1beta2.CreateMergeRequestArtifactRequest, v1beta2.CreateMergeRequestArtifactResponse](
+			httpClient,
+			baseURL+MergeRequestServiceCreateMergeRequestArtifactProcedure,
+			opts...,
+		),
+		updateMergeRequestArtifact: connect.NewClient[v1beta2.UpdateMergeRequestArtifactRequest, v1beta2.UpdateMergeRequestArtifactResponse](
+			httpClient,
+			baseURL+MergeRequestServiceUpdateMergeRequestArtifactProcedure,
+			opts...,
+		),
+		listMergeRequestArtifacts: connect.NewClient[v1beta2.ListMergeRequestArtifactsRequest, v1beta2.ListMergeRequestArtifactsResponse](
+			httpClient,
+			baseURL+MergeRequestServiceListMergeRequestArtifactsProcedure,
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		getMergeRequestArtifact: connect.NewClient[v1beta2.GetMergeRequestArtifactRequest, v1beta2.GetMergeRequestArtifactResponse](
+			httpClient,
+			baseURL+MergeRequestServiceGetMergeRequestArtifactProcedure,
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
+		deleteMergeRequestArtifact: connect.NewClient[v1beta2.DeleteMergeRequestArtifactRequest, v1beta2.DeleteMergeRequestArtifactResponse](
+			httpClient,
+			baseURL+MergeRequestServiceDeleteMergeRequestArtifactProcedure,
+			opts...,
+		),
 	}
 }
 
@@ -300,6 +355,11 @@ type mergeRequestServiceClient struct {
 	approveMergeRequestAtRevision   *connect.Client[v1beta2.ApproveMergeRequestAtRevisionRequest, v1beta2.ApproveMergeRequestAtRevisionResponse]
 	removeMergeRequestApproval      *connect.Client[v1beta2.RemoveMergeRequestApprovalRequest, v1beta2.RemoveMergeRequestApprovalResponse]
 	listMergeRequests               *connect.Client[v1beta2.ListMergeRequestsRequest, v1beta2.ListMergeRequestsResponse]
+	createMergeRequestArtifact      *connect.Client[v1beta2.CreateMergeRequestArtifactRequest, v1beta2.CreateMergeRequestArtifactResponse]
+	updateMergeRequestArtifact      *connect.Client[v1beta2.UpdateMergeRequestArtifactRequest, v1beta2.UpdateMergeRequestArtifactResponse]
+	listMergeRequestArtifacts       *connect.Client[v1beta2.ListMergeRequestArtifactsRequest, v1beta2.ListMergeRequestArtifactsResponse]
+	getMergeRequestArtifact         *connect.Client[v1beta2.GetMergeRequestArtifactRequest, v1beta2.GetMergeRequestArtifactResponse]
+	deleteMergeRequestArtifact      *connect.Client[v1beta2.DeleteMergeRequestArtifactRequest, v1beta2.DeleteMergeRequestArtifactResponse]
 }
 
 // GetViewer calls depot.code.v1beta2.MergeRequestService.GetViewer.
@@ -416,6 +476,34 @@ func (c *mergeRequestServiceClient) ListMergeRequests(ctx context.Context, req *
 	return c.listMergeRequests.CallUnary(ctx, req)
 }
 
+// CreateMergeRequestArtifact calls
+// depot.code.v1beta2.MergeRequestService.CreateMergeRequestArtifact.
+func (c *mergeRequestServiceClient) CreateMergeRequestArtifact(ctx context.Context, req *connect.Request[v1beta2.CreateMergeRequestArtifactRequest]) (*connect.Response[v1beta2.CreateMergeRequestArtifactResponse], error) {
+	return c.createMergeRequestArtifact.CallUnary(ctx, req)
+}
+
+// UpdateMergeRequestArtifact calls
+// depot.code.v1beta2.MergeRequestService.UpdateMergeRequestArtifact.
+func (c *mergeRequestServiceClient) UpdateMergeRequestArtifact(ctx context.Context, req *connect.Request[v1beta2.UpdateMergeRequestArtifactRequest]) (*connect.Response[v1beta2.UpdateMergeRequestArtifactResponse], error) {
+	return c.updateMergeRequestArtifact.CallUnary(ctx, req)
+}
+
+// ListMergeRequestArtifacts calls depot.code.v1beta2.MergeRequestService.ListMergeRequestArtifacts.
+func (c *mergeRequestServiceClient) ListMergeRequestArtifacts(ctx context.Context, req *connect.Request[v1beta2.ListMergeRequestArtifactsRequest]) (*connect.Response[v1beta2.ListMergeRequestArtifactsResponse], error) {
+	return c.listMergeRequestArtifacts.CallUnary(ctx, req)
+}
+
+// GetMergeRequestArtifact calls depot.code.v1beta2.MergeRequestService.GetMergeRequestArtifact.
+func (c *mergeRequestServiceClient) GetMergeRequestArtifact(ctx context.Context, req *connect.Request[v1beta2.GetMergeRequestArtifactRequest]) (*connect.Response[v1beta2.GetMergeRequestArtifactResponse], error) {
+	return c.getMergeRequestArtifact.CallUnary(ctx, req)
+}
+
+// DeleteMergeRequestArtifact calls
+// depot.code.v1beta2.MergeRequestService.DeleteMergeRequestArtifact.
+func (c *mergeRequestServiceClient) DeleteMergeRequestArtifact(ctx context.Context, req *connect.Request[v1beta2.DeleteMergeRequestArtifactRequest]) (*connect.Response[v1beta2.DeleteMergeRequestArtifactResponse], error) {
+	return c.deleteMergeRequestArtifact.CallUnary(ctx, req)
+}
+
 // MergeRequestServiceHandler is an implementation of the depot.code.v1beta2.MergeRequestService
 // service.
 type MergeRequestServiceHandler interface {
@@ -472,6 +560,19 @@ type MergeRequestServiceHandler interface {
 	// Pages do not share a snapshot: a merge request updated between pages can be skipped or repeated.
 	// Returns InvalidArgument for invalid page tokens, branch names or filters.
 	ListMergeRequests(context.Context, *connect.Request[v1beta2.ListMergeRequestsRequest]) (*connect.Response[v1beta2.ListMergeRequestsResponse], error)
+	// Publishes version 1 immediately. A live name for the same creator returns AlreadyExists.
+	// Artifact methods require merge request read access and return NotFound for invisible or missing resources.
+	// Writes also require write access as a user or installed app. Invalid inputs return InvalidArgument.
+	CreateMergeRequestArtifact(context.Context, *connect.Request[v1beta2.CreateMergeRequestArtifactRequest]) (*connect.Response[v1beta2.CreateMergeRequestArtifactResponse], error)
+	// Appends a version only when the effective body or commit changes. Otherwise returns the latest
+	// version without changing timestamps. Branch pushes never change published versions.
+	UpdateMergeRequestArtifact(context.Context, *connect.Request[v1beta2.UpdateMergeRequestArtifactRequest]) (*connect.Response[v1beta2.UpdateMergeRequestArtifactResponse], error)
+	// Lists live documents without their bodies, selecting one version per document.
+	ListMergeRequestArtifacts(context.Context, *connect.Request[v1beta2.ListMergeRequestArtifactsRequest]) (*connect.Response[v1beta2.ListMergeRequestArtifactsResponse], error)
+	// Reads a document and its version history. An unknown version returns NotFound.
+	GetMergeRequestArtifact(context.Context, *connect.Request[v1beta2.GetMergeRequestArtifactRequest]) (*connect.Response[v1beta2.GetMergeRequestArtifactResponse], error)
+	// Hides the document and all versions. Reusing the name creates a new number.
+	DeleteMergeRequestArtifact(context.Context, *connect.Request[v1beta2.DeleteMergeRequestArtifactRequest]) (*connect.Response[v1beta2.DeleteMergeRequestArtifactResponse], error)
 }
 
 // NewMergeRequestServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -589,6 +690,33 @@ func NewMergeRequestServiceHandler(svc MergeRequestServiceHandler, opts ...conne
 		svc.ListMergeRequests,
 		opts...,
 	)
+	mergeRequestServiceCreateMergeRequestArtifactHandler := connect.NewUnaryHandler(
+		MergeRequestServiceCreateMergeRequestArtifactProcedure,
+		svc.CreateMergeRequestArtifact,
+		opts...,
+	)
+	mergeRequestServiceUpdateMergeRequestArtifactHandler := connect.NewUnaryHandler(
+		MergeRequestServiceUpdateMergeRequestArtifactProcedure,
+		svc.UpdateMergeRequestArtifact,
+		opts...,
+	)
+	mergeRequestServiceListMergeRequestArtifactsHandler := connect.NewUnaryHandler(
+		MergeRequestServiceListMergeRequestArtifactsProcedure,
+		svc.ListMergeRequestArtifacts,
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	mergeRequestServiceGetMergeRequestArtifactHandler := connect.NewUnaryHandler(
+		MergeRequestServiceGetMergeRequestArtifactProcedure,
+		svc.GetMergeRequestArtifact,
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
+	mergeRequestServiceDeleteMergeRequestArtifactHandler := connect.NewUnaryHandler(
+		MergeRequestServiceDeleteMergeRequestArtifactProcedure,
+		svc.DeleteMergeRequestArtifact,
+		opts...,
+	)
 	return "/depot.code.v1beta2.MergeRequestService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case MergeRequestServiceGetViewerProcedure:
@@ -633,6 +761,16 @@ func NewMergeRequestServiceHandler(svc MergeRequestServiceHandler, opts ...conne
 			mergeRequestServiceRemoveMergeRequestApprovalHandler.ServeHTTP(w, r)
 		case MergeRequestServiceListMergeRequestsProcedure:
 			mergeRequestServiceListMergeRequestsHandler.ServeHTTP(w, r)
+		case MergeRequestServiceCreateMergeRequestArtifactProcedure:
+			mergeRequestServiceCreateMergeRequestArtifactHandler.ServeHTTP(w, r)
+		case MergeRequestServiceUpdateMergeRequestArtifactProcedure:
+			mergeRequestServiceUpdateMergeRequestArtifactHandler.ServeHTTP(w, r)
+		case MergeRequestServiceListMergeRequestArtifactsProcedure:
+			mergeRequestServiceListMergeRequestArtifactsHandler.ServeHTTP(w, r)
+		case MergeRequestServiceGetMergeRequestArtifactProcedure:
+			mergeRequestServiceGetMergeRequestArtifactHandler.ServeHTTP(w, r)
+		case MergeRequestServiceDeleteMergeRequestArtifactProcedure:
+			mergeRequestServiceDeleteMergeRequestArtifactHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -724,4 +862,24 @@ func (UnimplementedMergeRequestServiceHandler) RemoveMergeRequestApproval(contex
 
 func (UnimplementedMergeRequestServiceHandler) ListMergeRequests(context.Context, *connect.Request[v1beta2.ListMergeRequestsRequest]) (*connect.Response[v1beta2.ListMergeRequestsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.code.v1beta2.MergeRequestService.ListMergeRequests is not implemented"))
+}
+
+func (UnimplementedMergeRequestServiceHandler) CreateMergeRequestArtifact(context.Context, *connect.Request[v1beta2.CreateMergeRequestArtifactRequest]) (*connect.Response[v1beta2.CreateMergeRequestArtifactResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.code.v1beta2.MergeRequestService.CreateMergeRequestArtifact is not implemented"))
+}
+
+func (UnimplementedMergeRequestServiceHandler) UpdateMergeRequestArtifact(context.Context, *connect.Request[v1beta2.UpdateMergeRequestArtifactRequest]) (*connect.Response[v1beta2.UpdateMergeRequestArtifactResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.code.v1beta2.MergeRequestService.UpdateMergeRequestArtifact is not implemented"))
+}
+
+func (UnimplementedMergeRequestServiceHandler) ListMergeRequestArtifacts(context.Context, *connect.Request[v1beta2.ListMergeRequestArtifactsRequest]) (*connect.Response[v1beta2.ListMergeRequestArtifactsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.code.v1beta2.MergeRequestService.ListMergeRequestArtifacts is not implemented"))
+}
+
+func (UnimplementedMergeRequestServiceHandler) GetMergeRequestArtifact(context.Context, *connect.Request[v1beta2.GetMergeRequestArtifactRequest]) (*connect.Response[v1beta2.GetMergeRequestArtifactResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.code.v1beta2.MergeRequestService.GetMergeRequestArtifact is not implemented"))
+}
+
+func (UnimplementedMergeRequestServiceHandler) DeleteMergeRequestArtifact(context.Context, *connect.Request[v1beta2.DeleteMergeRequestArtifactRequest]) (*connect.Response[v1beta2.DeleteMergeRequestArtifactResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.code.v1beta2.MergeRequestService.DeleteMergeRequestArtifact is not implemented"))
 }

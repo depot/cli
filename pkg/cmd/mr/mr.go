@@ -58,8 +58,9 @@ func NewCmdMR() *cobra.Command {
 	cmd.AddCommand(newEdit(o), newClose(o), newReopen(o))
 	cmd.AddCommand(newEditComment(o), newDeleteComment(o), newThreads(o), newReply(o), newResolve(o, true), newResolve(o, false))
 	queue := newQueue(o)
-	cmd.AddCommand(queue)
-	for _, sub := range append(cmd.Commands(), queue.Commands()...) {
+	artifact := newArtifact(o)
+	cmd.AddCommand(queue, artifact)
+	for _, sub := range append(append(cmd.Commands(), queue.Commands()...), artifact.Commands()...) {
 		run := sub.RunE
 		sub.RunE = func(c *cobra.Command, args []string) error { return helpers.TurnRefused(run(c, args), o.turn) }
 	}
