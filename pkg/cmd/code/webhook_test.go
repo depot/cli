@@ -12,6 +12,7 @@ import (
 	"connectrpc.com/connect"
 	code "github.com/depot/cli/pkg/proto/depot/code/v1beta2"
 	"github.com/depot/cli/pkg/proto/depot/code/v1beta2/codev1beta2connect"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -198,7 +199,9 @@ func TestWebhookCreateEditAndDeleteKeepTheSecretOutOfOutput(t *testing.T) {
 	if _, err = webhook(t, "edit", "hook_1", "--repo", "repo1"); err == nil || !strings.Contains(err.Error(), "nothing to change") {
 		t.Fatalf("empty edit: %v", err)
 	}
-	if out, err = webhook(t, "view", "hook_1", "--repo", "repo1", "--output", "json"); err != nil || !strings.Contains(out, `"events": [`) || !strings.Contains(out, `"*"`) {
+	out, err = webhook(t, "view", "hook_1", "--repo", "repo1", "--output", "json")
+	viewed := &code.GetWebhookResponse{}
+	if err != nil || protojson.Unmarshal([]byte(out), viewed) != nil || !slices.Equal(viewed.Webhook.GetEvents(), []string{"*"}) {
 		t.Fatalf("view json: %q %v", out, err)
 	}
 	if out, err = webhook(t, "delete", "hook_1", "--repo", "repo1"); err != nil || out != "Deleted webhook hook_1\n" || len(s.hooks["repo1"]) != 1 {
@@ -249,8 +252,11 @@ func TestWebhookDeliveriesFilterPageShowAndRedeliver(t *testing.T) {
 	if err != nil || out != want {
 		t.Fatalf("delivery:\n%q %v\nwant:\n%q", out, err, want)
 	}
-	if out, err = webhook(t, "delivery", "dlv_1", "--webhook", "hook_1", "--attempt", "1", "--repo", "repo1", "--output", "json"); err != nil ||
-		!strings.Contains(out, `"requestBody": "{\n  \"ref\": \"refs/heads/main\"\n}"`) || !strings.Contains(out, `"X-GitHub-Event": "push"`) {
+	// JSON is the API's response, bodies exactly as sent.
+	out, err = webhook(t, "delivery", "dlv_1", "--webhook", "hook_1", "--attempt", "1", "--repo", "repo1", "--output", "json")
+	detail := &code.GetWebhookDeliveryResponse{}
+	if err != nil || protojson.Unmarshal([]byte(out), detail) != nil || detail.RequestBody != "{\n  \"ref\": \"refs/heads/main\"\n}" ||
+		detail.RequestHeaders["X-GitHub-Event"] != "push" || detail.ResponseBody != "ok\x1b[31m" {
 		t.Fatalf("delivery json: %q %v", out, err)
 	}
 	if out, err = webhook(t, "redeliver", "dlv_1", "--webhook", "hook_1", "--repo", "repo1"); err != nil || out != "Redelivering dlv_1 to webhook hook_1 as attempt 3\n" {
