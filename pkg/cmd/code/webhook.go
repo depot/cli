@@ -267,6 +267,9 @@ A webhook an app manages can only be changed by that app.`,
 				}
 				req.Url = &f.url
 			}
+			if cmd.Flags().Changed("all-events") && !f.allEvents && !cmd.Flags().Changed("event") {
+				return fmt.Errorf("--all-events=false needs --event to name the events to subscribe to instead")
+			}
 			if anyChanged(cmd, "event", "all-events") {
 				names, err := f.eventNames()
 				if err != nil {
@@ -382,10 +385,14 @@ func webhookFlag(cmd *cobra.Command, webhook *string) {
 
 // scopeFlags repeats the flags that chose the webhook, for a command the output suggests.
 func (o *webhookOptions) scopeFlags() string {
+	flags := " --repo " + clean(o.repo)
 	if o.orgHook {
-		return " --org-webhook"
+		flags = " --org-webhook"
 	}
-	return " --repo " + clean(o.repo)
+	if o.org != "" {
+		flags += " --org " + clean(o.org)
+	}
+	return flags
 }
 
 func newWebhookDeliveries() *cobra.Command {

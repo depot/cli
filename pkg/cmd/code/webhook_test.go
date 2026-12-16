@@ -199,6 +199,10 @@ func TestWebhookCreateEditAndDeleteKeepTheSecretOutOfOutput(t *testing.T) {
 	if _, err = webhook(t, "edit", "hook_1", "--repo", "repo1"); err == nil || !strings.Contains(err.Error(), "nothing to change") {
 		t.Fatalf("empty edit: %v", err)
 	}
+	// --all-events=false alone names no events, so it must not clear them.
+	if _, err = webhook(t, "edit", "hook_1", "--repo", "repo1", "--all-events=false"); err == nil || !slices.Equal(s.hooks["repo1"][0].Events, []string{"*"}) {
+		t.Fatalf("--all-events=false: %v %v", err, s.hooks["repo1"][0].Events)
+	}
 	out, err = webhook(t, "view", "hook_1", "--repo", "repo1", "--output", "json")
 	viewed := &code.GetWebhookResponse{}
 	if err != nil || protojson.Unmarshal([]byte(out), viewed) != nil || !slices.Equal(viewed.Webhook.GetEvents(), []string{"*"}) {
@@ -218,7 +222,7 @@ func TestWebhookOrganizationWebhooksSendNoRepository(t *testing.T) {
 		t.Fatalf("create: %v %v", err, s.hooks)
 	}
 	out, err := webhook(t, "ping", "hook_1", "--org-webhook")
-	if err != nil || out != "Sent a ping to webhook hook_1 as delivery dlv_ping\nSee how it went: depot code webhook delivery dlv_ping --webhook hook_1 --org-webhook\n" {
+	if err != nil || out != "Sent a ping to webhook hook_1 as delivery dlv_ping\nSee how it went: depot code webhook delivery dlv_ping --webhook hook_1 --org-webhook --org test-org\n" {
 		t.Fatalf("ping: %q %v", out, err)
 	}
 	if out, err = webhook(t, "events", "--org-webhook"); err != nil || out != "push\nmerge_request\n" {
