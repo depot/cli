@@ -68,11 +68,9 @@ github.event.client_payload. For a GitHub repository, send repository_dispatch t
 				ClientPayload: payload,
 			})
 			if err != nil {
-				// The API answers a bare "Not found" when Depot Code dispatch is off for the organization;
-				// every other NotFound (unknown repository, no matching workflow) says why in words.
 				var connectErr *connect.Error
-				if errors.As(err, &connectErr) && connectErr.Code() == connect.CodeNotFound && connectErr.Message() == "Not found" {
-					return fmt.Errorf("failed to send repository_dispatch: repository_dispatch to Depot Code repositories is not enabled for this organization")
+				if errors.As(err, &connectErr) && connectErr.Code() == connect.CodeNotFound {
+					return fmt.Errorf("failed to send repository_dispatch: repository %q was not found, or is not a Depot Code repository you can dispatch to (%s)", repo, connectErr.Message())
 				}
 				return fmt.Errorf("failed to send repository_dispatch: %w", err)
 			}

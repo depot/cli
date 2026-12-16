@@ -41,14 +41,9 @@ func TestRepositoryDispatch(t *testing.T) {
 		{name: "invalid JSON is refused before the API", payload: `{"x":`, wantErr: "not valid JSON"},
 		{name: "non-object JSON is refused before the API", payload: `[1]`, wantErr: "must be a JSON object"},
 		{
-			name:    "gate off is named",
+			name:    "not found is explained",
 			apiErr:  connect.NewError(connect.CodeNotFound, errors.New("Not found")),
-			wantErr: "not enabled for this organization",
-		},
-		{
-			name:    "unknown repository keeps the API's words",
-			apiErr:  connect.NewError(connect.CodeNotFound, errors.New("Depot Code repository 'my-org/nope' not found.")),
-			wantErr: "Depot Code repository 'my-org/nope' not found",
+			wantErr: `repository "my-org/my-repo" was not found, or is not a Depot Code repository you can dispatch to`,
 		},
 	}
 	for _, tt := range tests {
