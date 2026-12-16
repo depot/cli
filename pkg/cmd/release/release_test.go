@@ -49,6 +49,8 @@ func TestReleaseRequests(t *testing.T) {
 			for _, tc := range []struct {
 				args, request, body, response string
 			}{
+				{"generate-notes worker/v2 --target main --tag-prefix worker/ --previous-tag worker/v1", "POST " + root + "/generate-notes", `{"previous_tag_name":"worker/v1","tag_name":"worker/v2","tag_prefix":"worker/","target_commitish":"main"}`, `{"name":"worker/v2","body":"* New work (#42)"}`},
+				{"create worker/v2 --draft --generate-notes --tag-prefix worker/ --notes Intro", "POST " + root, `{"body":"Intro","draft":true,"generate_release_notes":true,"tag_name":"worker/v2","tag_prefix":"worker/"}`, `{"id":42,"draft":true}`},
 				{"create v1 --draft", "POST " + root, `{"draft":true,"tag_name":"v1"}`, `{"id":42,"draft":true}`},
 				{"upload --number 42 " + file, "POST /api/uploads/repos/team/service/releases/42/assets?name=one%2Btwo.zip", "data", `{"name":"one+two.zip"}`},
 				{"list", "GET " + root + "?page=1", "", "[]"},
@@ -92,6 +94,18 @@ func TestReleaseRequests(t *testing.T) {
 	}
 }
 
+func TestGenerateNotesMarkdown(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"name":"v2","body":"* New work (#42)"}`)
+	}))
+	defer server.Close()
+	t.Setenv("DEPOT_API_URL", server.URL)
+	t.Setenv("DEPOT_TOKEN", "writer")
+	if out, err := run("generate-notes", "v2"); err != nil || out != "* New work (#42)\n" {
+		t.Fatalf("%q: %v", out, err)
+	}
+}
+
 func TestRefusal(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
@@ -107,6 +121,8 @@ func TestRefusal(t *testing.T) {
 
 func TestInvalidFlags(t *testing.T) {
 	for args, want := range map[string]string{
+		"create v1 --tag-prefix v":               "require --generate-notes",
+		"create v1 --previous-tag v0":            "require --generate-notes",
 		"create v1 --latest --draft":             "--latest requires",
 		"edit --number 42 --latest --prerelease": "--latest requires",
 		"edit --number 42":                       "at least one field",
