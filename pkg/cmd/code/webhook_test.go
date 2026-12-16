@@ -203,6 +203,13 @@ func TestWebhookCreateEditAndDeleteKeepTheSecretOutOfOutput(t *testing.T) {
 	if _, err = webhook(t, "edit", "hook_1", "--repo", "repo1", "--all-events=false"); err == nil || !slices.Equal(s.hooks["repo1"][0].Events, []string{"*"}) {
 		t.Fatalf("--all-events=false: %v %v", err, s.hooks["repo1"][0].Events)
 	}
+	// A bare --active switches the webhook back on; leaving it out keeps the current state.
+	if out, err = webhook(t, "edit", "hook_1", "--repo", "repo1", "--active"); err != nil || !s.hooks["repo1"][0].Active {
+		t.Fatalf("--active: %q %v", out, err)
+	}
+	if _, err = webhook(t, "edit", "hook_1", "--repo", "repo1", "--url", "https://example.com/moved"); err != nil || !s.hooks["repo1"][0].Active {
+		t.Fatalf("edit without --active changed it: %v", err)
+	}
 	out, err = webhook(t, "view", "hook_1", "--repo", "repo1", "--output", "json")
 	viewed := &code.GetWebhookResponse{}
 	if err != nil || protojson.Unmarshal([]byte(out), viewed) != nil || !slices.Equal(viewed.Webhook.GetEvents(), []string{"*"}) {

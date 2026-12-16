@@ -138,12 +138,18 @@ type webhookFlags struct {
 	allEvents, readSecret bool
 }
 
-func (f *webhookFlags) register(cmd *cobra.Command) {
-	cmd.Flags().StringVar(&f.url, "url", "", "HTTPS URL to send events to")
+// register adds the flags; create takes a URL and is active unless told otherwise, edit keeps what is not passed.
+func (f *webhookFlags) register(cmd *cobra.Command, create bool) {
+	if create {
+		cmd.Flags().StringVar(&f.url, "url", "", "HTTPS URL to send events to (required)")
+		cmd.Flags().Bool("active", true, "Whether Depot sends events to the webhook")
+	} else {
+		cmd.Flags().StringVar(&f.url, "url", "", "HTTPS URL to send events to")
+		cmd.Flags().Bool("active", false, "Whether Depot sends events to the webhook; --active=false stops them")
+	}
 	cmd.Flags().StringArrayVar(&f.events, "event", nil, "Event to subscribe to, as \"depot code webhook events\" lists it (repeatable)")
 	cmd.Flags().BoolVar(&f.allEvents, "all-events", false, "Subscribe to every event, including events added later")
 	cmd.Flags().BoolVar(&f.readSecret, "secret-stdin", false, "Read the signing secret from standard input, or ask for it at a terminal")
-	cmd.Flags().Bool("active", true, "Whether Depot sends events to the webhook")
 	cmd.MarkFlagsMutuallyExclusive("event", "all-events")
 }
 
@@ -233,7 +239,7 @@ so it stays out of shell history. Depot never returns a secret.`,
 		},
 	}
 	o.flags(cmd)
-	f.register(cmd)
+	f.register(cmd, true)
 	return cmd
 }
 
@@ -267,8 +273,8 @@ A webhook an app manages can only be changed by that app.`,
 				}
 				req.Url = &f.url
 			}
-			if cmd.Flags().Changed("all-events") && !f.allEvents && !cmd.Flags().Changed("event") {
-				return fmt.Errorf("--all-events=false needs --event to name the events to subscribe to instead")
+			if cmd.Flags().Changed("all-events") && !f.allEvents {
+				return fmt.Errorf("--all-events=false names no events; pass --event for each event to subscribe to instead")
 			}
 			if anyChanged(cmd, "event", "all-events") {
 				names, err := f.eventNames()
@@ -293,7 +299,7 @@ A webhook an app manages can only be changed by that app.`,
 		},
 	}
 	o.flags(cmd)
-	f.register(cmd)
+	f.register(cmd, false)
 	cmd.Flags().BoolVar(&removeSecret, "remove-secret", false, "Remove the signing secret and send unsigned deliveries")
 	cmd.MarkFlagsMutuallyExclusive("secret-stdin", "remove-secret")
 	return cmd
