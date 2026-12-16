@@ -34,6 +34,7 @@ import (
 	"github.com/depot/cli/pkg/cmd/pulltoken"
 	"github.com/depot/cli/pkg/cmd/push"
 	"github.com/depot/cli/pkg/cmd/registry"
+	"github.com/depot/cli/pkg/cmd/release"
 	sandboxCmd "github.com/depot/cli/pkg/cmd/sandbox"
 	testsCmd "github.com/depot/cli/pkg/cmd/tests"
 	"github.com/depot/cli/pkg/cmd/usage"
@@ -103,6 +104,7 @@ func NewCmdRoot(version, buildDate string) *cobra.Command {
 	cmd.AddCommand(checks.NewCmdChecks())
 	cmd.AddCommand(codeCmd.NewCmdCode())
 	cmd.AddCommand(mr.NewCmdMR())
+	cmd.AddCommand(release.NewCmdRelease())
 	cmd.AddCommand(sandboxCmd.NewCmdSandbox())
 	cmd.AddCommand(testsCmd.NewCmdTests())
 
