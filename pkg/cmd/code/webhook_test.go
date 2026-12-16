@@ -196,8 +196,10 @@ func TestWebhookCreateEditAndDeleteKeepTheSecretOutOfOutput(t *testing.T) {
 		!strings.Contains(out, "URL: https://example.com/hook\nRepository: repo1\nEvents: *\nStatus: inactive\nSecret: none\n") || s.secrets["hook_1"] != "" {
 		t.Fatalf("edit: %q %v", out, err)
 	}
-	if _, err = webhook(t, "edit", "hook_1", "--repo", "repo1"); err == nil || !strings.Contains(err.Error(), "nothing to change") {
-		t.Fatalf("empty edit: %v", err)
+	for _, flags := range [][]string{nil, {"--remove-secret=false"}, {"--secret-stdin=false"}} {
+		if _, err = webhook(t, append([]string{"edit", "hook_1", "--repo", "repo1"}, flags...)...); err == nil || !strings.Contains(err.Error(), "nothing to change") {
+			t.Fatalf("empty edit %v: %v", flags, err)
+		}
 	}
 	// --all-events=false alone names no events, so it must not clear them.
 	if _, err = webhook(t, "edit", "hook_1", "--repo", "repo1", "--all-events=false"); err == nil || !slices.Equal(s.hooks["repo1"][0].Events, []string{"*"}) {

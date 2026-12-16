@@ -263,9 +263,6 @@ A webhook an app manages can only be changed by that app.`,
 			if err != nil {
 				return err
 			}
-			if !anyChanged(cmd, "url", "event", "all-events", "secret-stdin", "remove-secret", "active") {
-				return fmt.Errorf("nothing to change: pass --url, --event, --all-events, --secret-stdin, --remove-secret or --active")
-			}
 			req := &code.UpdateWebhookRequest{WebhookId: id, Active: activeFlag(cmd)}
 			if cmd.Flags().Changed("url") {
 				if strings.TrimSpace(f.url) == "" {
@@ -288,6 +285,10 @@ A webhook an app manages can only be changed by that app.`,
 			} else if req.Secret, err = f.secret(cmd); err != nil {
 				return err
 			}
+			// A flag set to false, such as --remove-secret=false, asks for no change.
+			if req.Url == nil && req.Events == nil && req.Secret == nil && req.Active == nil {
+				return fmt.Errorf("nothing to change: pass --url, --event, --all-events, --secret-stdin, --remove-secret or --active")
+			}
 			return o.call(cmd, func(repo string) error {
 				req.RepositoryId = repo
 				res, err := api.NewWebhookClient().UpdateWebhook(cmd.Context(), rulesetRequest(&o.rulesetOptions, req))
@@ -309,8 +310,11 @@ func newWebhookDelete() *cobra.Command {
 	o := &webhookOptions{}
 	cmd := &cobra.Command{Use: "delete <webhook-id>", Aliases: []string{"rm"}, Short: "Delete a webhook", Args: cobra.ExactArgs(1),
 		Long: "Delete a webhook. Depot stops sending it events at once. To keep it and stop sending events, use `depot code webhook edit <webhook-id> --active=false`.",
-		Example: `  # Delete a webhook
-  depot code webhook delete <webhook-id>`,
+		Example: `  # Delete a webhook of the repository in this checkout
+  depot code webhook delete <webhook-id>
+
+  # Delete one of the organization's own webhooks
+  depot code webhook delete <webhook-id> --org-webhook`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := argID(args[0], "webhook ID")
 			if err != nil {
