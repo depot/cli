@@ -41,7 +41,7 @@ func newArtifact(o *options) *cobra.Command {
 	return cmd
 }
 
-func (t *target) artifactMR(cmd *cobra.Command, o *options, args []string) (*code.MergeRequest, error) {
+func (t *target) artifactMR(cmd *cobra.Command, o *options, args []string, lookup func(*cobra.Command, string) (*code.GetMergeRequestResponse, error)) (*code.MergeRequest, error) {
 	name, err := t.check(cmd, args)
 	if err != nil {
 		return nil, err
@@ -51,7 +51,7 @@ func (t *target) artifactMR(cmd *cobra.Command, o *options, args []string) (*cod
 	}
 	var resp *code.GetMergeRequestResponse
 	if name != "" {
-		resp, err = o.get(cmd, name)
+		resp, err = lookup(cmd, name)
 	} else {
 		resp, err = o.getByID(cmd, t.id)
 	}
@@ -123,7 +123,7 @@ func newArtifactPublish(o *options) *cobra.Command {
 			if len(text) == 0 || len(text) > 64*1024 {
 				return fmt.Errorf("--body-file must contain 1 to 65536 bytes of Markdown")
 			}
-			mr, err := t.artifactMR(cmd, o, args)
+			mr, err := t.artifactMR(cmd, o, args, o.getOpenOrRefuse)
 			if err != nil {
 				return err
 			}
@@ -198,9 +198,9 @@ func newArtifactList(o *options) *cobra.Command {
   depot mr artifact list
 
   # Find reports for the head of another branch
-  depot mr artifact list <branch> --commit current --json`,
+  depot mr artifact list <branch> --commit current -o json`,
 		Args: cobra.MaximumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-			mr, err := t.artifactMR(cmd, o, args)
+			mr, err := t.artifactMR(cmd, o, args, o.get)
 			if err != nil {
 				return err
 			}
@@ -254,7 +254,7 @@ func newArtifactView(o *options) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			mr, err := t.artifactMR(cmd, o, args[1:])
+			mr, err := t.artifactMR(cmd, o, args[1:], o.get)
 			if err != nil {
 				return err
 			}
@@ -309,7 +309,7 @@ func newArtifactDelete(o *options) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			mr, err := t.artifactMR(cmd, o, args[1:])
+			mr, err := t.artifactMR(cmd, o, args[1:], o.getOpenOrRefuse)
 			if err != nil {
 				return err
 			}
