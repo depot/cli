@@ -41,7 +41,7 @@ func NewCmdRelease() *cobra.Command {
 	f.StringVar(&o.org, "org", "", "Organization ID (required when user is a member of multiple organizations)")
 	f.StringVar(&o.token, "token", "", "Depot API token")
 	f.StringVarP(&o.output, "output", "o", "", "Output format (json)")
-	cmd.AddCommand(o.change(true), o.list())
+	cmd.AddCommand(o.change(true), o.list(), o.generateNotes())
 	for _, sub := range []*cobra.Command{o.change(false), o.upload(), o.view(), o.remove()} {
 		sub.Flags().BoolVar(&o.byNumber, "number", false, "Interpret the release argument as a number instead of a tag")
 		cmd.AddCommand(sub)
@@ -49,7 +49,54 @@ func NewCmdRelease() *cobra.Command {
 	return cmd
 }
 
+type notesRange struct {
+	prefix, previous string
+}
+
+func (r *notesRange) flags(cmd *cobra.Command) {
+	cmd.Flags().StringVar(&r.prefix, "tag-prefix", "", "Limit previous tags to this prefix")
+	cmd.Flags().StringVar(&r.previous, "previous-tag", "", "Start after this tag")
+}
+
+func (r notesRange) addTo(fields map[string]any) {
+	if r.prefix != "" {
+		fields["tag_prefix"] = r.prefix
+	}
+	if r.previous != "" {
+		fields["previous_tag_name"] = r.previous
+	}
+}
+
+func (o *options) generateNotes() *cobra.Command {
+	var tags notesRange
+	cmd := &cobra.Command{
+		Use: "generate-notes <tag>", Short: "Generate Markdown release notes", Args: cobra.ExactArgs(1),
+		Long: "Preview changes since the previous tag without creating a release. For a new tag, the target defaults to the repository's default branch.",
+		Example: `  # Preview notes for an existing tag
+  depot release generate-notes v1.2.0
+
+  # Compare worker tags on the main branch
+  depot release generate-notes worker/v2 --target main --tag-prefix worker/`,
+	}
+	tags.flags(cmd)
+	target := cmd.Flags().String("target", "", "Branch or commit for a new tag")
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if strings.TrimSpace(args[0]) == "" {
+			return fmt.Errorf("expected a release tag")
+		}
+		fields := map[string]any{"tag_name": args[0]}
+		tags.addTo(fields)
+		if *target != "" {
+			fields["target_commitish"] = *target
+		}
+		return o.sendFields(cmd, "POST", "/generate-notes", fields)
+	}
+	return cmd
+}
+
 func (o *options) change(create bool) *cobra.Command {
+	var tags notesRange
+	var generate bool
 	cmd := &cobra.Command{
 		Use: "edit <tag>", Short: "Edit or publish a release", Args: cobra.ExactArgs(1),
 		Long: "Only supplied fields change. Publish a draft with --draft=false. To promote a prerelease, clear the prerelease flag in the same request.",
@@ -60,11 +107,13 @@ func (o *options) change(create bool) *cobra.Command {
   depot release edit v1.0 --prerelease=false --latest`,
 	}
 	if create {
+		tags.flags(cmd)
+		cmd.Flags().BoolVar(&generate, "generate-notes", false, "Append generated notes after any supplied notes")
 		cmd.Use = "create <tag>"
 		cmd.Short = "Create a release"
 		cmd.Long = "Publish a release or save a draft. A missing tag is created on publication at the selected target, which defaults to the repository's default branch."
 		cmd.Example = `  # Save a draft
-  depot release create v1.0 --draft
+  depot release create v1.0 --draft --generate-notes
 
   # Publish and mark a release latest
   depot release create v1.1 --repo depot/cli --latest`
@@ -84,6 +133,12 @@ func (o *options) change(create bool) *cobra.Command {
 		method, path := "POST", ""
 		if create {
 			fields["tag_name"] = args[0]
+			if generate {
+				fields["generate_release_notes"] = true
+				tags.addTo(fields)
+			} else if f.Changed("tag-prefix") || f.Changed("previous-tag") {
+				return fmt.Errorf("--tag-prefix and --previous-tag require --generate-notes")
+			}
 		} else {
 			method = "PATCH"
 		}
@@ -115,13 +170,17 @@ func (o *options) change(create bool) *cobra.Command {
 			}
 			path = "/" + id
 		}
-		data, err := json.Marshal(fields)
-		if err != nil {
-			return err
-		}
-		return o.request(cmd, method, path, bytes.NewReader(data), int64(len(data)))
+		return o.sendFields(cmd, method, path, fields)
 	}
 	return cmd
+}
+
+func (o *options) sendFields(cmd *cobra.Command, method, path string, fields map[string]any) error {
+	data, err := json.Marshal(fields)
+	if err != nil {
+		return err
+	}
+	return o.request(cmd, method, path, bytes.NewReader(data), int64(len(data)))
 }
 
 func number(s string) error {
@@ -394,6 +453,14 @@ func (o *options) request(cmd *cobra.Command, method, path string, body io.Reade
 	}
 	if o.output == "json" {
 		return writeJSON(cmd, data)
+	}
+	if path == "/generate-notes" {
+		var notes struct{ Body string }
+		if err := json.Unmarshal(data, &notes); err != nil {
+			return err
+		}
+		_, err := fmt.Fprintln(out, notes.Body)
+		return err
 	}
 	return printReleases(out, data, strings.HasPrefix(path, "?"))
 }
