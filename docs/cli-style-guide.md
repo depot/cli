@@ -192,7 +192,7 @@ if output == "json" {
 }
 ```
 
-Write-side commands (`dispatch`, `cancel`, `rerun`, `retry`) also accept
+Write-side commands (`dispatch`, `repository-dispatch`, `cancel`, `rerun`, `retry`) also accept
 `--output json` and emit the raw RPC response when set. This gives scripts a
 stable payload to parse without scraping TTY output.
 

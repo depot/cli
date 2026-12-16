@@ -40,6 +40,9 @@ const (
 	// CIServiceDispatchWorkflowProcedure is the fully-qualified name of the CIService's
 	// DispatchWorkflow RPC.
 	CIServiceDispatchWorkflowProcedure = "/depot.ci.v1.CIService/DispatchWorkflow"
+	// CIServiceDispatchRepositoryEventProcedure is the fully-qualified name of the CIService's
+	// DispatchRepositoryEvent RPC.
+	CIServiceDispatchRepositoryEventProcedure = "/depot.ci.v1.CIService/DispatchRepositoryEvent"
 	// CIServiceRetryJobProcedure is the fully-qualified name of the CIService's RetryJob RPC.
 	CIServiceRetryJobProcedure = "/depot.ci.v1.CIService/RetryJob"
 	// CIServiceRerunWorkflowProcedure is the fully-qualified name of the CIService's RerunWorkflow RPC.
@@ -112,6 +115,9 @@ type CIServiceClient interface {
 	Run(context.Context, *connect.Request[v1.RunRequest]) (*connect.Response[v1.RunResponse], error)
 	// DispatchWorkflow triggers a single workflow via workflow_dispatch, validating inputs against the workflow's schema
 	DispatchWorkflow(context.Context, *connect.Request[v1.DispatchWorkflowRequest]) (*connect.Response[v1.DispatchWorkflowResponse], error)
+	// DispatchRepositoryEvent sends a repository_dispatch event to a standalone Depot Code repository, starting every
+	// workflow on its default branch whose on.repository_dispatch trigger accepts the event type
+	DispatchRepositoryEvent(context.Context, *connect.Request[v1.DispatchRepositoryEventRequest]) (*connect.Response[v1.DispatchRepositoryEventResponse], error)
 	// RetryJob retries a failed job within a running workflow
 	RetryJob(context.Context, *connect.Request[v1.RetryJobRequest]) (*connect.Response[v1.RetryJobResponse], error)
 	// RerunWorkflow resets all jobs in a finished workflow and re-runs them
@@ -194,6 +200,11 @@ func NewCIServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...c
 		dispatchWorkflow: connect.NewClient[v1.DispatchWorkflowRequest, v1.DispatchWorkflowResponse](
 			httpClient,
 			baseURL+CIServiceDispatchWorkflowProcedure,
+			opts...,
+		),
+		dispatchRepositoryEvent: connect.NewClient[v1.DispatchRepositoryEventRequest, v1.DispatchRepositoryEventResponse](
+			httpClient,
+			baseURL+CIServiceDispatchRepositoryEventProcedure,
 			opts...,
 		),
 		retryJob: connect.NewClient[v1.RetryJobRequest, v1.RetryJobResponse](
@@ -317,31 +328,32 @@ func NewCIServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...c
 
 // cIServiceClient implements CIServiceClient.
 type cIServiceClient struct {
-	run                    *connect.Client[v1.RunRequest, v1.RunResponse]
-	dispatchWorkflow       *connect.Client[v1.DispatchWorkflowRequest, v1.DispatchWorkflowResponse]
-	retryJob               *connect.Client[v1.RetryJobRequest, v1.RetryJobResponse]
-	rerunWorkflow          *connect.Client[v1.RerunWorkflowRequest, v1.RerunWorkflowResponse]
-	retryFailedJobs        *connect.Client[v1.RetryFailedJobsRequest, v1.RetryFailedJobsResponse]
-	cancelJob              *connect.Client[v1.CancelJobRequest, v1.CancelJobResponse]
-	cancelWorkflow         *connect.Client[v1.CancelWorkflowRequest, v1.CancelWorkflowResponse]
-	getRun                 *connect.Client[v1.GetRunRequest, v1.GetRunResponse]
-	cancelRun              *connect.Client[v1.CancelRunRequest, v1.CancelRunResponse]
-	getRunStatus           *connect.Client[v1.GetRunStatusRequest, v1.GetRunStatusResponse]
-	getWorkflow            *connect.Client[v1.GetWorkflowRequest, v1.GetWorkflowResponse]
-	getJob                 *connect.Client[v1.GetJobRequest, v1.GetJobResponse]
-	getFailureDiagnosis    *connect.Client[v1.GetFailureDiagnosisRequest, v1.GetFailureDiagnosisResponse]
-	getJobAttemptMetrics   *connect.Client[v1.GetJobAttemptMetricsRequest, v1.GetJobAttemptMetricsResponse]
-	getJobAttemptSteps     *connect.Client[v1.GetJobAttemptStepsRequest, v1.GetJobAttemptStepsResponse]
-	getJobMetrics          *connect.Client[v1.GetJobMetricsRequest, v1.GetJobMetricsResponse]
-	getRunMetrics          *connect.Client[v1.GetRunMetricsRequest, v1.GetRunMetricsResponse]
-	getJobSummary          *connect.Client[v1.GetJobSummaryRequest, v1.GetJobSummaryResponse]
-	listArtifacts          *connect.Client[v1.ListArtifactsRequest, v1.ListArtifactsResponse]
-	getArtifactDownloadURL *connect.Client[v1.GetArtifactDownloadURLRequest, v1.GetArtifactDownloadURLResponse]
-	getJobAttemptLogs      *connect.Client[v1.GetJobAttemptLogsRequest, v1.GetJobAttemptLogsResponse]
-	streamJobAttemptLogs   *connect.Client[v1.StreamJobAttemptLogsRequest, v1.StreamJobAttemptLogsResponse]
-	exportJobAttemptLogs   *connect.Client[v1.ExportJobAttemptLogsRequest, v1.ExportJobAttemptLogsResponse]
-	listRuns               *connect.Client[v1.ListRunsRequest, v1.ListRunsResponse]
-	listWorkflows          *connect.Client[v1.ListWorkflowsRequest, v1.ListWorkflowsResponse]
+	run                     *connect.Client[v1.RunRequest, v1.RunResponse]
+	dispatchWorkflow        *connect.Client[v1.DispatchWorkflowRequest, v1.DispatchWorkflowResponse]
+	dispatchRepositoryEvent *connect.Client[v1.DispatchRepositoryEventRequest, v1.DispatchRepositoryEventResponse]
+	retryJob                *connect.Client[v1.RetryJobRequest, v1.RetryJobResponse]
+	rerunWorkflow           *connect.Client[v1.RerunWorkflowRequest, v1.RerunWorkflowResponse]
+	retryFailedJobs         *connect.Client[v1.RetryFailedJobsRequest, v1.RetryFailedJobsResponse]
+	cancelJob               *connect.Client[v1.CancelJobRequest, v1.CancelJobResponse]
+	cancelWorkflow          *connect.Client[v1.CancelWorkflowRequest, v1.CancelWorkflowResponse]
+	getRun                  *connect.Client[v1.GetRunRequest, v1.GetRunResponse]
+	cancelRun               *connect.Client[v1.CancelRunRequest, v1.CancelRunResponse]
+	getRunStatus            *connect.Client[v1.GetRunStatusRequest, v1.GetRunStatusResponse]
+	getWorkflow             *connect.Client[v1.GetWorkflowRequest, v1.GetWorkflowResponse]
+	getJob                  *connect.Client[v1.GetJobRequest, v1.GetJobResponse]
+	getFailureDiagnosis     *connect.Client[v1.GetFailureDiagnosisRequest, v1.GetFailureDiagnosisResponse]
+	getJobAttemptMetrics    *connect.Client[v1.GetJobAttemptMetricsRequest, v1.GetJobAttemptMetricsResponse]
+	getJobAttemptSteps      *connect.Client[v1.GetJobAttemptStepsRequest, v1.GetJobAttemptStepsResponse]
+	getJobMetrics           *connect.Client[v1.GetJobMetricsRequest, v1.GetJobMetricsResponse]
+	getRunMetrics           *connect.Client[v1.GetRunMetricsRequest, v1.GetRunMetricsResponse]
+	getJobSummary           *connect.Client[v1.GetJobSummaryRequest, v1.GetJobSummaryResponse]
+	listArtifacts           *connect.Client[v1.ListArtifactsRequest, v1.ListArtifactsResponse]
+	getArtifactDownloadURL  *connect.Client[v1.GetArtifactDownloadURLRequest, v1.GetArtifactDownloadURLResponse]
+	getJobAttemptLogs       *connect.Client[v1.GetJobAttemptLogsRequest, v1.GetJobAttemptLogsResponse]
+	streamJobAttemptLogs    *connect.Client[v1.StreamJobAttemptLogsRequest, v1.StreamJobAttemptLogsResponse]
+	exportJobAttemptLogs    *connect.Client[v1.ExportJobAttemptLogsRequest, v1.ExportJobAttemptLogsResponse]
+	listRuns                *connect.Client[v1.ListRunsRequest, v1.ListRunsResponse]
+	listWorkflows           *connect.Client[v1.ListWorkflowsRequest, v1.ListWorkflowsResponse]
 }
 
 // Run calls depot.ci.v1.CIService.Run.
@@ -352,6 +364,11 @@ func (c *cIServiceClient) Run(ctx context.Context, req *connect.Request[v1.RunRe
 // DispatchWorkflow calls depot.ci.v1.CIService.DispatchWorkflow.
 func (c *cIServiceClient) DispatchWorkflow(ctx context.Context, req *connect.Request[v1.DispatchWorkflowRequest]) (*connect.Response[v1.DispatchWorkflowResponse], error) {
 	return c.dispatchWorkflow.CallUnary(ctx, req)
+}
+
+// DispatchRepositoryEvent calls depot.ci.v1.CIService.DispatchRepositoryEvent.
+func (c *cIServiceClient) DispatchRepositoryEvent(ctx context.Context, req *connect.Request[v1.DispatchRepositoryEventRequest]) (*connect.Response[v1.DispatchRepositoryEventResponse], error) {
+	return c.dispatchRepositoryEvent.CallUnary(ctx, req)
 }
 
 // RetryJob calls depot.ci.v1.CIService.RetryJob.
@@ -475,6 +492,9 @@ type CIServiceHandler interface {
 	Run(context.Context, *connect.Request[v1.RunRequest]) (*connect.Response[v1.RunResponse], error)
 	// DispatchWorkflow triggers a single workflow via workflow_dispatch, validating inputs against the workflow's schema
 	DispatchWorkflow(context.Context, *connect.Request[v1.DispatchWorkflowRequest]) (*connect.Response[v1.DispatchWorkflowResponse], error)
+	// DispatchRepositoryEvent sends a repository_dispatch event to a standalone Depot Code repository, starting every
+	// workflow on its default branch whose on.repository_dispatch trigger accepts the event type
+	DispatchRepositoryEvent(context.Context, *connect.Request[v1.DispatchRepositoryEventRequest]) (*connect.Response[v1.DispatchRepositoryEventResponse], error)
 	// RetryJob retries a failed job within a running workflow
 	RetryJob(context.Context, *connect.Request[v1.RetryJobRequest]) (*connect.Response[v1.RetryJobResponse], error)
 	// RerunWorkflow resets all jobs in a finished workflow and re-runs them
@@ -553,6 +573,11 @@ func NewCIServiceHandler(svc CIServiceHandler, opts ...connect.HandlerOption) (s
 	cIServiceDispatchWorkflowHandler := connect.NewUnaryHandler(
 		CIServiceDispatchWorkflowProcedure,
 		svc.DispatchWorkflow,
+		opts...,
+	)
+	cIServiceDispatchRepositoryEventHandler := connect.NewUnaryHandler(
+		CIServiceDispatchRepositoryEventProcedure,
+		svc.DispatchRepositoryEvent,
 		opts...,
 	)
 	cIServiceRetryJobHandler := connect.NewUnaryHandler(
@@ -677,6 +702,8 @@ func NewCIServiceHandler(svc CIServiceHandler, opts ...connect.HandlerOption) (s
 			cIServiceRunHandler.ServeHTTP(w, r)
 		case CIServiceDispatchWorkflowProcedure:
 			cIServiceDispatchWorkflowHandler.ServeHTTP(w, r)
+		case CIServiceDispatchRepositoryEventProcedure:
+			cIServiceDispatchRepositoryEventHandler.ServeHTTP(w, r)
 		case CIServiceRetryJobProcedure:
 			cIServiceRetryJobHandler.ServeHTTP(w, r)
 		case CIServiceRerunWorkflowProcedure:
@@ -738,6 +765,10 @@ func (UnimplementedCIServiceHandler) Run(context.Context, *connect.Request[v1.Ru
 
 func (UnimplementedCIServiceHandler) DispatchWorkflow(context.Context, *connect.Request[v1.DispatchWorkflowRequest]) (*connect.Response[v1.DispatchWorkflowResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.ci.v1.CIService.DispatchWorkflow is not implemented"))
+}
+
+func (UnimplementedCIServiceHandler) DispatchRepositoryEvent(context.Context, *connect.Request[v1.DispatchRepositoryEventRequest]) (*connect.Response[v1.DispatchRepositoryEventResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.ci.v1.CIService.DispatchRepositoryEvent is not implemented"))
 }
 
 func (UnimplementedCIServiceHandler) RetryJob(context.Context, *connect.Request[v1.RetryJobRequest]) (*connect.Response[v1.RetryJobResponse], error) {
