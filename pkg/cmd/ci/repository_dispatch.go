@@ -45,9 +45,12 @@ github.event.client_payload. For a GitHub repository, send repository_dispatch t
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 
-			payload, err := parseClientPayload(clientPayload)
-			if err != nil {
-				return err
+			var payload *structpb.Struct
+			if cmd.Flags().Changed("client-payload") {
+				var err error
+				if payload, err = parseClientPayload(clientPayload); err != nil {
+					return err
+				}
 			}
 
 			if orgID == "" {
@@ -80,7 +83,7 @@ github.event.client_payload. For a GitHub repository, send repository_dispatch t
 			}
 
 			fmt.Printf("Sent repository_dispatch %q; run %s queued\n", eventType, resp.RunId)
-			fmt.Printf("View in Depot: https://depot.dev/orgs/%s/workflows/%s\n", resp.OrgId, resp.RunId)
+			fmt.Printf("View in Depot: https://depot.dev/orgs/%s/workflows/dispatched/%s\n", resp.OrgId, resp.RunId)
 			return nil
 		},
 	}
@@ -98,11 +101,8 @@ github.event.client_payload. For a GitHub repository, send repository_dispatch t
 	return cmd
 }
 
-// parseClientPayload parses --client-payload, which must be a JSON object when set.
+// parseClientPayload parses --client-payload, which must be a JSON object.
 func parseClientPayload(raw string) (*structpb.Struct, error) {
-	if raw == "" {
-		return nil, nil
-	}
 	var value any
 	if err := json.Unmarshal([]byte(raw), &value); err != nil {
 		return nil, fmt.Errorf("invalid --client-payload: not valid JSON: %w", err)

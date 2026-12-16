@@ -33,13 +33,14 @@ func (s *repositoryDispatchService) DispatchRepositoryEvent(_ context.Context, r
 func TestRepositoryDispatch(t *testing.T) {
 	tests := []struct {
 		name    string
-		payload string
+		payload *string
 		apiErr  error
 		wantErr string
 	}{
-		{name: "sends event type and payload", payload: `{"x":42,"nested":{"ok":true}}`},
-		{name: "invalid JSON is refused before the API", payload: `{"x":`, wantErr: "not valid JSON"},
-		{name: "non-object JSON is refused before the API", payload: `[1]`, wantErr: "must be a JSON object"},
+		{name: "sends event type and payload", payload: ptr(`{"x":42,"nested":{"ok":true}}`)},
+		{name: "invalid JSON is refused before the API", payload: ptr(`{"x":`), wantErr: "not valid JSON"},
+		{name: "empty payload is refused before the API", payload: ptr(""), wantErr: "not valid JSON"},
+		{name: "non-object JSON is refused before the API", payload: ptr(`[1]`), wantErr: "must be a JSON object"},
 		{
 			name:    "not found is explained",
 			apiErr:  connect.NewError(connect.CodeNotFound, errors.New("Not found")),
@@ -57,8 +58,8 @@ func TestRepositoryDispatch(t *testing.T) {
 			t.Setenv("DEPOT_API_URL", server.URL)
 
 			args := []string{"--repo", "my-org/my-repo", "--event-type", "hand-test", "--token", "depot_api_token", "--org", "org-id"}
-			if tt.payload != "" {
-				args = append(args, "--client-payload", tt.payload)
+			if tt.payload != nil {
+				args = append(args, "--client-payload", *tt.payload)
 			}
 			cmd := NewCmdRepositoryDispatch()
 			cmd.SetArgs(args)
@@ -89,3 +90,5 @@ func TestRepositoryDispatch(t *testing.T) {
 		})
 	}
 }
+
+func ptr(s string) *string { return &s }
