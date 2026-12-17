@@ -122,9 +122,21 @@ func (i importer) release(ctx context.Context, src selectedRelease, meta release
 		}
 		delete(missing, id)
 	}
+	verifyPublished := func(published *code.Release) error {
+		if !matches(published) || published.Draft || !published.PublishedAt.IsValid() {
+			return fmt.Errorf("invalid published release response")
+		}
+		if !published.PublishedAt.AsTime().Equal(src.Published) {
+			return fmt.Errorf("Depot publication time differs from the frozen GitHub release")
+		}
+		return nil
+	}
 	if !r.Draft {
-		if len(missing) > 0 || r.PublishedAt == nil {
+		if len(missing) > 0 {
 			return nil, false, fmt.Errorf("published import is incomplete")
+		}
+		if err := verifyPublished(r); err != nil {
+			return nil, false, err
 		}
 		return scope, true, nil
 	}
@@ -158,9 +170,8 @@ func (i importer) release(ctx context.Context, src selectedRelease, meta release
 	if err != nil {
 		return nil, false, migrationError(err)
 	}
-	published := final.Msg.Release
-	if !matches(published) || published.Draft || published.PublishedAt == nil || !published.PublishedAt.AsTime().Equal(src.Published) {
-		return nil, false, fmt.Errorf("invalid published release response")
+	if err := verifyPublished(final.Msg.Release); err != nil {
+		return nil, false, err
 	}
 	return scope, false, nil
 }

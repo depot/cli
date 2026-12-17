@@ -58,10 +58,13 @@ func (s *importServer) ListReleases(_ context.Context, req *connect.Request[code
 	return connect.NewResponse(&code.ListReleasesResponse{Releases: []*code.Release{{RepositoryId: req.Msg.RepositoryId, Id: "previous", Latest: true}}}), nil
 }
 
-func releaseFor(id string, draft bool) *code.Release {
+func (s *importServer) releaseFor(id string, draft bool) *code.Release {
 	r := &code.Release{Id: "dest-" + id, RepositoryId: "repo", TagName: "v" + id, TargetCommitOid: oid, GithubSourceReleaseId: &id, Draft: draft, Prerelease: id == "25"}
 	if !draft {
 		n, _ := strconv.Atoi(id)
+		if s.wrongDate {
+			n++
+		}
 		r.PublishedAt = timestamppb.New(time.Date(2026, 1, 26-n, 0, 0, 0, 0, time.UTC))
 	}
 	return r
@@ -78,7 +81,7 @@ func (s *importServer) FindOrCreateReleaseDraft(_ context.Context, req *connect.
 	if req.Msg.Source != nil || src == nil || src.Fingerprint != "verified-"+src.ReleaseId {
 		return nil, fmt.Errorf("expected IDs and fingerprint only")
 	}
-	r := releaseFor(src.ReleaseId, !s.published[src.ReleaseId])
+	r := s.releaseFor(src.ReleaseId, !s.published[src.ReleaseId])
 	res := &code.FindOrCreateReleaseDraftResponse{Release: r, Scope: &code.ReleaseImportScope{RepositoryId: req.Msg.RepositoryId, ReleaseId: r.Id, ScopeToken: "scope-secret"}}
 	for _, id := range src.AssetIds {
 		if file := s.attached[id]; file != nil {
@@ -131,10 +134,7 @@ func (s *importServer) FinalizeReleaseImport(_ context.Context, req *connect.Req
 	}
 	s.order = append(s.order, id)
 	s.published[id] = true
-	release := releaseFor(id, false)
-	if s.wrongDate {
-		release.PublishedAt = timestamppb.Now()
-	}
+	release := s.releaseFor(id, false)
 	return connect.NewResponse(&code.FinalizeReleaseImportResponse{Release: release}), nil
 }
 func (s *importServer) SetImportedReleaseLatest(_ context.Context, req *connect.Request[code.SetImportedReleaseLatestRequest]) (*connect.Response[code.SetImportedReleaseLatestResponse], error) {
@@ -144,7 +144,7 @@ func (s *importServer) SetImportedReleaseLatest(_ context.Context, req *connect.
 	if req.Msg.GetExpectedLatestReleaseId() != "previous" || req.Msg.Scope.ReleaseId != "dest-1" || !s.published["1"] {
 		s.t.Error("bad latest precondition")
 	}
-	r := releaseFor("1", false)
+	r := s.releaseFor("1", false)
 	r.Latest = true
 	return connect.NewResponse(&code.SetImportedReleaseLatestResponse{Release: r}), nil
 }
@@ -425,7 +425,12 @@ func TestFrozenManifest(t *testing.T) {
 func TestMigrateWrongPublicationTime(t *testing.T) {
 	s, path := importFixture(t, 1, 0)
 	s.wrongDate = true
-	if _, err := executeImport(t.Context(), path); err == nil || !strings.Contains(err.Error(), "invalid published") || s.latest != 0 {
-		t.Fatal("accepted incorrect date", err)
+	for attempt := range 2 {
+		if _, err := executeImport(t.Context(), path); err == nil || !strings.Contains(err.Error(), "publication time differs") {
+			t.Fatalf("attempt %d accepted incorrect date: %v", attempt+1, err)
+		}
+		if s.finals != 1 || s.latest != 0 {
+			t.Fatalf("attempt %d: finalized %d times, promoted %d times", attempt+1, s.finals, s.latest)
+		}
 	}
 }
