@@ -86,12 +86,16 @@ func newArtifactPublish(o *options) *cobra.Command {
 	var t target
 	var body bodyFlags
 	var name, commit, key string
+	var attach []string
 	var create, clear bool
 	var expected uint32
 	cmd := &cobra.Command{Use: "publish [branch]", Short: "Publish a Markdown artifact",
-		Long: "Create a report or update your report with the same exact name on the current or specified branch. Omitting the commit keeps an existing association. New reports default to unpinned. The printed link always points to the published version.",
+		Long: "Create a report or update your report with the same exact name on the current or specified branch. Omitting the commit keeps an existing association. New reports default to unpinned. The printed link always points to the published version.\n\nImage paths and relative --attach paths start in the report directory, or the working directory for standard input. Only explicitly attached images are uploaded. The original report stays unchanged.",
 		Example: `  # Publish a report for the current branch
   depot mr artifact publish --name coverage --body-file report.md
+
+  # Publish a report with two screenshots
+  depot mr artifact publish --name checkout --body-file report.md --attach before.png --attach after.png
 
   # Create a report for a specific commit
   depot mr artifact publish --id <merge-request-id> --create-only --name coverage --body-file report.md --commit <commit-oid>`,
@@ -128,6 +132,13 @@ func newArtifactPublish(o *options) *cobra.Command {
 				return err
 			}
 			client := api.NewMergeRequestClient()
+			text, err = o.attachScreenshots(cmd, mr, name, body.file, text, attach)
+			if err != nil {
+				return err
+			}
+			if len(text) > 64*1024 {
+				return fmt.Errorf("Markdown exceeds 65536 bytes after replacing image paths")
+			}
 			if create {
 				req := &code.CreateMergeRequestArtifactRequest{RepositoryId: mr.RepositoryId, MergeRequestId: mr.Id, Name: name, Body: &text, CommitOid: oid, RequestId: key}
 				return publishArtifact(cmd, o, req, client.CreateMergeRequestArtifact)
@@ -138,6 +149,7 @@ func newArtifactPublish(o *options) *cobra.Command {
 	t.register(cmd)
 	f := cmd.Flags()
 	f.StringVar(&name, "name", "", "Artifact name (required)")
+	f.StringArrayVar(&attach, "attach", nil, "Screenshot referenced in the report (PNG, JPEG or WebP, repeatable)")
 	f.StringVar(&body.file, "body-file", "", "Markdown file, or - for standard input (required)")
 	f.StringVar(&commit, "commit", "", "Full commit OID to associate with this version")
 	f.BoolVar(&clear, "clear-commit", false, "Remove the commit association")
