@@ -72,6 +72,11 @@ func TestMigratePreview(t *testing.T) {
 			t.Fatalf("%s: %s", tc.flags, out)
 		}
 	}
+	server.repeatAsset = true
+	if _, err := run("migrate", "--limit", "1", "--exclude-asset", "60"); err == nil || !strings.Contains(err.Error(), "duplicate asset") {
+		t.Fatalf("expected repeated asset rejection: %v", err)
+	}
+	server.repeatAsset = false
 	path := filepath.Join(t.TempDir(), "selection.json")
 	out, err := run("migrate", "--limit", "1", "--exclude-asset", "60", "--manifest", path, "-o", "json")
 	if err != nil {
@@ -121,8 +126,9 @@ func TestMigrateStability(t *testing.T) {
 
 type previewServer struct {
 	rpc.UnimplementedReleaseMigrationServiceHandler
-	calls      int
-	upstreamID string
+	repeatAsset bool
+	calls       int
+	upstreamID  string
 }
 
 func (s *previewServer) PreviewReleaseImport(_ context.Context, req *connect.Request[code.PreviewReleaseImportRequest]) (*connect.Response[code.PreviewReleaseImportResponse], error) {
@@ -133,7 +139,8 @@ func (s *previewServer) PreviewReleaseImport(_ context.Context, req *connect.Req
 		return nil, fmt.Errorf("unexpected page")
 	}
 	if r.ReleaseId == "6" {
-		if r.Page == 1 {
+		if r.Page == 1 || s.repeatAsset {
+			msg.HasMore = true
 			msg.Assets = []*code.PreviewReleaseImportResponse_Asset{{Id: "60", Name: "skip", Size: 12}}
 		} else {
 			msg.Assets = []*code.PreviewReleaseImportResponse_Asset{{Id: "61", Name: "tool", Size: 4294967296, Digest: "sha256:abc" + strings.Repeat("a", 61)}}
@@ -155,4 +162,26 @@ func (s *previewServer) PreviewReleaseImport(_ context.Context, req *connect.Req
 		}
 	}
 	return connect.NewResponse(msg), nil
+}
+
+func TestPreviewEmptyPages(t *testing.T) {
+	var progress previewProgress
+	for range 2 {
+		for range 9 {
+			if err := progress.check(0, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := progress.check(1, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 9 {
+		if err := progress.check(0, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if progress.check(0, true) == nil {
+		t.Fatal("unbounded empty pages")
+	}
 }

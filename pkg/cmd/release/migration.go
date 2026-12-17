@@ -108,12 +108,34 @@ func parseRelease(row *code.PreviewReleaseImportResponse_PublishedRelease) (gith
 	return githubRelease{ID: id, Tag: row.TagName, Published: published, Prerelease: row.Prerelease}, nil
 }
 
+// The API filters drafts and incomplete assets after fetching each GitHub page.
+// Allow empty intermediate pages, but bound retries if a server never advances.
+type previewProgress struct {
+	empty int
+}
+
+func (p *previewProgress) check(count int, more bool) error {
+	if count > 0 || !more {
+		p.empty = 0
+		return nil
+	}
+	p.empty++
+	if p.empty >= 10 {
+		return fmt.Errorf("mirror preview returned 10 consecutive empty pages, retry the preview")
+	}
+	return nil
+}
+
 func (m *migration) selectReleases(ctx context.Context, o *options, s selection) error {
 	var releases []githubRelease
+	var progress previewProgress
 	seen := map[int64]bool{}
 	for page := uint32(1); ; page++ {
 		msg, err := m.page(ctx, o, "", page, false)
 		if err != nil {
+			return err
+		}
+		if err := progress.check(len(msg.Releases), msg.HasMore); err != nil {
 			return err
 		}
 		for _, row := range msg.Releases {
@@ -140,32 +162,51 @@ func (m *migration) selectReleases(ctx context.Context, o *options, s selection)
 		return cmp.Compare(b.ID, a.ID)
 	})
 	m.Releases = []selectedRelease{}
+	seenAssets := map[int64]bool{}
 	for _, r := range releases[:min(len(releases), s.limit)] {
 		if m.Latest == 0 && s.stable(r) {
 			m.Latest = r.ID
 		}
 		selected := selectedRelease{githubRelease: r, Assets: []githubAsset{}}
 		if !s.metadataOnly {
-			for page := uint32(1); ; page++ {
-				msg, err := m.page(ctx, o, strconv.FormatInt(r.ID, 10), page, false)
-				if err != nil {
-					return err
-				}
-				for _, a := range msg.Assets {
-					id, err := strconv.ParseInt(a.GetId(), 10, 64)
-					if err != nil || id <= 0 || a.Name == "" || int64(a.Size) < 0 {
-						return fmt.Errorf("invalid asset in mirror preview")
-					}
-					if !slices.Contains(s.skipAssets, id) {
-						selected.Assets = append(selected.Assets, githubAsset{ID: id, Name: a.Name, Size: int64(a.Size), State: "uploaded", Digest: a.Digest, ContentType: a.ContentType})
-					}
-				}
-				if !msg.HasMore {
-					break
-				}
+			assets, err := m.selectAssets(ctx, o, r.ID, s.skipAssets, seenAssets)
+			if err != nil {
+				return err
 			}
+			selected.Assets = assets
 		}
 		m.Releases = append(m.Releases, selected)
 	}
 	return m.validate()
+}
+
+func (m *migration) selectAssets(ctx context.Context, o *options, releaseID int64, exclude []int64, seen map[int64]bool) ([]githubAsset, error) {
+	assets := []githubAsset{}
+	var progress previewProgress
+	for page := uint32(1); ; page++ {
+		msg, err := m.page(ctx, o, strconv.FormatInt(releaseID, 10), page, false)
+		if err != nil {
+			return nil, err
+		}
+		if err := progress.check(len(msg.Assets), msg.HasMore); err != nil {
+			return nil, err
+		}
+		for _, a := range msg.Assets {
+			id, err := strconv.ParseInt(a.GetId(), 10, 64)
+			if err != nil || id <= 0 || a.Name == "" || int64(a.Size) < 0 {
+				return nil, fmt.Errorf("invalid asset in mirror preview")
+			}
+			if seen[id] {
+				return nil, fmt.Errorf("duplicate asset %d, retry the preview", id)
+			}
+			seen[id] = true
+			if !slices.Contains(exclude, id) {
+				assets = append(assets, githubAsset{ID: id, Name: a.Name, Size: int64(a.Size), State: "uploaded", Digest: a.Digest, ContentType: a.ContentType})
+			}
+		}
+		if !msg.HasMore {
+			break
+		}
+	}
+	return assets, nil
 }

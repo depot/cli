@@ -351,3 +351,20 @@ func TestMigrateResumeRejectsReplacedMirror(t *testing.T) {
 		t.Fatalf("expected resume to stop before writes: %v", err)
 	}
 }
+
+func TestMigrateEmptyLegacySelection(t *testing.T) {
+	s, _ := importFixture(t, 1, 0)
+	path := filepath.Join(t.TempDir(), "empty")
+	m := migration{Version: 1, Source: "upstream/tool", Destination: "repo", Releases: []selectedRelease{}}
+	if err := m.save(path); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if out, err := executeImport(t.Context(), path); err != nil || !strings.Contains(out, `"imported": 0`) {
+			t.Fatal(out, err)
+		}
+	}
+	if _, err := os.Stat(path + ".import.json"); !os.IsNotExist(err) || s.finds != 0 || s.latest != 0 {
+		t.Fatal("empty import wrote state")
+	}
+}

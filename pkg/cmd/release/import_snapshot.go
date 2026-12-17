@@ -56,6 +56,12 @@ func (o *options) snapshot(ctx context.Context, m migration, path string, data [
 	if !errors.Is(err, os.ErrNotExist) {
 		return s, err
 	}
+	// An empty selection has no inputs to freeze. Check mirror access without
+	// persisting a snapshot that a legacy manifest cannot populate.
+	if len(m.Releases) == 0 {
+		_, err = m.page(ctx, o, "", 1, false)
+		return s, err
+	}
 	s.ManifestHash = hash
 	s.Metadata = make(map[int64]releaseMetadata)
 	for _, r := range m.Releases {
