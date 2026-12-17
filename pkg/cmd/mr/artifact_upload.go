@@ -134,6 +134,7 @@ func putArtifactFile(ctx context.Context, file *os.File, meta *code.MergeRequest
 		return false, fmt.Errorf("invalid signed upload URL")
 	}
 	req.ContentLength = size
+	req.Header.Set("Expect", "100-continue")
 	for k, v := range u.Headers {
 		req.Header.Set(k, v)
 	}

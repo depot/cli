@@ -43,6 +43,18 @@ func imageEdits(source []byte, selected map[string]int, warnings io.Writer) ([]i
 		}
 		dest := string(util.ResolveEntityNames(util.ResolveNumericReferences(util.UnescapePunctuations(raw))))
 		u, err := url.Parse(dest)
+		if err != nil && strings.Contains(dest, "%") {
+			// Markdown permits literal percent signs alongside encoded bytes.
+			var escaped strings.Builder
+			for i := 0; i < len(dest); i++ {
+				if dest[i] == '%' && (i+2 >= len(dest) || !util.IsHexDecimal(dest[i+1]) || !util.IsHexDecimal(dest[i+2])) {
+					escaped.WriteString("%25")
+				} else {
+					escaped.WriteByte(dest[i])
+				}
+			}
+			u, err = url.Parse(escaped.String())
+		}
 		if err == nil && (u.IsAbs() || u.Host != "" || strings.HasPrefix(dest, "//") || u.Path == "") {
 			continue
 		}

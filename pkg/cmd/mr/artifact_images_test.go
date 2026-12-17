@@ -34,12 +34,16 @@ func TestArtifactScreenshots(t *testing.T) {
 			var puts atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				puts.Add(1)
+				if r.Header.Get("Expect") != "100-continue" {
+					t.Error("expected signature check before sending body")
+				}
+				if r.URL.Path == "/expired" {
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
 				data, _ := io.ReadAll(r.Body)
 				if r.Method != "PUT" || string(data) != "b c.jpg" || r.ContentLength != 7 || r.Header.Get("Authorization") != "" || r.Header.Get("X-Signed") != "yes" {
 					t.Errorf("unexpected transfer %q %v", data, r.Header)
-				}
-				if r.URL.Path == "/expired" {
-					w.WriteHeader(403)
 				}
 			}))
 			defer server.Close()
@@ -113,5 +117,12 @@ func TestArtifactSymlinkEscape(t *testing.T) {
 	var pathErr *os.PathError
 	if !errors.As(err, &pathErr) {
 		t.Fatalf("expected rooted file error, got %v", err)
+	}
+}
+
+func TestArtifactLiteralPercent(t *testing.T) {
+	edits, err := imageEdits([]byte("![](100%.png) ![](100%%20done.png)"), map[string]int{"100%.png": 0, "100% done.png": 1}, io.Discard)
+	if err != nil || len(edits) != 2 || edits[0].index != 0 || edits[1].index != 1 {
+		t.Fatalf("edits %v, error %v", edits, err)
 	}
 }
