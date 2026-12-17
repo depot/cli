@@ -42,7 +42,7 @@ func NewCmdRelease() *cobra.Command {
 	f.StringVar(&o.org, "org", "", "Organization ID (required when user is a member of multiple organizations)")
 	f.StringVar(&o.token, "token", "", "Depot API token")
 	f.StringVarP(&o.output, "output", "o", "", "Output format (json)")
-	cmd.AddCommand(o.change(true), o.list(), o.generateNotes(), o.assets())
+	cmd.AddCommand(o.change(true), o.list(), o.generateNotes(), o.assets(), o.migrate())
 	for _, sub := range []*cobra.Command{o.change(false), o.upload(), o.view(), o.remove()} {
 		sub.Flags().BoolVar(&o.byNumber, "number", false, "Interpret the release argument as a number instead of a tag")
 		cmd.AddCommand(sub)
