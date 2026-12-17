@@ -72,9 +72,14 @@ service MergeRequestService {
   // Returns InvalidArgument for invalid page tokens, branch names or filters.
   rpc ListMergeRequests(ListMergeRequestsRequest) returns (ListMergeRequestsResponse) {}
 
-  // Publishes version 1 immediately. A live name for the same creator returns AlreadyExists.
+  // Check up to ten explicit screenshots in order. Requires merge request write access.
+  rpc BeginMergeRequestArtifactAssetUploads(BeginMergeRequestArtifactAssetUploadsRequest) returns (BeginMergeRequestArtifactAssetUploadsResponse) {}
+  // Verify uploaded files and resolve stable Markdown URLs. Repeat with the same IDs to retry.
+  rpc CompleteMergeRequestArtifactAssetUploads(CompleteMergeRequestArtifactAssetUploadsRequest) returns (CompleteMergeRequestArtifactAssetUploadsResponse) {}
+
   // Artifact methods require merge request read access and return NotFound for invisible or missing resources.
   // Writes also require write access as a user or installed app. Invalid inputs return InvalidArgument.
+  // Publishes version 1 immediately. A live name for the same creator returns AlreadyExists.
   rpc CreateMergeRequestArtifact(CreateMergeRequestArtifactRequest) returns (CreateMergeRequestArtifactResponse) {}
   // Appends a version only when the effective body or commit changes. Otherwise returns the latest
   // version without changing timestamps. Branch pushes never change published versions.
@@ -956,3 +961,65 @@ message DeleteMergeRequestArtifactRequest {
 }
 
 message DeleteMergeRequestArtifactResponse {}
+
+message MergeRequestArtifactFile {
+  // Base filename with a matching image extension and no directory components.
+  string filename = 1;
+  // Can be "image/png", "image/jpeg", or "image/webp".
+  string media_type = 2;
+  // Lowercase hexadecimal SHA-256 digest of the original bytes.
+  string sha256 = 3;
+  // Length in bytes, from 1 through 104857600.
+  uint32 size = 4;
+}
+
+message BeginMergeRequestArtifactAssetUploadsRequest {
+  // Unique identifier for the repository. Returned by `GetMergeRequest`.
+  string repository_id = 1;
+  // Unique identifier for the merge request. Returned by `GetMergeRequest`.
+  string merge_request_id = 2;
+  oneof target {
+    // Existing artifact number. Returned by `ListMergeRequestArtifacts`.
+    uint32 number = 3;
+    // Exact name of the caller's existing or planned artifact.
+    string name = 4;
+  }
+  // One to ten files in attachment order.
+  repeated MergeRequestArtifactFile files = 5;
+}
+
+message MergeRequestArtifactAssetUpload {
+  // Pass to `CompleteMergeRequestArtifactAssetUploads` even when no transfer is required.
+  string asset_id = 1;
+  // PUT the original bytes with the declared length. Empty when reusable in this repository.
+  string upload_url = 2;
+  // Additional required PUT headers. Leave Depot credentials out of the PUT.
+  map<string, string> headers = 3;
+  // PUT deadline, in RFC 3339 format. Unset when no transfer is required.
+  google.protobuf.Timestamp expires_at = 4;
+}
+
+message BeginMergeRequestArtifactAssetUploadsResponse {
+  // One result per file in request order. Private drafts expire after 24 hours.
+  repeated MergeRequestArtifactAssetUpload uploads = 1;
+}
+
+message CompleteMergeRequestArtifactAssetUploadsRequest {
+  // Unique identifier for the repository. Returned by `GetMergeRequest`.
+  string repository_id = 1;
+  // Unique identifier for the merge request. Returned by `GetMergeRequest`.
+  string merge_request_id = 2;
+  oneof target {
+    // Existing artifact number. Returned by `ListMergeRequestArtifacts`.
+    uint32 number = 3;
+    // Exact name of the caller's existing or planned artifact.
+    string name = 4;
+  }
+  // One to ten IDs returned by `BeginMergeRequestArtifactAssetUploads` for the same target.
+  repeated string asset_ids = 5;
+}
+
+message CompleteMergeRequestArtifactAssetUploadsResponse {
+  // Stable Markdown image URLs in request order. Completion does not publish or retain drafts.
+  repeated string urls = 1;
+}
