@@ -2,6 +2,7 @@ package release
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,6 +38,7 @@ type importServer struct {
 	finds, finals, latest, active, peak, reads int
 	failure                                    connect.Code
 	wrongDate                                  bool
+	currentLatest                              string
 	lose, corrupt                              bool
 	cancel                                     context.CancelFunc
 }
@@ -55,7 +57,15 @@ func (s *importServer) ListReleases(_ context.Context, req *connect.Request[code
 			s.t.Error("expected concurrent snapshot creation")
 		}
 	}
-	return connect.NewResponse(&code.ListReleasesResponse{Releases: []*code.Release{{RepositoryId: req.Msg.RepositoryId, Id: "previous", Latest: true}}}), nil
+	s.Lock()
+	defer s.Unlock()
+	releases := []*code.Release{{RepositoryId: req.Msg.RepositoryId, Id: s.currentLatest, Latest: true}}
+	for id, published := range s.published {
+		if published {
+			releases = append(releases, s.releaseFor(id, false))
+		}
+	}
+	return connect.NewResponse(&code.ListReleasesResponse{Releases: releases}), nil
 }
 
 func (s *importServer) releaseFor(id string, draft bool) *code.Release {
@@ -170,7 +180,7 @@ func importFixture(t *testing.T, n, files int) (*importServer, string) {
 	t.Setenv("DEPOT_API_URL", "https://depot.test")
 	t.Setenv("DEPOT_TOKEN", "depot-secret")
 	t.Setenv("GH_TOKEN", "github-secret")
-	s := &importServer{t: t, upstreamID: "99", published: map[string]bool{}, attached: map[string]*code.ReleaseAsset{}, transfers: map[string]int{}}
+	s := &importServer{t: t, upstreamID: "99", currentLatest: "previous", published: map[string]bool{}, attached: map[string]*code.ReleaseAsset{}, transfers: map[string]int{}}
 	mux := http.NewServeMux()
 	mux.Handle(rpc.NewReleaseMigrationServiceHandler(s))
 	mux.Handle(rpc.NewReleaseServiceHandler(s))
@@ -231,7 +241,10 @@ func TestMigrateResume(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "24 of 25") || !strings.Contains(out, `[25/25] Importing "v1"`) || strings.Contains(out+err.Error(), "secret") || s.finals != 24 || s.latest != 0 || len(s.attached) == 0 || len(s.attached) >= 17 {
 		t.Fatal(out, err)
 	}
-	snapshot, _ := os.ReadFile(path + ".import.json")
+	snapshot, err := os.ReadFile(path + ".run.json")
+	if err != nil {
+		t.Fatal(err)
+	}
 	out, err = executeImport(t.Context(), path)
 	if err != nil || s.finds != 50 || s.finals != 25 || s.latest != 1 || s.reads != 1 || s.peak != 5 || len(s.attached) != 17 || !strings.Contains(out, `"skipped": 24`) {
 		t.Fatal(out, err, s.peak)
@@ -246,7 +259,7 @@ func TestMigrateResume(t *testing.T) {
 			t.Errorf("asset %s transferred %d times", id, count)
 		}
 	}
-	for file, want := range map[string][]byte{path: before, path + ".import.json": snapshot} {
+	for file, want := range map[string][]byte{path: before, path + ".run.json": snapshot} {
 		data, err := os.ReadFile(file)
 		if err != nil || string(data) != string(want) || strings.Contains(string(data)+out, "secret") {
 			t.Fatal("changed snapshot or exposed credentials")
@@ -346,8 +359,8 @@ func TestMigrateKeepLatest(t *testing.T) {
 			t.Fatal(out, err)
 		}
 	}
-	if s.finals != 1 || s.reads != 0 || s.latest != 0 {
-		t.Fatal("backfill should publish once without reading or changing latest")
+	if s.finals != 1 || s.reads != 1 || s.latest != 0 {
+		t.Fatal("backfill should capture prior publications once and leave latest unchanged")
 	}
 }
 
@@ -374,7 +387,7 @@ func TestMigrateEmptyLegacySelection(t *testing.T) {
 			t.Fatal(out, err)
 		}
 	}
-	if _, err := os.Stat(path + ".import.json"); !os.IsNotExist(err) || s.finds != 0 || s.latest != 0 {
+	if _, err := os.Stat(path + ".run.json"); !os.IsNotExist(err) || s.finds != 0 || s.latest != 0 {
 		t.Fatal("empty import wrote state")
 	}
 }
@@ -404,6 +417,7 @@ func TestFrozenManifestRejectsEdits(t *testing.T) {
 
 func TestFrozenManifest(t *testing.T) {
 	s, _ := importFixture(t, 1, 0)
+	s.currentLatest = "at-preview"
 	path := filepath.Join(t.TempDir(), "frozen")
 	if _, err := run("migrate", "--org", "org", "--manifest", path, "--metadata-only"); err != nil {
 		t.Fatal(err)
@@ -412,13 +426,43 @@ func TestFrozenManifest(t *testing.T) {
 	if err != nil || !strings.Contains(string(data), "verified-1") || strings.Contains(string(data), "notes") || strings.Contains(string(data), "title") {
 		t.Fatal(string(data), err)
 	}
-	for range 2 {
+	if s.reads != 0 {
+		t.Fatal("preview captured destination state")
+	}
+	for _, latest := range []string{"previous", "changed-after-execution"} {
+		s.currentLatest = latest
 		if out, err := executeImport(t.Context(), path); err != nil {
 			t.Fatal(out, err)
 		}
 	}
-	if _, err := os.Stat(path + ".import.json"); !os.IsNotExist(err) || s.reads != 1 || s.finals != 1 {
-		t.Fatal("expected one self-contained snapshot")
+	if _, err := os.Stat(path + ".import.json"); !os.IsNotExist(err) || s.reads != 1 || s.finals != 1 || s.latest != 2 {
+		t.Fatal("expected the first execution's latest precondition on both attempts")
+	}
+}
+
+func TestMigrateLegacyPublicationTime(t *testing.T) {
+	s, path := importFixture(t, 1, 0)
+	s.published["1"] = true
+	s.wrongDate = true
+	s.currentLatest = "changed-since-legacy-run"
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	latest := "previous"
+	if err := saveSelection(path+".import.json", importSnapshot{
+		ManifestHash: fmt.Sprintf("%x", sha256.Sum256(data)), Repository: 99, Latest: &latest,
+		Metadata: map[int64]releaseMetadata{1: {Commit: oid, Title: "title", Notes: "notes"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if out, err := executeImport(t.Context(), path); err != nil || !strings.Contains(out, `"skipped": 1`) {
+			t.Fatal(out, err)
+		}
+	}
+	if s.finals != 0 || s.latest != 2 || s.reads != 1 {
+		t.Fatal("expected to skip the existing publication on both attempts")
 	}
 }
 

@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"regexp"
 	"strconv"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/depot/cli/pkg/api"
@@ -20,9 +22,23 @@ import (
 type importSnapshot struct {
 	ManifestHash string                    `json:"manifest_sha256,omitempty"`
 	Repository   int64                     `json:"github_repository_id"`
-	Latest       *string                   `json:"expected_latest_release_id"`
+	Latest       *string                   `json:"expected_latest_release_id,omitempty"`
 	Metadata     map[int64]releaseMetadata `json:"metadata"`
 }
+
+type priorPublication struct {
+	ID        string    `json:"id"`
+	Published time.Time `json:"published_at"`
+}
+
+// Only publications observed before the first write can retain a legacy date.
+type importRun struct {
+	ManifestHash string                     `json:"manifest_sha256"`
+	Latest       *string                    `json:"expected_latest_release_id,omitempty"`
+	Existing     map[int64]priorPublication `json:"existing,omitempty"`
+	Legacy       *importSnapshot            `json:"legacy_snapshot,omitempty"`
+}
+
 type releaseMetadata struct {
 	Fingerprint string `json:"fingerprint,omitempty"`
 	Title       string `json:"name,omitempty"`
@@ -45,7 +61,7 @@ func (m migration) manifestHash() (string, error) {
 
 func (o *options) snapshot(ctx context.Context, m migration, path string, data []byte) (importSnapshot, error) {
 	if m.Version == 2 {
-		if m.Snapshot == nil || m.Repository <= 0 || m.Snapshot.Repository != m.Repository || (m.Latest != 0 && m.Snapshot.Latest == nil) {
+		if m.Snapshot == nil || m.Repository <= 0 || m.Snapshot.Repository != m.Repository {
 			return importSnapshot{}, fmt.Errorf("invalid frozen manifest")
 		}
 		hash, err := m.manifestHash()
@@ -54,42 +70,61 @@ func (o *options) snapshot(ctx context.Context, m migration, path string, data [
 		}
 		return *m.Snapshot, nil
 	}
+	if len(m.Releases) == 0 {
+		_, err := m.page(ctx, o, "", 1, false)
+		return importSnapshot{}, err
+	}
+	var previous *importSnapshot
+	saved, err := os.ReadFile(path + ".import.json")
+	if err == nil {
+		if json.Unmarshal(saved, &previous) != nil || previous == nil || previous.ManifestHash != fmt.Sprintf("%x", sha256.Sum256(data)) || previous.Repository <= 0 || (m.Latest != 0 && previous.Latest == nil) || (m.Repository != 0 && m.Repository != previous.Repository) {
+			return importSnapshot{}, fmt.Errorf("invalid or mismatched legacy import snapshot")
+		}
+		m.Repository = previous.Repository
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return importSnapshot{}, err
+	}
+	return o.freeze(ctx, &m, previous)
+}
+
+// Capture destination state at execution, never while saving a preview.
+// Concurrent first executions must use the same winner before either writes.
+func (o *options) startRun(ctx context.Context, m migration, s importSnapshot, path string, data []byte) (importRun, error) {
+	if len(m.Releases) == 0 {
+		return importRun{}, nil
+	}
 	hash := fmt.Sprintf("%x", sha256.Sum256(data))
-	load := func() (importSnapshot, error) {
-		var s importSnapshot
+	load := func() (importRun, error) {
+		var run importRun
 		saved, err := os.ReadFile(path)
 		if err != nil {
-			return s, err
+			return run, err
 		}
-		if json.Unmarshal(saved, &s) != nil || s.ManifestHash != hash || s.Repository <= 0 || (m.Latest != 0 && s.Latest == nil) {
-			return s, fmt.Errorf("invalid or mismatched import snapshot %q", path)
+		if json.Unmarshal(saved, &run) != nil || run.ManifestHash != hash || (m.Latest != 0 && run.Latest == nil) {
+			return run, fmt.Errorf("invalid or mismatched import run %q", path)
 		}
-		if m.Repository != 0 && m.Repository != s.Repository {
-			return s, fmt.Errorf("snapshot repository mismatch")
+		if m.Version == 1 && (run.Legacy == nil || run.Legacy.Repository != s.Repository || !maps.Equal(run.Legacy.Metadata, s.Metadata)) {
+			return run, fmt.Errorf("GitHub mirror or release changed since first execution")
 		}
-		m.Repository = s.Repository
-		return o.freeze(ctx, &m, &s)
+		return run, nil
 	}
-	s, err := load()
+	run, err := load()
 	if !errors.Is(err, os.ErrNotExist) {
-		return s, err
+		return run, err
 	}
-	// An empty selection has no inputs to freeze. Check mirror access without
-	// persisting a snapshot that a legacy manifest cannot populate.
-	if len(m.Releases) == 0 {
-		_, err = m.page(ctx, o, "", 1, false)
-		return s, err
+	run.ManifestHash = hash
+	if m.Version == 1 {
+		run.Legacy = &s
+		run.Latest = s.Latest
 	}
-	s, err = o.freeze(ctx, &m, nil)
-	if err != nil {
-		return s, err
+	if err := o.captureDestination(ctx, m, &run); err != nil {
+		return run, err
 	}
-	s.ManifestHash = hash
-	err = saveSelection(path, s)
+	err = saveSelection(path, run)
 	if errors.Is(err, os.ErrExist) {
 		return load()
 	}
-	return s, err
+	return run, err
 }
 
 func (r selectedRelease) assetIDs() []string {
@@ -129,12 +164,6 @@ func (o *options) freeze(ctx context.Context, m *migration, previous *importSnap
 	s.Repository = m.Repository
 	if previous != nil {
 		s.Latest = previous.Latest
-	} else if m.Latest != 0 {
-		latest, err := o.currentLatest(ctx, m.Destination)
-		if err != nil {
-			return s, err
-		}
-		s.Latest = &latest
 	}
 	return s, nil
 }
@@ -157,30 +186,46 @@ func (r selectedRelease) matchesAssets(files []*code.PreviewReleaseImportRespons
 	return true
 }
 
-func (o *options) currentLatest(ctx context.Context, repo string) (string, error) {
+func (o *options) captureDestination(ctx context.Context, m migration, run *importRun) error {
+	selected := make(map[string]selectedRelease, len(m.Releases))
+	for _, r := range m.Releases {
+		selected[strconv.FormatInt(r.ID, 10)] = r
+	}
+	run.Existing = make(map[int64]priorPublication)
 	client := api.NewReleaseClient()
-	request := &code.ListReleasesRequest{RepositoryId: repo, PageSize: 100}
+	request := &code.ListReleasesRequest{RepositoryId: m.Destination, PageSize: 100}
+	var latest string
 	for {
 		page, err := client.ListReleases(ctx, api.WithAuthenticationAndOrg(connect.NewRequest(request), o.token, o.org))
 		if err != nil {
-			return "", migrationError(err)
+			return migrationError(err)
 		}
 		for _, r := range page.Msg.Releases {
+			if r.Id == "" || r.RepositoryId != m.Destination {
+				return fmt.Errorf("invalid destination release")
+			}
 			if r.Latest {
-				if r.Id == "" || r.RepositoryId != repo || r.Draft || r.Prerelease {
-					return "", fmt.Errorf("invalid latest release")
+				if r.Draft || r.Prerelease || latest != "" {
+					return fmt.Errorf("invalid latest release")
 				}
-				return r.Id, nil
+				latest = r.Id
+			}
+			if src, ok := selected[r.GetGithubSourceReleaseId()]; ok && !r.Draft && r.PublishedAt.IsValid() && !r.PublishedAt.AsTime().Equal(src.Published) {
+				run.Existing[src.ID] = priorPublication{ID: r.Id, Published: r.PublishedAt.AsTime()}
 			}
 		}
 		if page.Msg.NextPageToken == "" {
-			return "", nil
+			break
 		}
 		if page.Msg.NextPageToken == request.PageToken {
-			return "", fmt.Errorf("invalid release page token")
+			return fmt.Errorf("invalid release page token")
 		}
 		request.PageToken = page.Msg.NextPageToken
 	}
+	if m.Latest != 0 && run.Latest == nil {
+		run.Latest = &latest
+	}
+	return nil
 }
 
 var commitOID = regexp.MustCompile("^[0-9a-f]{40}$")

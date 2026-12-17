@@ -33,8 +33,9 @@ Supply a manifest path to freeze the selection locally. An existing manifest
 replays the saved preview without contacting GitHub. Omit selection flags when
 replaying and use a new path to make a different selection.
 
-Use --execute with a saved manifest to import or resume. Keep any adjacent
-.import.json file for older manifests. Matching tags must already exist.
+Use --execute with a saved manifest to import or resume. Keep the .run.json file
+created on first execution alongside the manifest. For older manifests, also
+keep any existing .import.json file. Matching tags must already exist.
 Depot verifies the selected files and metadata against GitHub, preserves the
 original publication time and sets latest only after the batch succeeds.`,
 		Example: `  # Preview stable releases with assets

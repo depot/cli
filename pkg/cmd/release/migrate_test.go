@@ -30,7 +30,6 @@ func TestMigratePreview(t *testing.T) {
 	server := &previewServer{upstreamID: "99"}
 	mux := http.NewServeMux()
 	mux.Handle(rpc.NewReleaseMigrationServiceHandler(server))
-	mux.Handle(rpc.NewReleaseServiceHandler(&importServer{t: t}))
 	http.DefaultTransport = fixtureTransport(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Host != "depot.test" || r.Header.Get("Authorization") != "Bearer depot-secret" {
 			return nil, fmt.Errorf("unexpected request %s", r.URL)

@@ -25,7 +25,7 @@ func (o *options) executeMigration(cmd *cobra.Command, m migration, path string,
 		return err
 	}
 	ctx := cmd.Context()
-	s, err := o.snapshot(ctx, m, path+".import.json", data)
+	s, err := o.snapshot(ctx, m, path, data)
 	if err != nil {
 		return err
 	}
@@ -34,6 +34,10 @@ func (o *options) executeMigration(cmd *cobra.Command, m migration, path string,
 			return fmt.Errorf("incomplete snapshot for release %d", r.ID)
 		}
 	}
+	run, err := o.startRun(ctx, m, s, path+".run.json", data)
+	if err != nil {
+		return err
+	}
 	i := importer{o, api.NewReleaseMigrationClient(), m.Destination}
 	var latest *code.ReleaseImportScope
 	skipped := 0
@@ -41,7 +45,7 @@ func (o *options) executeMigration(cmd *cobra.Command, m migration, path string,
 	for n := range len(m.Releases) {
 		r := m.Releases[len(m.Releases)-1-n]
 		fmt.Fprintf(cmd.ErrOrStderr(), "[%d/%d] Importing %q (%d assets)\n", n+1, len(m.Releases), r.Tag, len(r.Assets))
-		scope, complete, err := i.release(ctx, r, s.Metadata[r.ID])
+		scope, complete, err := i.release(ctx, r, s.Metadata[r.ID], run.Existing[r.ID])
 		if err != nil {
 			return fmt.Errorf("%d of %d complete, stopped at %q (GitHub ID %d), resume with the same manifest: %w", n, len(m.Releases), r.Tag, r.ID, err)
 		}
@@ -57,7 +61,7 @@ func (o *options) executeMigration(cmd *cobra.Command, m migration, path string,
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		resp, err := i.client.SetImportedReleaseLatest(ctx, api.WithAuthenticationAndOrg(connect.NewRequest(&code.SetImportedReleaseLatestRequest{Scope: latest, ExpectedLatestReleaseId: s.Latest}), o.token, o.org))
+		resp, err := i.client.SetImportedReleaseLatest(ctx, api.WithAuthenticationAndOrg(connect.NewRequest(&code.SetImportedReleaseLatestRequest{Scope: latest, ExpectedLatestReleaseId: run.Latest}), o.token, o.org))
 		if err != nil {
 			return fmt.Errorf("all releases complete, setting latest failed: %w", migrationError(err))
 		}
@@ -95,7 +99,7 @@ func migrationError(err error) error {
 	return fmt.Errorf("release migration failed (%s)", connect.CodeOf(err))
 }
 
-func (i importer) release(ctx context.Context, src selectedRelease, meta releaseMetadata) (*code.ReleaseImportScope, bool, error) {
+func (i importer) release(ctx context.Context, src selectedRelease, meta releaseMetadata, prior priorPublication) (*code.ReleaseImportScope, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, false, err
 	}
@@ -122,11 +126,12 @@ func (i importer) release(ctx context.Context, src selectedRelease, meta release
 		}
 		delete(missing, id)
 	}
-	verifyPublished := func(published *code.Release) error {
+	verifyPublished := func(published *code.Release, existing priorPublication) error {
 		if !matches(published) || published.Draft || !published.PublishedAt.IsValid() {
 			return fmt.Errorf("invalid published release response")
 		}
-		if !published.PublishedAt.AsTime().Equal(src.Published) {
+		date := published.PublishedAt.AsTime()
+		if !date.Equal(src.Published) && !(published.Id == existing.ID && date.Equal(existing.Published)) {
 			return fmt.Errorf("Depot publication time differs from the frozen GitHub release")
 		}
 		return nil
@@ -135,7 +140,7 @@ func (i importer) release(ctx context.Context, src selectedRelease, meta release
 		if len(missing) > 0 {
 			return nil, false, fmt.Errorf("published import is incomplete")
 		}
-		if err := verifyPublished(r); err != nil {
+		if err := verifyPublished(r, prior); err != nil {
 			return nil, false, err
 		}
 		return scope, true, nil
@@ -170,7 +175,7 @@ func (i importer) release(ctx context.Context, src selectedRelease, meta release
 	if err != nil {
 		return nil, false, migrationError(err)
 	}
-	if err := verifyPublished(final.Msg.Release); err != nil {
+	if err := verifyPublished(final.Msg.Release, priorPublication{}); err != nil {
 		return nil, false, err
 	}
 	return scope, false, nil
