@@ -1,0 +1,160 @@
+{
+  "GetReleaseRequest": {"repositoryId": "repo", "releaseId": "r"},
+  "GetReleaseResponse": [
+    {
+      "release": {"id": "r", "repositoryId": "repo", "tagName": "v1", "draft": true, "prerelease": false},
+      "assetSharing": {
+        "productId": "tool",
+        "scopeToken": "a",
+        "effective": {"reason": "REASON_PRIVATE_DRAFT", "publicByVersion": false},
+        "onPublication": {"reason": "REASON_PRODUCT_STABLE", "publicByVersion": true},
+        "allowedActions": ["RELEASE_ASSET_SHARING_ACTION_SHARE"],
+        "matchingFileCount": 1,
+        "files": [
+          {"assetId": "zip", "matches": true, "publicUrl": ""},
+          {"assetId": "txt", "matches": false}
+        ]
+      }
+    },
+    {
+      "release": {"id": "r", "repositoryId": "repo", "tagName": "v1", "draft": true, "prerelease": true},
+      "assetSharing": {
+        "productId": "tool",
+        "scopeToken": "b",
+        "effective": {"reason": "REASON_SHARED_DRAFT", "publicByVersion": true},
+        "onPublication": {"reason": "REASON_PRIVATE_PRERELEASE", "publicByVersion": false},
+        "allowedActions": ["RELEASE_ASSET_SHARING_ACTION_UNSHARE"],
+        "matchingFileCount": 1,
+        "files": [
+          {"assetId": "zip", "matches": true, "publicUrl": "https://dl.depot.dev/org/tool/versions/1/one.zip"},
+          {"assetId": "txt", "matches": false}
+        ]
+      }
+    },
+    {
+      "release": {"id": "r", "repositoryId": "repo", "tagName": "v1", "draft": false, "prerelease": true},
+      "assetSharing": {
+        "productId": "tool",
+        "scopeToken": "c",
+        "effective": {"reason": "REASON_PRODUCT_PRERELEASE", "publicByVersion": true},
+        "allowedActions": [],
+        "matchingFileCount": 1,
+        "files": [
+          {"assetId": "zip", "matches": true, "publicUrl": "https://dl.depot.dev/org/tool/versions/1/one.zip"},
+          {"assetId": "txt", "matches": false}
+        ]
+      }
+    },
+    {
+      "release": {"id": "r", "repositoryId": "repo", "tagName": "v1", "draft": false, "prerelease": false},
+      "assetSharing": {
+        "productId": "tool",
+        "scopeToken": "d",
+        "effective": {"reason": "REASON_PRODUCT_STABLE", "publicByVersion": true},
+        "allowedActions": [],
+        "matchingFileCount": 1,
+        "files": [
+          {"assetId": "zip", "matches": true, "publicUrl": "https://dl.depot.dev/org/tool/versions/1/one.zip"},
+          {"assetId": "txt", "matches": false}
+        ]
+      }
+    },
+    {
+      "release": {"id": "r", "repositoryId": "repo", "tagName": "v1", "draft": false, "prerelease": false},
+      "assetSharing": {
+        "productId": "",
+        "scopeToken": "",
+        "effective": {"reason": "REASON_NO_POLICY", "publicByVersion": false},
+        "allowedActions": [],
+        "matchingFileCount": 0,
+        "files": [
+          {"assetId": "zip", "matches": false, "publicUrl": ""},
+          {"assetId": "txt", "matches": false}
+        ]
+      }
+    },
+    {"release": {"id": "r", "repositoryId": "repo", "tagName": "v1", "draft": true, "prerelease": false}}
+  ],
+  "SetReleaseAssetSharingRequest": [
+    {
+      "repositoryId": "repo",
+      "releaseId": "r",
+      "scopeToken": "a",
+      "action": "RELEASE_ASSET_SHARING_ACTION_SHARE",
+      "dryRun": true
+    },
+    {"repositoryId": "repo", "releaseId": "r", "scopeToken": "a", "action": "RELEASE_ASSET_SHARING_ACTION_SHARE"},
+    {"repositoryId": "repo", "releaseId": "r", "scopeToken": "a", "action": "RELEASE_ASSET_SHARING_ACTION_UNSHARE"}
+  ],
+  "SetReleaseAssetSharingResponse": [
+    {
+      "assetSharing": {
+        "productId": "tool",
+        "scopeToken": "a",
+        "effective": {"reason": "REASON_PRIVATE_DRAFT", "publicByVersion": false},
+        "onPublication": {"reason": "REASON_PRODUCT_STABLE", "publicByVersion": true},
+        "allowedActions": ["RELEASE_ASSET_SHARING_ACTION_SHARE"],
+        "matchingFileCount": 1,
+        "files": [
+          {"assetId": "zip", "matches": true, "publicUrl": ""},
+          {"assetId": "txt", "matches": false}
+        ]
+      },
+      "preview": {
+        "productId": "tool",
+        "scopeToken": "",
+        "effective": {"reason": "REASON_SHARED_DRAFT", "publicByVersion": true},
+        "onPublication": {"reason": "REASON_PRODUCT_STABLE", "publicByVersion": true},
+        "allowedActions": ["RELEASE_ASSET_SHARING_ACTION_UNSHARE"],
+        "matchingFileCount": 1,
+        "files": [{"assetId": "zip", "matches": true}, {"assetId": "txt"}]
+      }
+    },
+    {
+      "assetSharing": {
+        "productId": "tool",
+        "scopeToken": "a",
+        "effective": {"reason": "REASON_SHARED_DRAFT", "publicByVersion": true},
+        "onPublication": {"reason": "REASON_PRODUCT_STABLE", "publicByVersion": true},
+        "allowedActions": ["RELEASE_ASSET_SHARING_ACTION_UNSHARE"],
+        "matchingFileCount": 1,
+        "files": [
+          {"assetId": "zip", "matches": true, "publicUrl": "https://dl.depot.dev/org/tool/versions/1/one.zip"},
+          {"assetId": "txt", "matches": false}
+        ]
+      }
+    },
+    {
+      "assetSharing": {
+        "productId": "tool",
+        "scopeToken": "a",
+        "effective": {"reason": "REASON_PRIVATE_DRAFT", "publicByVersion": false},
+        "onPublication": {"reason": "REASON_PRODUCT_STABLE", "publicByVersion": true},
+        "allowedActions": ["RELEASE_ASSET_SHARING_ACTION_SHARE"],
+        "matchingFileCount": 1,
+        "files": [
+          {"assetId": "zip", "matches": true, "publicUrl": ""},
+          {"assetId": "txt", "matches": false}
+        ]
+      }
+    }
+  ],
+  "CreateReleaseWithSharedAssetsRequest": {
+    "release": {"repositoryId": "repo", "tagName": "v1", "draft": true, "assetIds": ["zip", "txt"]}
+  },
+  "CreateReleaseWithSharedAssetsResponse": {
+    "release": {"id": "r", "repositoryId": "repo", "tagName": "v1", "draft": true, "prerelease": false},
+    "assetSharing": {
+      "productId": "tool",
+      "scopeToken": "a",
+      "effective": {"reason": "REASON_SHARED_DRAFT", "publicByVersion": true},
+      "onPublication": {"reason": "REASON_PRODUCT_STABLE", "publicByVersion": true},
+      "allowedActions": ["RELEASE_ASSET_SHARING_ACTION_UNSHARE"],
+      "matchingFileCount": 1,
+      "files": [
+        {"assetId": "zip", "matches": true, "publicUrl": "https://dl.depot.dev/org/tool/versions/1/one.zip"},
+        {"assetId": "txt", "matches": false}
+      ]
+    }
+  }
+}
