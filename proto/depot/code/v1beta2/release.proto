@@ -619,8 +619,19 @@ message GitHubReleaseSource {
 message FindOrCreateReleaseDraftRequest {
   // Unique identifier for the destination repository.
   string repository_id = 1;
-  // Required snapshot. Reuse unchanged on retries.
+  // Legacy snapshot checked against GitHub. Supply exactly one of `source` and `selection`.
   GitHubReleaseSource source = 2;
+  // Import the selected files and metadata directly from the upstream release.
+  ReleaseImportSelection selection = 3;
+}
+
+message ReleaseImportSelection {
+  // Decimal GitHub release ID from `PreviewReleaseImport`.
+  string release_id = 1;
+  // Selected GitHub asset IDs. Leave empty to import only the release metadata.
+  repeated string asset_ids = 2;
+  // Fingerprint returned by `PreviewReleaseImport` for this selection. Reuse unchanged on retries.
+  string fingerprint = 3;
 }
 message FindOrCreateReleaseDraftResponse {
   // Required matching release. Skip transfers and finalization when already published.
@@ -683,6 +694,8 @@ message PreviewReleaseImportRequest {
   uint32 page = 3;
   // Return notes and resolve the tag to a commit instead of listing assets. Requires `releaseId`.
   bool metadata_only = 4;
+  // Selected GitHub asset IDs to verify and include in the fingerprint. Requires `metadataOnly`.
+  repeated string asset_ids = 5;
 }
 
 message PreviewReleaseImportResponse {
@@ -710,4 +723,6 @@ message PreviewReleaseImportResponse {
   string title = 6;
   string notes = 7;
   string target_commit_oid = 8;
+  // Returned with `metadataOnly`. Binds the release, original publication time, commit and selected assets.
+  string fingerprint = 9;
 }

@@ -33,10 +33,10 @@ Supply a manifest path to freeze the selection locally. An existing manifest
 replays the saved preview without contacting GitHub. Omit selection flags when
 replaying and use a new path to make a different selection.
 
-Use --execute with an existing manifest to import or resume. Keep the adjacent
-.import.json file with the manifest. It freezes source metadata and the previous
-latest selection before any writes. Matching tags must already exist.
-Depot transfers files directly and sets latest only after the batch succeeds.`,
+Use --execute with a saved manifest to import or resume. Keep any adjacent
+.import.json file for older manifests. Matching tags must already exist.
+Depot verifies the selected files and metadata against GitHub, preserves the
+original publication time and sets latest only after the batch succeeds.`,
 		Example: `  # Preview stable releases with assets
   depot release migrate --repo depot/cli
 
@@ -99,7 +99,7 @@ Depot transfers files directly and sets latest only after the batch succeeds.`,
 				if err := json.Unmarshal(data, &saved); err != nil {
 					return fmt.Errorf("read manifest: %w", err)
 				}
-				if saved.Version != m.Version || saved.Source == "" || saved.Destination != dest || saved.Releases == nil {
+				if (saved.Version != 1 && saved.Version != 2) || saved.Source == "" || saved.Destination != dest || saved.Releases == nil {
 					return fmt.Errorf("incompatible manifest or repository mismatch")
 				}
 				if *execute {
@@ -121,6 +121,16 @@ Depot transfers files directly and sets latest only after the batch succeeds.`,
 			m.Latest = 0
 		}
 		if *manifest != "" {
+			m.Version = 2
+			snapshot, err := o.freeze(cmd.Context(), &m, nil)
+			if err != nil {
+				return err
+			}
+			m.Snapshot = &snapshot
+			snapshot.ManifestHash, err = m.manifestHash()
+			if err != nil {
+				return err
+			}
 			if err := m.save(*manifest); err != nil {
 				return err
 			}

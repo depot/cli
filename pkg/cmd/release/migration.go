@@ -17,6 +17,7 @@ import (
 )
 
 type migration struct {
+	Snapshot    *importSnapshot   `json:"snapshot,omitempty"`
 	Repository  int64             `json:"github_repository_id,omitempty"`
 	Version     int               `json:"version"`
 	Source      string            `json:"github_repository"`
@@ -83,8 +84,8 @@ func (s selection) matches(r githubRelease) bool {
 	return strings.Count(core, ".") == 2 && semver.IsValid(v)
 }
 
-func (m *migration) page(ctx context.Context, o *options, release string, page uint32, metadata bool) (*code.PreviewReleaseImportResponse, error) {
-	req := connect.NewRequest(&code.PreviewReleaseImportRequest{RepositoryId: m.Destination, ReleaseId: release, Page: page, MetadataOnly: metadata})
+func (m *migration) page(ctx context.Context, o *options, release string, page uint32, metadata bool, assetIDs ...string) (*code.PreviewReleaseImportResponse, error) {
+	req := connect.NewRequest(&code.PreviewReleaseImportRequest{RepositoryId: m.Destination, ReleaseId: release, Page: page, MetadataOnly: metadata, AssetIds: assetIDs})
 	resp, err := api.NewReleaseMigrationClient().PreviewReleaseImport(ctx, api.WithAuthenticationAndOrg(req, o.token, o.org))
 	if err != nil {
 		return nil, migrationError(err)

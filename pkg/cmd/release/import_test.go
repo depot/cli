@@ -36,6 +36,7 @@ type importServer struct {
 	transfers                                  map[string]int
 	finds, finals, latest, active, peak, reads int
 	failure                                    connect.Code
+	wrongDate                                  bool
 	lose, corrupt                              bool
 	cancel                                     context.CancelFunc
 }
@@ -60,7 +61,8 @@ func (s *importServer) ListReleases(_ context.Context, req *connect.Request[code
 func releaseFor(id string, draft bool) *code.Release {
 	r := &code.Release{Id: "dest-" + id, RepositoryId: "repo", TagName: "v" + id, TargetCommitOid: oid, GithubSourceReleaseId: &id, Draft: draft, Prerelease: id == "25"}
 	if !draft {
-		r.PublishedAt = timestamppb.Now()
+		n, _ := strconv.Atoi(id)
+		r.PublishedAt = timestamppb.New(time.Date(2026, 1, 26-n, 0, 0, 0, 0, time.UTC))
 	}
 	return r
 }
@@ -72,14 +74,14 @@ func (s *importServer) FindOrCreateReleaseDraft(_ context.Context, req *connect.
 	if s.failure != 0 {
 		return nil, connect.NewError(s.failure, errors.New("secret"))
 	}
-	src := req.Msg.Source
-	if src.RepositoryId != "99" || src.Notes != "notes" || src.Title != "title" || src.Selection == nil || src.TargetCommitOid != oid || src.Prerelease != (src.ReleaseId == "25") {
-		s.t.Error("bad source")
+	src := req.Msg.Selection
+	if req.Msg.Source != nil || src == nil || src.Fingerprint != "verified-"+src.ReleaseId {
+		return nil, fmt.Errorf("expected IDs and fingerprint only")
 	}
 	r := releaseFor(src.ReleaseId, !s.published[src.ReleaseId])
 	res := &code.FindOrCreateReleaseDraftResponse{Release: r, Scope: &code.ReleaseImportScope{RepositoryId: req.Msg.RepositoryId, ReleaseId: r.Id, ScopeToken: "scope-secret"}}
-	for _, a := range src.Selection.Assets {
-		if file := s.attached[a.AssetId]; file != nil {
+	for _, id := range src.AssetIds {
+		if file := s.attached[id]; file != nil {
 			res.Assets = append(res.Assets, file)
 		}
 	}
@@ -129,7 +131,11 @@ func (s *importServer) FinalizeReleaseImport(_ context.Context, req *connect.Req
 	}
 	s.order = append(s.order, id)
 	s.published[id] = true
-	return connect.NewResponse(&code.FinalizeReleaseImportResponse{Release: releaseFor(id, false)}), nil
+	release := releaseFor(id, false)
+	if s.wrongDate {
+		release.PublishedAt = timestamppb.Now()
+	}
+	return connect.NewResponse(&code.FinalizeReleaseImportResponse{Release: release}), nil
 }
 func (s *importServer) SetImportedReleaseLatest(_ context.Context, req *connect.Request[code.SetImportedReleaseLatestRequest]) (*connect.Response[code.SetImportedReleaseLatestResponse], error) {
 	s.Lock()
@@ -149,7 +155,11 @@ func (s *importServer) PreviewReleaseImport(_ context.Context, req *connect.Requ
 		id = "1"
 	}
 	n, _ := strconv.Atoi(id)
-	return connect.NewResponse(&code.PreviewReleaseImportResponse{
+	var files []*code.PreviewReleaseImportResponse_Asset
+	for _, asset := range req.Msg.AssetIds {
+		files = append(files, &code.PreviewReleaseImportResponse_Asset{Id: asset, Name: "file" + asset, Size: 42, Digest: "sha256:" + strings.Repeat("a", 64)})
+	}
+	return connect.NewResponse(&code.PreviewReleaseImportResponse{Fingerprint: "verified-" + id, Assets: files,
 		Upstream: "upstream/tool", GithubRepositoryId: s.upstreamID, Title: "title", Notes: "notes", TargetCommitOid: oid,
 		Releases: []*code.PreviewReleaseImportResponse_PublishedRelease{{Id: id, TagName: "v" + id, PublishedAt: fmt.Sprintf("2026-01-%02dT00:00:00Z", 26-n), Prerelease: id == "25"}},
 	}), nil
@@ -366,5 +376,56 @@ func TestMigrateEmptyLegacySelection(t *testing.T) {
 	}
 	if _, err := os.Stat(path + ".import.json"); !os.IsNotExist(err) || s.finds != 0 || s.latest != 0 {
 		t.Fatal("empty import wrote state")
+	}
+}
+
+func TestFrozenManifestRejectsEdits(t *testing.T) {
+	s, _ := importFixture(t, 1, 0)
+	path := filepath.Join(t.TempDir(), "frozen")
+	if _, err := run("migrate", "--org", "org", "--manifest", path, "--metadata-only"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m migration
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+	m.Latest = 0
+	if err := m.save(path + ".edited"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := executeImport(t.Context(), path+".edited"); err == nil || !strings.Contains(err.Error(), "manifest changed") || s.finds != 0 {
+		t.Fatal("accepted edited manifest", err)
+	}
+}
+
+func TestFrozenManifest(t *testing.T) {
+	s, _ := importFixture(t, 1, 0)
+	path := filepath.Join(t.TempDir(), "frozen")
+	if _, err := run("migrate", "--org", "org", "--manifest", path, "--metadata-only"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(data), "verified-1") || strings.Contains(string(data), "notes") || strings.Contains(string(data), "title") {
+		t.Fatal(string(data), err)
+	}
+	for range 2 {
+		if out, err := executeImport(t.Context(), path); err != nil {
+			t.Fatal(out, err)
+		}
+	}
+	if _, err := os.Stat(path + ".import.json"); !os.IsNotExist(err) || s.reads != 1 || s.finals != 1 {
+		t.Fatal("expected one self-contained snapshot")
+	}
+}
+
+func TestMigrateWrongPublicationTime(t *testing.T) {
+	s, path := importFixture(t, 1, 0)
+	s.wrongDate = true
+	if _, err := executeImport(t.Context(), path); err == nil || !strings.Contains(err.Error(), "invalid published") || s.latest != 0 {
+		t.Fatal("accepted incorrect date", err)
 	}
 }
