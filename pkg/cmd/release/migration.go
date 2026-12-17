@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -37,6 +38,7 @@ type selectedRelease struct {
 }
 
 type githubAsset struct {
+	State       string `json:"state"`
 	ID          int64  `json:"id"`
 	Name        string `json:"name"`
 	Size        int64  `json:"size"`
@@ -52,10 +54,13 @@ type selection struct {
 	skipReleases, skipAssets             []int64
 }
 
+// Recognize version suffixes even on component tags and shortened versions.
+// A date-like tag such as production-2026-12-17 has no dotted version.
+var prereleaseTag = regexp.MustCompile(`(^|[/_-])v?[0-9]+\.[0-9]+(\.[0-9]+)?-[0-9A-Za-z.-]+(\+[0-9A-Za-z.-]+)?$`)
+
 func (s selection) stable(r githubRelease) bool {
 	tag := strings.TrimPrefix(r.Tag, s.prefix)
-	v := "v" + strings.TrimPrefix(tag, "v")
-	return !r.Prerelease && semver.Prerelease(v) == ""
+	return !r.Prerelease && !prereleaseTag.MatchString(tag)
 }
 
 func (s selection) matches(r githubRelease) bool {
@@ -105,7 +110,7 @@ func (m *migration) selectReleases(ctx context.Context, s selection) error {
 				return err
 			}
 			for _, a := range assets {
-				if !slices.Contains(s.skipAssets, a.ID) {
+				if a.State == "uploaded" && !slices.Contains(s.skipAssets, a.ID) {
 					selected.Assets = append(selected.Assets, a)
 				}
 			}
@@ -117,7 +122,12 @@ func (m *migration) selectReleases(ctx context.Context, s selection) error {
 
 // Construct each URL locally so pagination cannot forward the token elsewhere.
 func githubPages[T interface{ sourceID() int64 }](ctx context.Context, path, token string) ([]T, error) {
-	client := http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := http.Client{Timeout: 30 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 5 || req.URL.Scheme != "https" || req.URL.Host != "api.github.com" || req.URL.User != nil {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}}
 	var items []T
 	seen := map[int64]bool{}
 	for page := 1; ; page++ {
@@ -135,6 +145,9 @@ func githubPages[T interface{ sourceID() int64 }](ctx context.Context, path, tok
 		}
 		if resp.StatusCode != http.StatusOK {
 			resp.Body.Close()
+			if resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode == http.StatusForbidden && (resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != "")) {
+				return nil, fmt.Errorf("GitHub rate limit reached; retry later or set GH_TOKEN for authenticated requests")
+			}
 			return nil, fmt.Errorf("GitHub metadata request for %s page %d returned HTTP %d; check repository access and GH_TOKEN", req.URL.Path, page, resp.StatusCode)
 		}
 		var batch []T

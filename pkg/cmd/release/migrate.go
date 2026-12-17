@@ -21,11 +21,12 @@ func (o *options) migrate() *cobra.Command {
 		Use: "migrate <github-owner/repo>", Args: cobra.ExactArgs(1),
 		Short: "Preview a GitHub release migration",
 		Long: `Preview published GitHub releases without importing them or downloading files.
-Use GH_TOKEN or GITHUB_TOKEN for GitHub access. Public repositories also work anonymously.
+Set GH_TOKEN or GITHUB_TOKEN to avoid low anonymous rate limits. Each selected
+release with assets enabled requires at least one additional GitHub request.
 The destination defaults to the Depot repository inferred from Git remotes.
 
 Select stable releases by publication date, newest first. GitHub prereleases and
-SemVer prerelease tags are excluded by default. The newest selected stable release
+version tags with prerelease suffixes are excluded by default. The newest selected stable release
 is the intended latest. Exclusions apply before the limit.
 
 Supply a manifest path to freeze the selection locally. An existing manifest
@@ -131,7 +132,10 @@ func (m migration) save(path string) error {
 		return err
 	}
 	// Publish atomically without replacing a concurrent invocation's selection.
-	return os.Link(file.Name(), path)
+	if err := os.Link(file.Name(), path); err != nil {
+		return fmt.Errorf("publish manifest (choose an unused path on a filesystem supporting hard links): %w", err)
+	}
+	return nil
 }
 
 func (m migration) preview(cmd *cobra.Command, output string) error {

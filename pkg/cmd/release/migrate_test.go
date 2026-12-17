@@ -33,8 +33,8 @@ func TestMigratePreview(t *testing.T) {
  {"id":6,"tag_name":"v1.0.0","published_at":"2026-01-01T00:00:00Z","assets":[{"id":999}]},
  {"id":7,"tag_name":"worker/v1.0.0","published_at":"2024-01-01T00:00:00Z"},
  {"id":8,"tag_name":"worker/v2.0","published_at":"2024-02-01T00:00:00Z"}]`,
-		releases + "/6/assets?per_page=100&page=1": `[{"id":60,"name":"skip","size":12}]`,
-		releases + "/6/assets?per_page=100&page=2": `[{"id":61,"name":"tool","size":4294967296,"digest":"sha256:abc","url":"secret"}]`,
+		releases + "/6/assets?per_page=100&page=1": `[{"id":60,"state":"uploaded","name":"skip","size":12},{"id":62,"state":"starter","name":"failed","size":8}]`,
+		releases + "/6/assets?per_page=100&page=2": `[{"id":61,"state":"uploaded","name":"tool","size":4294967296,"digest":"sha256:abc","url":"secret"}]`,
 	}
 	dest := "repo-id"
 	calls := 0
@@ -127,5 +127,45 @@ func TestMigratePreview(t *testing.T) {
 	dest = "another"
 	if _, err := run("migrate", "upstream/tool", "--manifest", path); err == nil {
 		t.Fatal("accepted changed destination")
+	}
+}
+
+func TestMigrateStability(t *testing.T) {
+	for tag, want := range map[string]bool{
+		"worker/v2.0.0-rc.1": false, "tool-1.0.0-beta": false, "v1.2-beta.1": false,
+		"production-2026-12-17": true, "v1.2.3+build-1": true,
+	} {
+		if (selection{}).stable(githubRelease{Tag: tag}) != want {
+			t.Errorf("unexpected stability for %s", tag)
+		}
+	}
+}
+
+func TestMigrateRedirectAndRateLimit(t *testing.T) {
+	original := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = original })
+	const api = "https://api.github.com"
+	for _, tc := range []struct{ location, want string }{
+		{api + "/repositories/1/releases", "rate limit reached"},
+		{"https://other.example/releases", "HTTP 301"},
+		{"http://api.github.com/releases", "HTTP 301"},
+	} {
+		http.DefaultTransport = fixtureTransport(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Host != "api.github.com" || r.URL.Scheme != "https" || r.Header.Get("Authorization") != "Bearer test" {
+				t.Fatalf("unexpected redirect or credentials at %s", r.URL)
+			}
+			resp := &http.Response{StatusCode: 301, Header: make(http.Header), Body: http.NoBody}
+			if r.URL.Path == "/old" {
+				resp.Header.Set("Location", tc.location)
+			} else {
+				resp.StatusCode = 403
+				resp.Header.Set("X-RateLimit-Remaining", "0")
+			}
+			return resp, nil
+		})
+		_, err := githubPages[githubRelease](t.Context(), api+"/old", "test")
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%s: %v", tc.location, err)
+		}
 	}
 }
