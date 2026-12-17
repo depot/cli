@@ -32,6 +32,8 @@ Exclusions apply before the limit.
 Supply a manifest path to freeze the selection locally. An existing manifest
 replays the saved preview without contacting GitHub. Omit selection flags when
 replaying and use a new path to make a different selection.
+To replace deleted imports, save a new manifest with --reimport-deleted.
+Review the listed replacements before execution. Each gets a new Depot ID.
 
 Use --execute with a saved manifest to import or resume. Keep the .run.json file
 created on first execution alongside the manifest. For older manifests, also
@@ -53,6 +55,7 @@ original publication time and sets latest only after the batch succeeds.`,
 	f := cmd.Flags()
 	execute := f.Bool("execute", false, "Import or resume an existing manifest")
 	manifest := f.String("manifest", "", "Save or reuse a local selection file")
+	reimport := f.Bool("reimport-deleted", false, "Allow a new manifest to replace selected deleted imports")
 	f.IntVar(&s.limit, "limit", 50, "Maximum number of releases")
 	f.BoolVar(&s.includePre, "include-prereleases", false, "Include prereleases")
 	f.BoolVar(&s.semverOnly, "semver", false, "Require full SemVer after removing the tag prefix and an optional v")
@@ -64,6 +67,9 @@ original publication time and sets latest only after the batch succeeds.`,
 	f.Int64SliceVar(&s.skipReleases, "exclude-release", nil, "Exclude a GitHub release ID (repeatable)")
 	f.Int64SliceVar(&s.skipAssets, "exclude-asset", nil, "Exclude a GitHub asset ID (repeatable)")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if *reimport && *manifest == "" {
+			return fmt.Errorf("--reimport-deleted requires a new --manifest")
+		}
 		if s.limit < 1 {
 			return fmt.Errorf("--limit must be positive")
 		}
@@ -91,7 +97,7 @@ original publication time and sets latest only after the batch succeeds.`,
 		if *manifest != "" {
 			data, err := os.ReadFile(*manifest)
 			if err == nil {
-				for _, flag := range []string{"limit", "include-prereleases", "semver", "tag-prefix", "since", "before", "keep-latest", "metadata-only", "exclude-release", "exclude-asset"} {
+				for _, flag := range []string{"limit", "include-prereleases", "semver", "tag-prefix", "since", "before", "keep-latest", "metadata-only", "exclude-release", "exclude-asset", "reimport-deleted"} {
 					if f.Changed(flag) {
 						return fmt.Errorf("cannot use --%s with an existing manifest", flag)
 					}
@@ -123,7 +129,7 @@ original publication time and sets latest only after the batch succeeds.`,
 		}
 		if *manifest != "" {
 			m.Version = 2
-			snapshot, err := o.freeze(cmd.Context(), &m, nil)
+			snapshot, err := o.freeze(cmd.Context(), &m, nil, *reimport)
 			if err != nil {
 				return err
 			}
@@ -190,6 +196,11 @@ func (m migration) preview(cmd *cobra.Command, output string) error {
 			latest = fmt.Sprintf("%q (ID %d)", r.Tag, r.ID)
 		}
 		fmt.Fprintf(&b, "%d  %q  %s  %d assets\n", r.ID, r.Tag, r.Published.Format(time.RFC3339), len(r.Assets))
+		if m.Snapshot != nil {
+			if id := m.Snapshot.Metadata[r.ID].ReplaceDeleted; id != "" {
+				fmt.Fprintf(&b, "  Replaces deleted Depot release %q\n", id)
+			}
+		}
 		for _, a := range r.Assets {
 			fmt.Fprintf(&b, "  %d  %q  %d bytes\n", a.ID, a.Name, a.Size)
 		}

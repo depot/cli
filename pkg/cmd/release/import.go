@@ -104,6 +104,9 @@ func (i importer) release(ctx context.Context, src selectedRelease, meta release
 		return nil, false, err
 	}
 	selection := &code.ReleaseImportSelection{ReleaseId: strconv.FormatInt(src.ID, 10), AssetIds: src.assetIDs(), Fingerprint: meta.Fingerprint}
+	if meta.ReplaceDeleted != "" {
+		selection.ReplaceDeletedReleaseId = &meta.ReplaceDeleted
+	}
 	resp, err := i.client.FindOrCreateReleaseDraft(ctx, api.WithAuthenticationAndOrg(connect.NewRequest(&code.FindOrCreateReleaseDraftRequest{RepositoryId: i.destination, Selection: selection}), i.token, i.org))
 	if err != nil {
 		return nil, false, migrationError(err)
