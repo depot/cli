@@ -40,10 +40,11 @@ type importRun struct {
 }
 
 type releaseMetadata struct {
-	Fingerprint string `json:"fingerprint,omitempty"`
-	Title       string `json:"name,omitempty"`
-	Notes       string `json:"body,omitempty"`
-	Commit      string `json:"commit"`
+	ReplaceDeleted string `json:"replace_deleted_release_id,omitempty"`
+	Fingerprint    string `json:"fingerprint,omitempty"`
+	Title          string `json:"name,omitempty"`
+	Notes          string `json:"body,omitempty"`
+	Commit         string `json:"commit"`
 }
 
 // Detect local edits, including a changed latest selection, before any writes.
@@ -84,7 +85,7 @@ func (o *options) snapshot(ctx context.Context, m migration, path string, data [
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return importSnapshot{}, err
 	}
-	return o.freeze(ctx, &m, previous)
+	return o.freeze(ctx, &m, previous, false)
 }
 
 // Capture destination state at execution, never while saving a preview.
@@ -135,8 +136,9 @@ func (r selectedRelease) assetIDs() []string {
 	return ids
 }
 
-func (o *options) freeze(ctx context.Context, m *migration, previous *importSnapshot) (importSnapshot, error) {
+func (o *options) freeze(ctx context.Context, m *migration, previous *importSnapshot, reimport bool) (importSnapshot, error) {
 	s := importSnapshot{Metadata: make(map[int64]releaseMetadata)}
+	hasReplacement := false
 	for _, r := range m.Releases {
 		msg, err := m.page(ctx, o, strconv.FormatInt(r.ID, 10), 1, true, r.assetIDs()...)
 		if err != nil {
@@ -153,6 +155,13 @@ func (o *options) freeze(ctx context.Context, m *migration, previous *importSnap
 			return s, fmt.Errorf("GitHub release %d changed since preview", r.ID)
 		}
 		meta := releaseMetadata{Commit: msg.TargetCommitOid, Fingerprint: msg.Fingerprint}
+		if deleted := msg.GetDeletedReleaseId(); deleted != "" {
+			if !reimport {
+				return s, fmt.Errorf("Depot release %q for %q was deleted. Exclude GitHub release %d or save a new manifest with --reimport-deleted", deleted, r.Tag, r.ID)
+			}
+			meta.ReplaceDeleted = deleted
+			hasReplacement = true
+		}
 		if previous != nil {
 			old := previous.Metadata[r.ID]
 			if old.Commit != meta.Commit || (old.Fingerprint != "" && old.Fingerprint != meta.Fingerprint) || (old.Fingerprint == "" && (old.Title != msg.Title || old.Notes != msg.Notes)) {
@@ -160,6 +169,9 @@ func (o *options) freeze(ctx context.Context, m *migration, previous *importSnap
 			}
 		}
 		s.Metadata[r.ID] = meta
+	}
+	if reimport && !hasReplacement {
+		return s, fmt.Errorf("server reported no deleted imports in this selection")
 	}
 	s.Repository = m.Repository
 	if previous != nil {

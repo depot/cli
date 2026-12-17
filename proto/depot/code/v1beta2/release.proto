@@ -632,6 +632,9 @@ message ReleaseImportSelection {
   repeated string asset_ids = 2;
   // Fingerprint returned by `PreviewReleaseImport` for this selection. Reuse unchanged on retries.
   string fingerprint = 3;
+  // To replace a deleted import, pass the exact `deletedReleaseId` from a new preview.
+  // Leave unset to prevent a retry from recreating a deleted release.
+  optional string replace_deleted_release_id = 4;
 }
 message FindOrCreateReleaseDraftResponse {
   // Required matching release. Skip transfers and finalization when already published.
@@ -725,4 +728,6 @@ message PreviewReleaseImportResponse {
   string target_commit_oid = 8;
   // Returned with `metadataOnly`. Binds the release, original publication time, commit and selected assets.
   string fingerprint = 9;
+  // Depot release ID of a deleted import, returned with `metadataOnly` when present.
+  optional string deleted_release_id = 10;
 }

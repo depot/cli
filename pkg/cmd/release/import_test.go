@@ -39,6 +39,7 @@ type importServer struct {
 	failure                                    connect.Code
 	wrongDate                                  bool
 	currentLatest                              string
+	deleted                                    string
 	lose, corrupt                              bool
 	cancel                                     context.CancelFunc
 }
@@ -88,6 +89,9 @@ func (s *importServer) FindOrCreateReleaseDraft(_ context.Context, req *connect.
 		return nil, connect.NewError(s.failure, errors.New("secret"))
 	}
 	src := req.Msg.Selection
+	if src.GetReplaceDeletedReleaseId() != s.deleted {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("wrong deletion"))
+	}
 	if req.Msg.Source != nil || src == nil || src.Fingerprint != "verified-"+src.ReleaseId {
 		return nil, fmt.Errorf("expected IDs and fingerprint only")
 	}
@@ -169,7 +173,11 @@ func (s *importServer) PreviewReleaseImport(_ context.Context, req *connect.Requ
 	for _, asset := range req.Msg.AssetIds {
 		files = append(files, &code.PreviewReleaseImportResponse_Asset{Id: asset, Name: "file" + asset, Size: 42, Digest: "sha256:" + strings.Repeat("a", 64)})
 	}
-	return connect.NewResponse(&code.PreviewReleaseImportResponse{Fingerprint: "verified-" + id, Assets: files,
+	var deleted *string
+	if s.deleted != "" && req.Msg.MetadataOnly {
+		deleted = &s.deleted
+	}
+	return connect.NewResponse(&code.PreviewReleaseImportResponse{DeletedReleaseId: deleted, Fingerprint: "verified-" + id, Assets: files,
 		Upstream: "upstream/tool", GithubRepositoryId: s.upstreamID, Title: "title", Notes: "notes", TargetCommitOid: oid,
 		Releases: []*code.PreviewReleaseImportResponse_PublishedRelease{{Id: id, TagName: "v" + id, PublishedAt: fmt.Sprintf("2026-01-%02dT00:00:00Z", 26-n), Prerelease: id == "25"}},
 	}), nil
@@ -463,6 +471,38 @@ func TestMigrateLegacyPublicationTime(t *testing.T) {
 	}
 	if s.finals != 0 || s.latest != 2 || s.reads != 1 {
 		t.Fatal("expected to skip the existing publication on both attempts")
+	}
+}
+
+func TestReimportDeleted(t *testing.T) {
+	s, legacy := importFixture(t, 1, 0)
+	path := filepath.Join(t.TempDir(), "replacement")
+	preview := []string{"migrate", "--manifest", path, "--metadata-only"}
+	replace := append(preview, "--reimport-deleted")
+	if _, err := run(replace...); err == nil || !strings.Contains(err.Error(), "no deleted imports") {
+		t.Fatal(err)
+	}
+	s.deleted = "rel_old"
+	if _, err := executeImport(t.Context(), legacy); err == nil || !strings.Contains(err.Error(), "--reimport-deleted") {
+		t.Fatal(err)
+	}
+	if _, err := run(preview...); err == nil || !strings.Contains(err.Error(), "--reimport-deleted") {
+		t.Fatal(err)
+	}
+	if out, err := run(replace...); err != nil || !strings.Contains(out, "rel_old") {
+		t.Fatal(out, err)
+	}
+	if _, err := run(replace...); err == nil || !strings.Contains(err.Error(), "existing manifest") || s.finds != 0 {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if out, err := executeImport(t.Context(), path); err != nil {
+			t.Fatal(out, err)
+		}
+	}
+	s.deleted = "rel_new"
+	if _, err := executeImport(t.Context(), path); err == nil || s.finals != 1 || s.latest != 2 {
+		t.Fatal("stale manifest adopted a second deletion", err)
 	}
 }
 
