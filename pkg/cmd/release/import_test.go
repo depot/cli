@@ -25,6 +25,7 @@ import (
 const oid = "0123456789012345678901234567890123456789"
 
 type importServer struct {
+	upstreamID string
 	rpc.UnimplementedReleaseServiceHandler
 	t *testing.T
 	sync.Mutex
@@ -142,12 +143,24 @@ func (s *importServer) SetImportedReleaseLatest(_ context.Context, req *connect.
 	return connect.NewResponse(&code.SetImportedReleaseLatestResponse{Release: r}), nil
 }
 
+func (s *importServer) PreviewReleaseImport(_ context.Context, req *connect.Request[code.PreviewReleaseImportRequest]) (*connect.Response[code.PreviewReleaseImportResponse], error) {
+	id := req.Msg.ReleaseId
+	if id == "" {
+		id = "1"
+	}
+	n, _ := strconv.Atoi(id)
+	return connect.NewResponse(&code.PreviewReleaseImportResponse{
+		Upstream: "upstream/tool", GithubRepositoryId: s.upstreamID, Title: "title", Notes: "notes", TargetCommitOid: oid,
+		Releases: []*code.PreviewReleaseImportResponse_PublishedRelease{{Id: id, TagName: "v" + id, PublishedAt: fmt.Sprintf("2026-01-%02dT00:00:00Z", 26-n), Prerelease: id == "25"}},
+	}), nil
+}
+
 func importFixture(t *testing.T, n, files int) (*importServer, string) {
 	t.Helper()
 	t.Setenv("DEPOT_API_URL", "https://depot.test")
 	t.Setenv("DEPOT_TOKEN", "depot-secret")
 	t.Setenv("GH_TOKEN", "github-secret")
-	s := &importServer{t: t, published: map[string]bool{}, attached: map[string]*code.ReleaseAsset{}, transfers: map[string]int{}}
+	s := &importServer{t: t, upstreamID: "99", published: map[string]bool{}, attached: map[string]*code.ReleaseAsset{}, transfers: map[string]int{}}
 	mux := http.NewServeMux()
 	mux.Handle(rpc.NewReleaseMigrationServiceHandler(s))
 	mux.Handle(rpc.NewReleaseServiceHandler(s))
@@ -156,24 +169,6 @@ func importFixture(t *testing.T, n, files int) (*importServer, string) {
 	http.DefaultTransport = fixtureTransport(func(r *http.Request) (*http.Response, error) {
 		w := httptest.NewRecorder()
 		switch r.URL.Host {
-		case "api.github.com":
-			if r.Header.Get("Authorization") != "Bearer github-secret" || r.Method != "GET" {
-				t.Error("wrong GitHub credentials or method")
-			}
-			switch {
-			case r.URL.Path == "/repos/upstream/tool/releases":
-				fmt.Fprint(w, `[{"id":1,"tag_name":"v1","published_at":"2026-01-25T00:00:00Z"}]`)
-			case r.URL.Path == "/repos/upstream/tool":
-				fmt.Fprint(w, `{"id":99}`)
-			case strings.HasPrefix(r.URL.Path, "/repositories/99/releases/"):
-				id := strings.TrimPrefix(r.URL.Path, "/repositories/99/releases/")
-				n, _ := strconv.Atoi(id)
-				fmt.Fprintf(w, `{"id":%s,"name":"title","body":"notes","tag_name":"v%s","published_at":"2026-01-%02dT00:00:00Z","prerelease":%t}`, id, id, 26-n, id == "25")
-			case strings.HasPrefix(r.URL.Path, "/repositories/99/git/ref/tags/"):
-				fmt.Fprintf(w, `{"object":{"type":"commit","sha":"%s"}}`, oid)
-			default:
-				t.Errorf("unexpected GitHub request %s", r.URL)
-			}
 		case "depot.test":
 			if r.Header.Get("Authorization") != "Bearer depot-secret" {
 				t.Error("wrong Depot credentials")
@@ -181,7 +176,7 @@ func importFixture(t *testing.T, n, files int) (*importServer, string) {
 			if r.URL.Path == "/api/v3/repos/team/service" && r.Method == "GET" {
 				fmt.Fprint(w, `{"node_id":"repo"}`)
 			} else {
-				if r.Header.Get("X-Depot-Org") != "org" || (!strings.Contains(r.URL.Path, ".ReleaseMigrationService/") && r.URL.Path != rpc.ReleaseServiceListReleasesProcedure) {
+				if (r.Header.Get("X-Depot-Org") != "org" && r.URL.Path != rpc.ReleaseMigrationServicePreviewReleaseImportProcedure) || (!strings.Contains(r.URL.Path, ".ReleaseMigrationService/") && r.URL.Path != rpc.ReleaseServiceListReleasesProcedure) {
 					t.Errorf("unexpected RPC %s", r.URL)
 				}
 				mux.ServeHTTP(w, r)
@@ -210,7 +205,7 @@ func importFixture(t *testing.T, n, files int) (*importServer, string) {
 
 func executeImport(ctx context.Context, path string) (string, error) {
 	cmd := NewCmdRelease()
-	cmd.SetArgs([]string{"migrate", "upstream/tool", "--repo", "team/service", "--org", "org", "--manifest", path, "--execute", "-o", "json"})
+	cmd.SetArgs([]string{"migrate", "--repo", "team/service", "--org", "org", "--manifest", path, "--execute", "-o", "json"})
 	var out strings.Builder
 	cmd.SetOut(&out)
 	cmd.SetErr(&out)
@@ -255,6 +250,7 @@ func TestMigrateStops(t *testing.T) {
 		code connect.Code
 		want string
 	}{
+		{"rate limit", connect.CodeResourceExhausted, "GitHub rate limits"},
 		{"competing", connect.CodeAborted, "concurrent"},
 		{"unsupported", connect.CodeUnimplemented, "does not support"}, {"tag", connect.CodeAlreadyExists, "conflict"}, {"edited", connect.CodeFailedPrecondition, "conflict"}, {"corrupt", 0, "verification"}, {"cancel", 0, "canceled"},
 	} {
@@ -317,7 +313,7 @@ func TestMigrateDeployed(t *testing.T) {
 		t.Fatal("expected a nonempty manifest")
 	}
 	for attempt := range 2 {
-		out, err := execute("migrate", m.Source, "--repo", repo, "--manifest", path, "--execute", "-o", "json")
+		out, err := execute("migrate", "--repo", repo, "--manifest", path, "--execute", "-o", "json")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -331,7 +327,7 @@ func TestMigrateDeployed(t *testing.T) {
 func TestMigrateKeepLatest(t *testing.T) {
 	s, _ := importFixture(t, 1, 0)
 	path := filepath.Join(t.TempDir(), "backfill")
-	out, err := run("migrate", "upstream/tool", "--manifest", path, "--metadata-only", "--keep-latest")
+	out, err := run("migrate", "--manifest", path, "--metadata-only", "--keep-latest")
 	if err != nil || !strings.Contains(out, "Intended latest: none") {
 		t.Fatal(out, err)
 	}
@@ -342,5 +338,33 @@ func TestMigrateKeepLatest(t *testing.T) {
 	}
 	if s.finals != 1 || s.reads != 0 || s.latest != 0 {
 		t.Fatal("backfill should publish once without reading or changing latest")
+	}
+}
+
+func TestMigrateResumeRejectsReplacedMirror(t *testing.T) {
+	s, path := importFixture(t, 1, 0)
+	if _, err := executeImport(t.Context(), path); err != nil {
+		t.Fatal(err)
+	}
+	s.upstreamID = "100"
+	if _, err := executeImport(t.Context(), path); err == nil || !strings.Contains(err.Error(), "mirror") || s.finds != 1 || s.latest != 1 {
+		t.Fatalf("expected resume to stop before writes: %v", err)
+	}
+}
+
+func TestMigrateEmptyLegacySelection(t *testing.T) {
+	s, _ := importFixture(t, 1, 0)
+	path := filepath.Join(t.TempDir(), "empty")
+	m := migration{Version: 1, Source: "upstream/tool", Destination: "repo", Releases: []selectedRelease{}}
+	if err := m.save(path); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if out, err := executeImport(t.Context(), path); err != nil || !strings.Contains(out, `"imported": 0`) {
+			t.Fatal(out, err)
+		}
+	}
+	if _, err := os.Stat(path + ".import.json"); !os.IsNotExist(err) || s.finds != 0 || s.latest != 0 {
+		t.Fatal("empty import wrote state")
 	}
 }

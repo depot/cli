@@ -3,19 +3,21 @@ package release
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
-	"net/http"
-	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	"connectrpc.com/connect"
+	"github.com/depot/cli/pkg/api"
+	code "github.com/depot/cli/pkg/proto/depot/code/v1beta2"
 	"golang.org/x/mod/semver"
 )
 
 type migration struct {
+	Repository  int64             `json:"github_repository_id,omitempty"`
 	Version     int               `json:"version"`
 	Source      string            `json:"github_repository"`
 	Destination string            `json:"depot_repository_id"`
@@ -81,14 +83,78 @@ func (s selection) matches(r githubRelease) bool {
 	return strings.Count(core, ".") == 2 && semver.IsValid(v)
 }
 
-func (m *migration) selectReleases(ctx context.Context, s selection) error {
-	token := githubToken()
-	path := "https://api.github.com/repos/" + m.Source + "/releases"
-	releases, err := githubPages[githubRelease](ctx, path, token)
+func (m *migration) page(ctx context.Context, o *options, release string, page uint32, metadata bool) (*code.PreviewReleaseImportResponse, error) {
+	req := connect.NewRequest(&code.PreviewReleaseImportRequest{RepositoryId: m.Destination, ReleaseId: release, Page: page, MetadataOnly: metadata})
+	resp, err := api.NewReleaseMigrationClient().PreviewReleaseImport(ctx, api.WithAuthenticationAndOrg(req, o.token, o.org))
 	if err != nil {
-		return err
+		return nil, migrationError(err)
 	}
-	releases = slices.DeleteFunc(releases, func(r githubRelease) bool { return !s.matches(r) })
+	msg := resp.Msg
+	id, err := strconv.ParseInt(msg.GithubRepositoryId, 10, 64)
+	if err != nil || id <= 0 || msg.Upstream == "" || (m.Repository != 0 && m.Repository != id) || (m.Source != "" && !strings.EqualFold(m.Source, msg.Upstream)) {
+		return nil, fmt.Errorf("GitHub mirror does not match the selected repository")
+	}
+	m.Repository = id
+	m.Source = msg.Upstream
+	return msg, nil
+}
+
+func parseRelease(row *code.PreviewReleaseImportResponse_PublishedRelease) (githubRelease, error) {
+	id, err := strconv.ParseInt(row.GetId(), 10, 64)
+	published, e := time.Parse(time.RFC3339, row.GetPublishedAt())
+	if err != nil || id <= 0 || e != nil || published.IsZero() || row.GetTagName() == "" {
+		return githubRelease{}, fmt.Errorf("invalid release in mirror preview")
+	}
+	return githubRelease{ID: id, Tag: row.TagName, Published: published, Prerelease: row.Prerelease}, nil
+}
+
+// The API filters drafts and incomplete assets after fetching each GitHub page.
+// Allow empty intermediate pages, but bound retries if a server never advances.
+type previewProgress struct {
+	empty int
+}
+
+func (p *previewProgress) check(count int, more bool) error {
+	if count > 0 || !more {
+		p.empty = 0
+		return nil
+	}
+	p.empty++
+	if p.empty >= 10 {
+		return fmt.Errorf("mirror preview returned 10 consecutive empty pages, retry the preview")
+	}
+	return nil
+}
+
+func (m *migration) selectReleases(ctx context.Context, o *options, s selection) error {
+	var releases []githubRelease
+	var progress previewProgress
+	seen := map[int64]bool{}
+	for page := uint32(1); ; page++ {
+		msg, err := m.page(ctx, o, "", page, false)
+		if err != nil {
+			return err
+		}
+		if err := progress.check(len(msg.Releases), msg.HasMore); err != nil {
+			return err
+		}
+		for _, row := range msg.Releases {
+			r, err := parseRelease(row)
+			if err != nil {
+				return err
+			}
+			if seen[r.ID] {
+				return fmt.Errorf("duplicate release %d, retry the preview", r.ID)
+			}
+			seen[r.ID] = true
+			if s.matches(r) {
+				releases = append(releases, r)
+			}
+		}
+		if !msg.HasMore {
+			break
+		}
+	}
 	slices.SortFunc(releases, func(a, b githubRelease) int {
 		if n := b.Published.Compare(a.Published); n != 0 {
 			return n
@@ -96,90 +162,51 @@ func (m *migration) selectReleases(ctx context.Context, s selection) error {
 		return cmp.Compare(b.ID, a.ID)
 	})
 	m.Releases = []selectedRelease{}
+	seenAssets := map[int64]bool{}
 	for _, r := range releases[:min(len(releases), s.limit)] {
 		if m.Latest == 0 && s.stable(r) {
 			m.Latest = r.ID
 		}
 		selected := selectedRelease{githubRelease: r, Assets: []githubAsset{}}
 		if !s.metadataOnly {
-			assets, err := githubPages[githubAsset](ctx, fmt.Sprintf("%s/%d/assets", path, r.ID), token)
+			assets, err := m.selectAssets(ctx, o, r.ID, s.skipAssets, seenAssets)
 			if err != nil {
 				return err
 			}
-			for _, a := range assets {
-				if a.State == "uploaded" && !slices.Contains(s.skipAssets, a.ID) {
-					selected.Assets = append(selected.Assets, a)
-				}
-			}
+			selected.Assets = assets
 		}
 		m.Releases = append(m.Releases, selected)
 	}
-	return nil
+	return m.validate()
 }
 
-// Construct each URL locally so pagination cannot forward the token elsewhere.
-func githubPages[T interface{ sourceID() int64 }](ctx context.Context, path, token string) ([]T, error) {
-	var items []T
-	seen := map[int64]bool{}
-	for page := 1; ; page++ {
-		var batch []T
-		header, err := githubMetadata(ctx, fmt.Sprintf("%s?per_page=100&page=%d", path, page), token, &batch)
+func (m *migration) selectAssets(ctx context.Context, o *options, releaseID int64, exclude []int64, seen map[int64]bool) ([]githubAsset, error) {
+	assets := []githubAsset{}
+	var progress previewProgress
+	for page := uint32(1); ; page++ {
+		msg, err := m.page(ctx, o, strconv.FormatInt(releaseID, 10), page, false)
 		if err != nil {
 			return nil, err
 		}
-		for _, item := range batch {
-			id := item.sourceID()
-			if id <= 0 || seen[id] {
-				return nil, fmt.Errorf("invalid or duplicate GitHub ID %d on %s; retry the preview", id, path)
+		if err := progress.check(len(msg.Assets), msg.HasMore); err != nil {
+			return nil, err
+		}
+		for _, a := range msg.Assets {
+			id, err := strconv.ParseInt(a.GetId(), 10, 64)
+			if err != nil || id <= 0 || a.Name == "" || int64(a.Size) < 0 {
+				return nil, fmt.Errorf("invalid asset in mirror preview")
+			}
+			if seen[id] {
+				return nil, fmt.Errorf("duplicate asset %d, retry the preview", id)
 			}
 			seen[id] = true
-			items = append(items, item)
+			if !slices.Contains(exclude, id) {
+				assets = append(assets, githubAsset{ID: id, Name: a.Name, Size: int64(a.Size), State: "uploaded", Digest: a.Digest, ContentType: a.ContentType})
+			}
 		}
-		if !strings.Contains(header.Get("Link"), `rel="next"`) {
-			return items, nil
+		if !msg.HasMore {
+			break
 		}
 	}
-}
-func (r githubRelease) sourceID() int64 { return r.ID }
-func (a githubAsset) sourceID() int64   { return a.ID }
-
-func githubToken() string {
-	if token := os.Getenv("GH_TOKEN"); token != "" {
-		return token
-	}
-	return os.Getenv("GITHUB_TOKEN")
-}
-func githubMetadata(ctx context.Context, path, token string, out any) (http.Header, error) {
-	client := http.Client{Timeout: 30 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 5 || req.URL.Scheme != "https" || req.URL.Host != "api.github.com" || req.URL.User != nil {
-			return http.ErrUseLastResponse
-		}
-		return nil
-	}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, path, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
-		if resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode == http.StatusForbidden && (resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != "")) {
-			return nil, fmt.Errorf("GitHub rate limit reached; retry later or set GH_TOKEN for authenticated requests")
-		}
-		return nil, fmt.Errorf("GitHub metadata request for %s returned HTTP %d; check repository access and GH_TOKEN", req.URL.Path, resp.StatusCode)
-	}
-
-	err = json.NewDecoder(resp.Body).Decode(out)
-	resp.Body.Close()
-	if err != nil {
-		return nil, fmt.Errorf("decode GitHub metadata: %w", err)
-	}
-	return resp.Header, nil
+	return assets, nil
 }

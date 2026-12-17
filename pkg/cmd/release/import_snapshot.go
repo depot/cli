@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"regexp"
 	"strconv"
@@ -45,39 +44,41 @@ func (o *options) snapshot(ctx context.Context, m migration, path string, data [
 		return s, nil
 	}
 	s, err := load()
+	if err == nil {
+		if m.Repository != 0 && m.Repository != s.Repository {
+			return s, fmt.Errorf("snapshot repository mismatch")
+		}
+		m.Repository = s.Repository
+		// Require a mirror-aware server even when resuming an old snapshot.
+		_, err = m.page(ctx, o, "", 1, false)
+		return s, err
+	}
 	if !errors.Is(err, os.ErrNotExist) {
 		return s, err
 	}
-	s.ManifestHash = hash
-	token := githubToken()
-	var repo struct{ ID int64 }
-	if _, err := githubMetadata(ctx, "https://api.github.com/repos/"+m.Source, token, &repo); err != nil {
+	// An empty selection has no inputs to freeze. Check mirror access without
+	// persisting a snapshot that a legacy manifest cannot populate.
+	if len(m.Releases) == 0 {
+		_, err = m.page(ctx, o, "", 1, false)
 		return s, err
 	}
-	if repo.ID <= 0 {
-		return s, fmt.Errorf("missing GitHub repository ID")
-	}
-	s.Repository = repo.ID
-	base := fmt.Sprintf("https://api.github.com/repositories/%d", repo.ID)
+	s.ManifestHash = hash
 	s.Metadata = make(map[int64]releaseMetadata)
 	for _, r := range m.Releases {
-		var release struct {
-			githubRelease
-			Name string
-			Body string
-		}
-		if _, err := githubMetadata(ctx, fmt.Sprintf("%s/releases/%d", base, r.ID), token, &release); err != nil {
-			return s, err
-		}
-		if release.ID != r.ID || release.Tag != r.Tag || release.Draft || release.Prerelease != r.Prerelease || !release.Published.Equal(r.Published) {
-			return s, fmt.Errorf("GitHub release %d changed since preview", r.ID)
-		}
-		commit, err := resolveGitHubTag(ctx, base, r.Tag, token)
+		msg, err := m.page(ctx, o, strconv.FormatInt(r.ID, 10), 1, true)
 		if err != nil {
 			return s, err
 		}
-		s.Metadata[r.ID] = releaseMetadata{release.Name, release.Body, commit}
+		if len(msg.Releases) != 1 {
+			return s, fmt.Errorf("missing release %d in mirror", r.ID)
+		}
+		release, err := parseRelease(msg.Releases[0])
+		if err != nil || release.ID != r.ID || release.Tag != r.Tag || release.Prerelease != r.Prerelease || !release.Published.Equal(r.Published) || !commitOID.MatchString(msg.TargetCommitOid) {
+			return s, fmt.Errorf("GitHub release %d changed since preview", r.ID)
+		}
+		s.Metadata[r.ID] = releaseMetadata{msg.Title, msg.Notes, msg.TargetCommitOid}
 	}
+	s.Repository = m.Repository
 	if m.Latest != 0 {
 		latest, err := o.currentLatest(ctx, m.Destination)
 		if err != nil {
@@ -150,35 +151,4 @@ func (s importSnapshot) source(r selectedRelease) *code.GitHubReleaseSource {
 		src.Selection.Assets = append(src.Selection.Assets, &code.GitHubReleaseSource_Asset{AssetId: strconv.FormatInt(a.ID, 10), Name: a.Name, Size: uint64(a.Size), Sha256: strings.TrimPrefix(a.Digest, "sha256:")})
 	}
 	return src
-}
-
-// Follow annotated tags just as the migration service does. A release's
-// target_commitish can be a moving branch and is not the tag's pinned commit.
-func resolveGitHubTag(ctx context.Context, base, tag, token string) (string, error) {
-	parts := strings.Split(tag, "/")
-	for n, p := range parts {
-		if p == "" || p == "." || p == ".." {
-			return "", fmt.Errorf("invalid tag %q", tag)
-		}
-		parts[n] = url.PathEscape(p)
-	}
-	path := base + "/git/ref/tags/" + strings.Join(parts, "/")
-	for depth := 0; depth <= 8; depth++ {
-		var ref struct{ Object struct{ Type, SHA string } }
-		if _, err := githubMetadata(ctx, path, token, &ref); err != nil {
-			return "", err
-		}
-		if !commitOID.MatchString(ref.Object.SHA) {
-			break
-		}
-		switch ref.Object.Type {
-		case "commit":
-			return ref.Object.SHA, nil
-		case "tag":
-			path = base + "/git/tags/" + ref.Object.SHA
-		default:
-			return "", fmt.Errorf("tag %q does not point to a commit", tag)
-		}
-	}
-	return "", fmt.Errorf("cannot resolve GitHub tag %q", tag)
 }

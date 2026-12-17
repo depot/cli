@@ -7,23 +7,21 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
-	"github.com/depot/cli/pkg/coderepo"
 	"github.com/spf13/cobra"
 )
 
 func (o *options) migrate() *cobra.Command {
 	var s selection
 	cmd := &cobra.Command{
-		Use: "migrate <github-owner/repo>", Args: cobra.ExactArgs(1),
-		Short: "Preview or import GitHub releases",
-		Long: `Preview published GitHub releases without importing them or downloading files.
-Set GH_TOKEN or GITHUB_TOKEN to avoid low anonymous rate limits. Each selected
-release with assets enabled requires at least one additional GitHub request.
-The destination defaults to the Depot repository inferred from Git remotes.
+		Use: "migrate", Args: cobra.NoArgs,
+		Short: "Preview or import releases from a GitHub mirror",
+		Long: `Preview published releases from the GitHub upstream of a ready Depot Code mirror.
+Depot uses the organization's GitHub App to read releases and assets. You must
+be a Depot organization admin. The destination defaults to the repository
+inferred from Git remotes.
 
 Select stable releases by publication date, newest first. GitHub prereleases and
 version tags with prerelease suffixes are excluded by default. The newest selected stable release
@@ -37,20 +35,19 @@ replaying and use a new path to make a different selection.
 
 Use --execute with an existing manifest to import or resume. Keep the adjacent
 .import.json file with the manifest. It freezes source metadata and the previous
-latest selection before any writes. Matching tags must already exist. Private
-sources require linked GitHub access and the organization's GitHub App.
+latest selection before any writes. Matching tags must already exist.
 Depot transfers files directly and sets latest only after the batch succeeds.`,
 		Example: `  # Preview stable releases with assets
-  depot release migrate upstream/cli --repo depot/cli
+  depot release migrate --repo depot/cli
 
   # Save a selection of versioned releases
-  depot release migrate upstream/cli --repo depot/cli --semver --tag-prefix worker/v --manifest releases.json
+  depot release migrate --repo depot/cli --semver --tag-prefix worker/v --manifest releases.json
 
   # Replay the saved selection
-  depot release migrate upstream/cli --repo depot/cli --manifest releases.json
+  depot release migrate --repo depot/cli --manifest releases.json
 
   # Import or resume the saved selection
-  depot release migrate upstream/cli --repo depot/cli --manifest releases.json --execute`,
+  depot release migrate --repo depot/cli --manifest releases.json --execute`,
 	}
 	f := cmd.Flags()
 	execute := f.Bool("execute", false, "Import or resume an existing manifest")
@@ -66,13 +63,6 @@ Depot transfers files directly and sets latest only after the batch succeeds.`,
 	f.Int64SliceVar(&s.skipReleases, "exclude-release", nil, "Exclude a GitHub release ID (repeatable)")
 	f.Int64SliceVar(&s.skipAssets, "exclude-asset", nil, "Exclude a GitHub asset ID (repeatable)")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		source := args[0]
-		if remote, ok := coderepo.ParseRemote(source); ok && remote.GitHub {
-			source = remote.Path
-		}
-		if !regexp.MustCompile(`^[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+$`).MatchString(source) || strings.HasSuffix(source, "/.") || strings.HasSuffix(source, "/..") {
-			return fmt.Errorf("expected a GitHub owner/name or GitHub remote")
-		}
 		if s.limit < 1 {
 			return fmt.Errorf("--limit must be positive")
 		}
@@ -96,7 +86,7 @@ Depot transfers files directly and sets latest only after the batch succeeds.`,
 		if err != nil {
 			return err
 		}
-		m := migration{Version: 1, Source: strings.ToLower(source), Destination: dest}
+		m := migration{Version: 1, Destination: dest}
 		if *manifest != "" {
 			data, err := os.ReadFile(*manifest)
 			if err == nil {
@@ -109,7 +99,7 @@ Depot transfers files directly and sets latest only after the batch succeeds.`,
 				if err := json.Unmarshal(data, &saved); err != nil {
 					return fmt.Errorf("read manifest: %w", err)
 				}
-				if saved.Version != m.Version || saved.Source != m.Source || saved.Destination != dest || saved.Releases == nil {
+				if saved.Version != m.Version || saved.Source == "" || saved.Destination != dest || saved.Releases == nil {
 					return fmt.Errorf("incompatible manifest or repository mismatch")
 				}
 				if *execute {
@@ -124,7 +114,7 @@ Depot transfers files directly and sets latest only after the batch succeeds.`,
 		if *execute {
 			return fmt.Errorf("--execute requires an existing --manifest")
 		}
-		if err := m.selectReleases(cmd.Context(), s); err != nil {
+		if err := m.selectReleases(cmd.Context(), o, s); err != nil {
 			return err
 		}
 		if *keepLatest {
