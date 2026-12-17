@@ -32,15 +32,19 @@ type releaseMetadata struct {
 }
 
 func (o *options) snapshot(ctx context.Context, m migration, path string, data []byte) (importSnapshot, error) {
-	var s importSnapshot
 	hash := fmt.Sprintf("%x", sha256.Sum256(data))
-	saved, err := os.ReadFile(path)
-	if err == nil {
+	load := func() (importSnapshot, error) {
+		var s importSnapshot
+		saved, err := os.ReadFile(path)
+		if err != nil {
+			return s, err
+		}
 		if json.Unmarshal(saved, &s) != nil || s.ManifestHash != hash || s.Repository <= 0 || (m.Latest != 0 && s.Latest == nil) {
 			return s, fmt.Errorf("invalid or mismatched import snapshot %q", path)
 		}
 		return s, nil
 	}
+	s, err := load()
 	if !errors.Is(err, os.ErrNotExist) {
 		return s, err
 	}
@@ -81,7 +85,12 @@ func (o *options) snapshot(ctx context.Context, m migration, path string, data [
 		}
 		s.Latest = &latest
 	}
-	return s, saveSelection(path, s)
+	err = saveSelection(path, s)
+	if errors.Is(err, os.ErrExist) {
+		// Another process published first. Use its frozen inputs, including latest.
+		return load()
+	}
+	return s, err
 }
 
 func (o *options) currentLatest(ctx context.Context, repo string) (string, error) {

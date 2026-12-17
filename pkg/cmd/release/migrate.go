@@ -27,7 +27,9 @@ The destination defaults to the Depot repository inferred from Git remotes.
 
 Select stable releases by publication date, newest first. GitHub prereleases and
 version tags with prerelease suffixes are excluded by default. The newest selected stable release
-is the intended latest. Exclusions apply before the limit.
+is the intended latest, even if Depot already has a newer release. Use
+--keep-latest when saving a backfill to leave the current selection unchanged.
+Exclusions apply before the limit.
 
 Supply a manifest path to freeze the selection locally. An existing manifest
 replays the saved preview without contacting GitHub. Omit selection flags when
@@ -59,6 +61,7 @@ Depot transfers files directly and sets latest only after the batch succeeds.`,
 	f.StringVar(&s.prefix, "tag-prefix", "", "Require tags to start with this prefix")
 	since := f.String("since", "", "Include releases published on or after this UTC date (YYYY-MM-DD)")
 	before := f.String("before", "", "Include releases published before this UTC date (YYYY-MM-DD)")
+	keepLatest := f.Bool("keep-latest", false, "Leave Depot latest unchanged when importing this selection")
 	f.BoolVar(&s.metadataOnly, "metadata-only", false, "Exclude all assets")
 	f.Int64SliceVar(&s.skipReleases, "exclude-release", nil, "Exclude a GitHub release ID (repeatable)")
 	f.Int64SliceVar(&s.skipAssets, "exclude-asset", nil, "Exclude a GitHub asset ID (repeatable)")
@@ -97,7 +100,7 @@ Depot transfers files directly and sets latest only after the batch succeeds.`,
 		if *manifest != "" {
 			data, err := os.ReadFile(*manifest)
 			if err == nil {
-				for _, flag := range []string{"limit", "include-prereleases", "semver", "tag-prefix", "since", "before", "metadata-only", "exclude-release", "exclude-asset"} {
+				for _, flag := range []string{"limit", "include-prereleases", "semver", "tag-prefix", "since", "before", "keep-latest", "metadata-only", "exclude-release", "exclude-asset"} {
 					if f.Changed(flag) {
 						return fmt.Errorf("cannot use --%s with an existing manifest", flag)
 					}
@@ -123,6 +126,9 @@ Depot transfers files directly and sets latest only after the batch succeeds.`,
 		}
 		if err := m.selectReleases(cmd.Context(), s); err != nil {
 			return err
+		}
+		if *keepLatest {
+			m.Latest = 0
 		}
 		if *manifest != "" {
 			if err := m.save(*manifest); err != nil {

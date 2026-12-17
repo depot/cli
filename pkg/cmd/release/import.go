@@ -35,7 +35,10 @@ func (o *options) executeMigration(cmd *cobra.Command, m migration, path string,
 	i := importer{o, api.NewReleaseMigrationClient(), m.Destination}
 	var latest *code.ReleaseImportScope
 	skipped := 0
-	for n, r := range m.Releases {
+	// Preview is newest first. Depot assigns publication time at finalization,
+	// so publish oldest first to preserve the relative order within this batch.
+	for n := range len(m.Releases) {
+		r := m.Releases[len(m.Releases)-1-n]
 		fmt.Fprintf(cmd.ErrOrStderr(), "[%d/%d] Importing %q (%d assets)\n", n+1, len(m.Releases), r.Tag, len(r.Assets))
 		scope, complete, err := i.release(ctx, s.source(r))
 		if err != nil {

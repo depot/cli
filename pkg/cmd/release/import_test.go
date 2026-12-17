@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -27,6 +28,8 @@ type importServer struct {
 	rpc.UnimplementedReleaseServiceHandler
 	t *testing.T
 	sync.Mutex
+	barrier                                    chan struct{}
+	order                                      []string
 	published                                  map[string]bool
 	attached                                   map[string]*code.ReleaseAsset
 	transfers                                  map[string]int
@@ -37,7 +40,19 @@ type importServer struct {
 }
 
 func (s *importServer) ListReleases(_ context.Context, req *connect.Request[code.ListReleasesRequest]) (*connect.Response[code.ListReleasesResponse], error) {
+	s.Lock()
 	s.reads++
+	if s.barrier != nil && s.reads == 2 {
+		close(s.barrier)
+	}
+	s.Unlock()
+	if s.barrier != nil {
+		select {
+		case <-s.barrier:
+		case <-time.After(5 * time.Second):
+			s.t.Error("expected concurrent snapshot creation")
+		}
+	}
 	return connect.NewResponse(&code.ListReleasesResponse{Releases: []*code.Release{{RepositoryId: req.Msg.RepositoryId, Id: "previous", Latest: true}}}), nil
 }
 
@@ -111,6 +126,7 @@ func (s *importServer) FinalizeReleaseImport(_ context.Context, req *connect.Req
 	if req.Msg.Scope.ScopeToken != "scope-secret" {
 		s.t.Error("premature or unscoped finalize")
 	}
+	s.order = append(s.order, id)
 	s.published[id] = true
 	return connect.NewResponse(&code.FinalizeReleaseImportResponse{Release: releaseFor(id, false)}), nil
 }
@@ -145,11 +161,14 @@ func importFixture(t *testing.T, n, files int) (*importServer, string) {
 				t.Error("wrong GitHub credentials or method")
 			}
 			switch {
+			case r.URL.Path == "/repos/upstream/tool/releases":
+				fmt.Fprint(w, `[{"id":1,"tag_name":"v1","published_at":"2026-01-25T00:00:00Z"}]`)
 			case r.URL.Path == "/repos/upstream/tool":
 				fmt.Fprint(w, `{"id":99}`)
 			case strings.HasPrefix(r.URL.Path, "/repositories/99/releases/"):
 				id := strings.TrimPrefix(r.URL.Path, "/repositories/99/releases/")
-				fmt.Fprintf(w, `{"id":%s,"name":"title","body":"notes","tag_name":"v%s","published_at":"2026-01-01T00:00:00Z","prerelease":%t}`, id, id, id == "25")
+				n, _ := strconv.Atoi(id)
+				fmt.Fprintf(w, `{"id":%s,"name":"title","body":"notes","tag_name":"v%s","published_at":"2026-01-%02dT00:00:00Z","prerelease":%t}`, id, id, 26-n, id == "25")
 			case strings.HasPrefix(r.URL.Path, "/repositories/99/git/ref/tags/"):
 				fmt.Fprintf(w, `{"object":{"type":"commit","sha":"%s"}}`, oid)
 			default:
@@ -174,8 +193,8 @@ func importFixture(t *testing.T, n, files int) (*importServer, string) {
 	})
 	m := migration{Version: 1, Source: "upstream/tool", Destination: "repo", Latest: 1}
 	for j := 1; j <= n; j++ {
-		r := selectedRelease{githubRelease: githubRelease{ID: int64(j), Tag: fmt.Sprintf("v%d", j), Published: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), Prerelease: j == 25}, Assets: []githubAsset{}}
-		if j == n {
+		r := selectedRelease{githubRelease: githubRelease{ID: int64(j), Tag: fmt.Sprintf("v%d", j), Published: time.Date(2026, 1, 26-j, 0, 0, 0, 0, time.UTC), Prerelease: j == 25}, Assets: []githubAsset{}}
+		if j == 1 {
 			for k := 1; k <= files; k++ {
 				r.Assets = append(r.Assets, githubAsset{ID: int64(k), Name: fmt.Sprintf("file%d", k), Size: 42, State: "uploaded", Digest: "sha256:" + strings.Repeat("a", 64)})
 			}
@@ -204,13 +223,18 @@ func TestMigrateResume(t *testing.T) {
 	before, _ := os.ReadFile(path)
 	s.lose = true
 	out, err := executeImport(t.Context(), path)
-	if err == nil || !strings.Contains(err.Error(), "24 of 25") || strings.Contains(out+err.Error(), "secret") || s.finals != 24 || s.latest != 0 || len(s.attached) == 0 || len(s.attached) >= 17 {
+	if err == nil || !strings.Contains(err.Error(), "24 of 25") || !strings.Contains(out, `[25/25] Importing "v1"`) || strings.Contains(out+err.Error(), "secret") || s.finals != 24 || s.latest != 0 || len(s.attached) == 0 || len(s.attached) >= 17 {
 		t.Fatal(out, err)
 	}
 	snapshot, _ := os.ReadFile(path + ".import.json")
 	out, err = executeImport(t.Context(), path)
 	if err != nil || s.finds != 50 || s.finals != 25 || s.latest != 1 || s.reads != 1 || s.peak != 5 || len(s.attached) != 17 || !strings.Contains(out, `"skipped": 24`) {
 		t.Fatal(out, err, s.peak)
+	}
+	for n, id := range s.order {
+		if id != fmt.Sprint(25-n) {
+			t.Fatalf("incorrect publication order %v", s.order)
+		}
 	}
 	for id, count := range s.transfers {
 		if count != 1 {
@@ -231,6 +255,7 @@ func TestMigrateStops(t *testing.T) {
 		code connect.Code
 		want string
 	}{
+		{"competing", connect.CodeAborted, "concurrent"},
 		{"unsupported", connect.CodeUnimplemented, "does not support"}, {"tag", connect.CodeAlreadyExists, "conflict"}, {"edited", connect.CodeFailedPrecondition, "conflict"}, {"corrupt", 0, "verification"}, {"cancel", 0, "canceled"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -259,12 +284,8 @@ func TestMigrateMetadataOnly(t *testing.T) {
 
 func TestMigrateConcurrent(t *testing.T) {
 	s, path := importFixture(t, 1, 1)
-	// Freeze a shared snapshot, then race two independent processes' RPC sequences.
-	s.failure = connect.CodeAborted
-	if _, err := executeImport(t.Context(), path); err == nil {
-		t.Fatal("expected competing import")
-	}
-	s.failure = 0
+	// Both runs must observe a missing snapshot before either can publish.
+	s.barrier = make(chan struct{})
 	var wg sync.WaitGroup
 	for range 2 {
 		wg.Go(func() {
@@ -304,5 +325,22 @@ func TestMigrateDeployed(t *testing.T) {
 		if json.Unmarshal([]byte(out), &result) != nil || result.Imported+result.Skipped != len(m.Releases) || (attempt == 1 && result.Skipped != len(m.Releases)) {
 			t.Fatalf("unexpected result %s", out)
 		}
+	}
+}
+
+func TestMigrateKeepLatest(t *testing.T) {
+	s, _ := importFixture(t, 1, 0)
+	path := filepath.Join(t.TempDir(), "backfill")
+	out, err := run("migrate", "upstream/tool", "--manifest", path, "--metadata-only", "--keep-latest")
+	if err != nil || !strings.Contains(out, "Intended latest: none") {
+		t.Fatal(out, err)
+	}
+	for range 2 {
+		if out, err := executeImport(t.Context(), path); err != nil {
+			t.Fatal(out, err)
+		}
+	}
+	if s.finals != 1 || s.reads != 0 || s.latest != 0 {
+		t.Fatal("backfill should publish once without reading or changing latest")
 	}
 }
