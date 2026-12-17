@@ -96,7 +96,8 @@ func TestAssetSharing(t *testing.T) {
 					}
 					if tc.status != 0 {
 						w.WriteHeader(tc.status)
-						fmt.Fprint(w, `{"code":"failed_precondition","message":"refused"}`)
+						code := map[int]string{403: "permission_denied", 412: "failed_precondition", 501: "unimplemented"}[tc.status]
+						fmt.Fprintf(w, `{"code":%q,"message":"refused"}`, code)
 						return
 					}
 					w.Write(response)
