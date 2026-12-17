@@ -28,7 +28,8 @@ func TestMigratePreview(t *testing.T) {
 	t.Cleanup(func() { http.DefaultTransport = original })
 	dest := "repo-id"
 	server := &previewServer{upstreamID: "99"}
-	_, handler := rpc.NewReleaseMigrationServiceHandler(server)
+	mux := http.NewServeMux()
+	mux.Handle(rpc.NewReleaseMigrationServiceHandler(server))
 	http.DefaultTransport = fixtureTransport(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Host != "depot.test" || r.Header.Get("Authorization") != "Bearer depot-secret" {
 			return nil, fmt.Errorf("unexpected request %s", r.URL)
@@ -37,7 +38,7 @@ func TestMigratePreview(t *testing.T) {
 		if r.URL.Path == "/api/v3/repos/team/service" {
 			fmt.Fprintf(w, `{"node_id":%q}`, dest)
 		} else {
-			handler.ServeHTTP(w, r)
+			mux.ServeHTTP(w, r)
 		}
 		return w.Result(), nil
 	})
@@ -137,6 +138,16 @@ func (s *previewServer) PreviewReleaseImport(_ context.Context, req *connect.Req
 	msg := &code.PreviewReleaseImportResponse{Upstream: "upstream/tool", GithubRepositoryId: s.upstreamID, HasMore: r.Page == 1}
 	if r.RepositoryId != "repo-id" || r.Page < 1 || r.Page > 2 {
 		return nil, fmt.Errorf("unexpected page")
+	}
+	if r.MetadataOnly {
+		if r.ReleaseId != "6" || fmt.Sprint(r.AssetIds) != "[61]" {
+			return nil, fmt.Errorf("wrong selection")
+		}
+		msg.Fingerprint = "verified-6"
+		msg.TargetCommitOid = oid
+		msg.Releases = []*code.PreviewReleaseImportResponse_PublishedRelease{{Id: "6", TagName: "v1.0.0", PublishedAt: "2026-01-01T00:00:00Z"}}
+		r.Page = 2
+		msg.HasMore = false
 	}
 	if r.ReleaseId == "6" {
 		if r.Page == 1 || s.repeatAsset {
