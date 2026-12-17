@@ -22,6 +22,7 @@ import (
 type options struct {
 	repo, org, token, output string
 	byNumber                 bool
+	repoID                   string
 	base, resource           string
 }
 
@@ -41,7 +42,7 @@ func NewCmdRelease() *cobra.Command {
 	f.StringVar(&o.org, "org", "", "Organization ID (required when user is a member of multiple organizations)")
 	f.StringVar(&o.token, "token", "", "Depot API token")
 	f.StringVarP(&o.output, "output", "o", "", "Output format (json)")
-	cmd.AddCommand(o.change(true), o.list(), o.generateNotes())
+	cmd.AddCommand(o.change(true), o.list(), o.generateNotes(), o.assets())
 	for _, sub := range []*cobra.Command{o.change(false), o.upload(), o.view(), o.remove()} {
 		sub.Flags().BoolVar(&o.byNumber, "number", false, "Interpret the release argument as a number instead of a tag")
 		cmd.AddCommand(sub)
@@ -96,7 +97,7 @@ func (o *options) generateNotes() *cobra.Command {
 
 func (o *options) change(create bool) *cobra.Command {
 	var tags notesRange
-	var generate bool
+	var generate, share bool
 	cmd := &cobra.Command{
 		Use: "edit <tag>", Short: "Edit or publish a release", Args: cobra.ExactArgs(1),
 		Long: "Only supplied fields change. Publish a draft with --draft=false. To promote a prerelease, clear the prerelease flag in the same request.",
@@ -108,6 +109,7 @@ func (o *options) change(create bool) *cobra.Command {
 	}
 	if create {
 		tags.flags(cmd)
+		cmd.Flags().BoolVar(&share, "share-assets", false, "Publicly share matching assets on this draft or prerelease")
 		cmd.Flags().BoolVar(&generate, "generate-notes", false, "Append generated notes after any supplied notes")
 		cmd.Use = "create <tag>"
 		cmd.Short = "Create a release"
@@ -116,7 +118,10 @@ func (o *options) change(create bool) *cobra.Command {
   depot release create v1.0 --draft --generate-notes
 
   # Publish and mark a release latest
-  depot release create v1.1 --repo depot/cli --latest`
+  depot release create v1.1 --repo depot/cli --latest
+
+  # Create a draft in CI and publicly share matching files, including future uploads
+  depot release create v1.2 --repo depot/cli --draft --share-assets -o json`
 	}
 	f := cmd.Flags()
 	title := f.String("title", "", "Release title")
@@ -159,6 +164,12 @@ func (o *options) change(create bool) *cobra.Command {
 		}
 		if f.Changed("latest") {
 			fields["make_latest"] = *latest
+		}
+		if share {
+			if !*draft && !*pre {
+				return fmt.Errorf("--share-assets requires --draft or --prerelease")
+			}
+			return o.createShared(cmd, sharedRelease{TagName: args[0], Title: *title, Notes: *notes, Target: *target, Draft: *draft, Prerelease: *pre}, generate, tags)
 		}
 		if len(fields) == 0 {
 			return fmt.Errorf("specify at least one field to edit")
@@ -226,7 +237,11 @@ func (o *options) view() *cobra.Command {
 			} else if o.byNumber {
 				return fmt.Errorf("--number requires a release number")
 			}
-			return o.request(cmd, "GET", "/"+id, nil, 0)
+			tag := ""
+			if len(args) > 0 && !o.byNumber {
+				tag = args[0]
+			}
+			return o.viewDetail(cmd, id, tag)
 		}}
 }
 
@@ -357,6 +372,7 @@ func (o *options) prepare(cmd *cobra.Command) error {
 		if err != nil {
 			return fmt.Errorf("cannot infer repository from Git remotes, pass --repo owner/name: %w", err)
 		}
+		o.repoID = repo.Id
 		o.org = repo.OrgId
 		o.repo = repo.CanonicalName
 		if !strings.Contains(o.repo, "/") {
@@ -397,11 +413,19 @@ func (o *options) do(cmd *cobra.Command, method, path string, body io.Reader, si
 			body = http.NoBody
 		}
 	}
-	req, err := http.NewRequestWithContext(cmd.Context(), method, o.base+prefix+o.resource+path, body)
+	return o.send(cmd, method, prefix+o.resource+path, content, body, size)
+}
+
+func (o *options) send(cmd *cobra.Command, method, path, content string, body io.Reader, size int64) (json.RawMessage, error) {
+	req, err := http.NewRequestWithContext(cmd.Context(), method, o.base+path, body)
 	if err != nil {
 		return nil, err
 	}
 	req.ContentLength = size
+	rpc := strings.HasPrefix(path, releaseService)
+	if rpc {
+		req.Header.Set("Connect-Protocol-Version", "1")
+	}
 	req.Header.Set("Authorization", "Bearer "+o.token)
 	if o.org != "" {
 		req.Header.Set("X-Depot-Org", o.org)
@@ -415,8 +439,14 @@ func (o *options) do(cmd *cobra.Command, method, path string, body io.Reader, si
 	}
 	defer res.Body.Close()
 	if res.StatusCode/100 != 2 {
-		var problem struct{ Message string }
+		var problem struct{ Code, Message string }
+		if rpc && (res.StatusCode == 404 || res.StatusCode == 501) {
+			return nil, errUnsupported
+		}
 		if json.NewDecoder(io.LimitReader(res.Body, 65536)).Decode(&problem) == nil && problem.Message != "" {
+			if rpc && problem.Code == "failed_precondition" {
+				return nil, fmt.Errorf("%s: %s (check release view before retrying)", problem.Code, problem.Message)
+			}
 			return nil, fmt.Errorf("%s: %s", res.Status, problem.Message)
 		}
 		return nil, fmt.Errorf("%s", res.Status)
