@@ -82,10 +82,7 @@ func (s selection) matches(r githubRelease) bool {
 }
 
 func (m *migration) selectReleases(ctx context.Context, s selection) error {
-	token := os.Getenv("GH_TOKEN")
-	if token == "" {
-		token = os.Getenv("GITHUB_TOKEN")
-	}
+	token := githubToken()
 	path := "https://api.github.com/repos/" + m.Source + "/releases"
 	releases, err := githubPages[githubRelease](ctx, path, token)
 	if err != nil {
@@ -122,52 +119,67 @@ func (m *migration) selectReleases(ctx context.Context, s selection) error {
 
 // Construct each URL locally so pagination cannot forward the token elsewhere.
 func githubPages[T interface{ sourceID() int64 }](ctx context.Context, path, token string) ([]T, error) {
-	client := http.Client{Timeout: 30 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 5 || req.URL.Scheme != "https" || req.URL.Host != "api.github.com" || req.URL.User != nil {
-			return http.ErrUseLastResponse
-		}
-		return nil
-	}}
 	var items []T
 	seen := map[int64]bool{}
 	for page := 1; ; page++ {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s?per_page=100&page=%d", path, page), nil)
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("Accept", "application/vnd.github+json")
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
-		resp, err := client.Do(req)
-		if err != nil {
-			return nil, err
-		}
-		if resp.StatusCode != http.StatusOK {
-			resp.Body.Close()
-			if resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode == http.StatusForbidden && (resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != "")) {
-				return nil, fmt.Errorf("GitHub rate limit reached; retry later or set GH_TOKEN for authenticated requests")
-			}
-			return nil, fmt.Errorf("GitHub metadata request for %s page %d returned HTTP %d; check repository access and GH_TOKEN", req.URL.Path, page, resp.StatusCode)
-		}
 		var batch []T
-		err = json.NewDecoder(resp.Body).Decode(&batch)
-		resp.Body.Close()
+		header, err := githubMetadata(ctx, fmt.Sprintf("%s?per_page=100&page=%d", path, page), token, &batch)
 		if err != nil {
-			return nil, fmt.Errorf("decode GitHub metadata: %w", err)
+			return nil, err
 		}
 		for _, item := range batch {
 			id := item.sourceID()
 			if id <= 0 || seen[id] {
-				return nil, fmt.Errorf("invalid or duplicate GitHub ID %d on %s; retry the preview", id, req.URL.Path)
+				return nil, fmt.Errorf("invalid or duplicate GitHub ID %d on %s; retry the preview", id, path)
 			}
 			seen[id] = true
 			items = append(items, item)
 		}
-		if !strings.Contains(resp.Header.Get("Link"), `rel="next"`) {
+		if !strings.Contains(header.Get("Link"), `rel="next"`) {
 			return items, nil
 		}
 	}
 }
 func (r githubRelease) sourceID() int64 { return r.ID }
 func (a githubAsset) sourceID() int64   { return a.ID }
+
+func githubToken() string {
+	if token := os.Getenv("GH_TOKEN"); token != "" {
+		return token
+	}
+	return os.Getenv("GITHUB_TOKEN")
+}
+func githubMetadata(ctx context.Context, path, token string, out any) (http.Header, error) {
+	client := http.Client{Timeout: 30 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 5 || req.URL.Scheme != "https" || req.URL.Host != "api.github.com" || req.URL.User != nil {
+			return http.ErrUseLastResponse
+		}
+		return nil
+	}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		if resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode == http.StatusForbidden && (resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != "")) {
+			return nil, fmt.Errorf("GitHub rate limit reached; retry later or set GH_TOKEN for authenticated requests")
+		}
+		return nil, fmt.Errorf("GitHub metadata request for %s returned HTTP %d; check repository access and GH_TOKEN", req.URL.Path, resp.StatusCode)
+	}
+
+	err = json.NewDecoder(resp.Body).Decode(out)
+	resp.Body.Close()
+	if err != nil {
+		return nil, fmt.Errorf("decode GitHub metadata: %w", err)
+	}
+	return resp.Header, nil
+}

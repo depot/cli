@@ -1,0 +1,308 @@
+package release
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+	code "github.com/depot/cli/pkg/proto/depot/code/v1beta2"
+	rpc "github.com/depot/cli/pkg/proto/depot/code/v1beta2/codev1beta2connect"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+const oid = "0123456789012345678901234567890123456789"
+
+type importServer struct {
+	rpc.UnimplementedReleaseServiceHandler
+	t *testing.T
+	sync.Mutex
+	published                                  map[string]bool
+	attached                                   map[string]*code.ReleaseAsset
+	transfers                                  map[string]int
+	finds, finals, latest, active, peak, reads int
+	failure                                    connect.Code
+	lose, corrupt                              bool
+	cancel                                     context.CancelFunc
+}
+
+func (s *importServer) ListReleases(_ context.Context, req *connect.Request[code.ListReleasesRequest]) (*connect.Response[code.ListReleasesResponse], error) {
+	s.reads++
+	return connect.NewResponse(&code.ListReleasesResponse{Releases: []*code.Release{{RepositoryId: req.Msg.RepositoryId, Id: "previous", Latest: true}}}), nil
+}
+
+func releaseFor(id string, draft bool) *code.Release {
+	r := &code.Release{Id: "dest-" + id, RepositoryId: "repo", TagName: "v" + id, TargetCommitOid: oid, GithubSourceReleaseId: &id, Draft: draft, Prerelease: id == "25"}
+	if !draft {
+		r.PublishedAt = timestamppb.Now()
+	}
+	return r
+}
+
+func (s *importServer) FindOrCreateReleaseDraft(_ context.Context, req *connect.Request[code.FindOrCreateReleaseDraftRequest]) (*connect.Response[code.FindOrCreateReleaseDraftResponse], error) {
+	s.Lock()
+	defer s.Unlock()
+	s.finds++
+	if s.failure != 0 {
+		return nil, connect.NewError(s.failure, errors.New("secret"))
+	}
+	src := req.Msg.Source
+	if src.RepositoryId != "99" || src.Notes != "notes" || src.Title != "title" || src.Selection == nil || src.TargetCommitOid != oid || src.Prerelease != (src.ReleaseId == "25") {
+		s.t.Error("bad source")
+	}
+	r := releaseFor(src.ReleaseId, !s.published[src.ReleaseId])
+	res := &code.FindOrCreateReleaseDraftResponse{Release: r, Scope: &code.ReleaseImportScope{RepositoryId: req.Msg.RepositoryId, ReleaseId: r.Id, ScopeToken: "scope-secret"}}
+	for _, a := range src.Selection.Assets {
+		if file := s.attached[a.AssetId]; file != nil {
+			res.Assets = append(res.Assets, file)
+		}
+	}
+	return connect.NewResponse(res), nil
+}
+
+func (s *importServer) ImportReleaseAsset(_ context.Context, req *connect.Request[code.ImportReleaseAssetRequest]) (*connect.Response[code.ImportReleaseAssetResponse], error) {
+	s.Lock()
+	s.active++
+	s.peak = max(s.peak, s.active)
+	s.Unlock()
+	time.Sleep(10 * time.Millisecond)
+	s.Lock()
+	defer s.Unlock()
+	s.active--
+	id := req.Msg.GithubSourceAssetId
+	s.transfers[id]++
+	if req.Msg.Scope.ScopeToken != "scope-secret" {
+		s.t.Error("missing scope")
+	}
+	a := s.attached[id]
+	if a == nil {
+		a = &code.ReleaseAsset{Id: "file-" + id, ReleaseId: req.Msg.Scope.ReleaseId, GithubSourceAssetId: &id, Name: "file" + id, Size: 42, Sha256: strings.Repeat("a", 64), UploadedAt: timestamppb.Now()}
+		s.attached[id] = a
+	}
+	if s.lose {
+		s.lose = false
+		return nil, connect.NewError(connect.CodeUnavailable, errors.New("lost secret"))
+	}
+	if s.cancel != nil {
+		s.cancel()
+	}
+	if s.corrupt {
+		a = proto.Clone(a).(*code.ReleaseAsset)
+		a.Sha256 = "wrong"
+	}
+	return connect.NewResponse(&code.ImportReleaseAssetResponse{Asset: a}), nil
+}
+
+func (s *importServer) FinalizeReleaseImport(_ context.Context, req *connect.Request[code.FinalizeReleaseImportRequest]) (*connect.Response[code.FinalizeReleaseImportResponse], error) {
+	s.Lock()
+	defer s.Unlock()
+	s.finals++
+	id := strings.TrimPrefix(req.Msg.Scope.ReleaseId, "dest-")
+	if req.Msg.Scope.ScopeToken != "scope-secret" {
+		s.t.Error("premature or unscoped finalize")
+	}
+	s.published[id] = true
+	return connect.NewResponse(&code.FinalizeReleaseImportResponse{Release: releaseFor(id, false)}), nil
+}
+func (s *importServer) SetImportedReleaseLatest(_ context.Context, req *connect.Request[code.SetImportedReleaseLatestRequest]) (*connect.Response[code.SetImportedReleaseLatestResponse], error) {
+	s.Lock()
+	defer s.Unlock()
+	s.latest++
+	if req.Msg.GetExpectedLatestReleaseId() != "previous" || req.Msg.Scope.ReleaseId != "dest-1" || !s.published["1"] {
+		s.t.Error("bad latest precondition")
+	}
+	r := releaseFor("1", false)
+	r.Latest = true
+	return connect.NewResponse(&code.SetImportedReleaseLatestResponse{Release: r}), nil
+}
+
+func importFixture(t *testing.T, n, files int) (*importServer, string) {
+	t.Helper()
+	t.Setenv("DEPOT_API_URL", "https://depot.test")
+	t.Setenv("DEPOT_TOKEN", "depot-secret")
+	t.Setenv("GH_TOKEN", "github-secret")
+	s := &importServer{t: t, published: map[string]bool{}, attached: map[string]*code.ReleaseAsset{}, transfers: map[string]int{}}
+	mux := http.NewServeMux()
+	mux.Handle(rpc.NewReleaseMigrationServiceHandler(s))
+	mux.Handle(rpc.NewReleaseServiceHandler(s))
+	original := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = original })
+	http.DefaultTransport = fixtureTransport(func(r *http.Request) (*http.Response, error) {
+		w := httptest.NewRecorder()
+		switch r.URL.Host {
+		case "api.github.com":
+			if r.Header.Get("Authorization") != "Bearer github-secret" || r.Method != "GET" {
+				t.Error("wrong GitHub credentials or method")
+			}
+			switch {
+			case r.URL.Path == "/repos/upstream/tool":
+				fmt.Fprint(w, `{"id":99}`)
+			case strings.HasPrefix(r.URL.Path, "/repositories/99/releases/"):
+				id := strings.TrimPrefix(r.URL.Path, "/repositories/99/releases/")
+				fmt.Fprintf(w, `{"id":%s,"name":"title","body":"notes","tag_name":"v%s","published_at":"2026-01-01T00:00:00Z","prerelease":%t}`, id, id, id == "25")
+			case strings.HasPrefix(r.URL.Path, "/repositories/99/git/ref/tags/"):
+				fmt.Fprintf(w, `{"object":{"type":"commit","sha":"%s"}}`, oid)
+			default:
+				t.Errorf("unexpected GitHub request %s", r.URL)
+			}
+		case "depot.test":
+			if r.Header.Get("Authorization") != "Bearer depot-secret" {
+				t.Error("wrong Depot credentials")
+			}
+			if r.URL.Path == "/api/v3/repos/team/service" && r.Method == "GET" {
+				fmt.Fprint(w, `{"node_id":"repo"}`)
+			} else {
+				if r.Header.Get("X-Depot-Org") != "org" || (!strings.Contains(r.URL.Path, ".ReleaseMigrationService/") && r.URL.Path != rpc.ReleaseServiceListReleasesProcedure) {
+					t.Errorf("unexpected RPC %s", r.URL)
+				}
+				mux.ServeHTTP(w, r)
+			}
+		default:
+			t.Error("unexpected host")
+		}
+		return w.Result(), nil
+	})
+	m := migration{Version: 1, Source: "upstream/tool", Destination: "repo", Latest: 1}
+	for j := 1; j <= n; j++ {
+		r := selectedRelease{githubRelease: githubRelease{ID: int64(j), Tag: fmt.Sprintf("v%d", j), Published: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), Prerelease: j == 25}, Assets: []githubAsset{}}
+		if j == n {
+			for k := 1; k <= files; k++ {
+				r.Assets = append(r.Assets, githubAsset{ID: int64(k), Name: fmt.Sprintf("file%d", k), Size: 42, State: "uploaded", Digest: "sha256:" + strings.Repeat("a", 64)})
+			}
+		}
+		m.Releases = append(m.Releases, r)
+	}
+	path := filepath.Join(t.TempDir(), "manifest")
+	if err := m.save(path); err != nil {
+		t.Fatal(err)
+	}
+	return s, path
+}
+
+func executeImport(ctx context.Context, path string) (string, error) {
+	cmd := NewCmdRelease()
+	cmd.SetArgs([]string{"migrate", "upstream/tool", "--repo", "team/service", "--org", "org", "--manifest", path, "--execute", "-o", "json"})
+	var out strings.Builder
+	cmd.SetOut(&out)
+	cmd.SetErr(&out)
+	err := cmd.ExecuteContext(ctx)
+	return out.String(), err
+}
+
+func TestMigrateResume(t *testing.T) {
+	s, path := importFixture(t, 25, 17)
+	before, _ := os.ReadFile(path)
+	s.lose = true
+	out, err := executeImport(t.Context(), path)
+	if err == nil || !strings.Contains(err.Error(), "24 of 25") || strings.Contains(out+err.Error(), "secret") || s.finals != 24 || s.latest != 0 || len(s.attached) == 0 || len(s.attached) >= 17 {
+		t.Fatal(out, err)
+	}
+	snapshot, _ := os.ReadFile(path + ".import.json")
+	out, err = executeImport(t.Context(), path)
+	if err != nil || s.finds != 50 || s.finals != 25 || s.latest != 1 || s.reads != 1 || s.peak != 5 || len(s.attached) != 17 || !strings.Contains(out, `"skipped": 24`) {
+		t.Fatal(out, err, s.peak)
+	}
+	for id, count := range s.transfers {
+		if count != 1 {
+			t.Errorf("asset %s transferred %d times", id, count)
+		}
+	}
+	for file, want := range map[string][]byte{path: before, path + ".import.json": snapshot} {
+		data, err := os.ReadFile(file)
+		if err != nil || string(data) != string(want) || strings.Contains(string(data)+out, "secret") {
+			t.Fatal("changed snapshot or exposed credentials")
+		}
+	}
+}
+
+func TestMigrateStops(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		code connect.Code
+		want string
+	}{
+		{"unsupported", connect.CodeUnimplemented, "does not support"}, {"tag", connect.CodeAlreadyExists, "conflict"}, {"edited", connect.CodeFailedPrecondition, "conflict"}, {"corrupt", 0, "verification"}, {"cancel", 0, "canceled"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, path := importFixture(t, 1, 1)
+			s.failure = tc.code
+			s.corrupt = tc.name == "corrupt"
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.name == "cancel" {
+				s.cancel = cancel
+			}
+			out, err := executeImport(ctx, path)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(out, "secret") || s.latest != 0 || s.finals != 0 {
+				t.Fatal(out, err)
+			}
+		})
+	}
+}
+
+func TestMigrateMetadataOnly(t *testing.T) {
+	s, path := importFixture(t, 1, 0)
+	if out, err := executeImport(t.Context(), path); err != nil || len(s.transfers) != 0 || s.finals != 1 || s.latest != 1 {
+		t.Fatal(out, err)
+	}
+}
+
+func TestMigrateConcurrent(t *testing.T) {
+	s, path := importFixture(t, 1, 1)
+	// Freeze a shared snapshot, then race two independent processes' RPC sequences.
+	s.failure = connect.CodeAborted
+	if _, err := executeImport(t.Context(), path); err == nil {
+		t.Fatal("expected competing import")
+	}
+	s.failure = 0
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Go(func() {
+			if out, err := executeImport(t.Context(), path); err != nil {
+				t.Error(out, err)
+			}
+		})
+	}
+	wg.Wait()
+	if len(s.attached) != 1 || len(s.published) != 1 || !s.published["1"] || s.latest != 2 {
+		t.Fatal("imports did not converge")
+	}
+}
+
+// Opt in only with a reviewed selection for a disposable destination. This
+// publishes real releases and can change that repository's latest pointer.
+func TestMigrateDeployed(t *testing.T) {
+	path := os.Getenv("DEPOT_RELEASE_IMPORT_E2E_MANIFEST")
+	repo := os.Getenv("DEPOT_RELEASE_IMPORT_E2E_REPO")
+	if path == "" || repo == "" || os.Getenv("DEPOT_API_URL") == "" {
+		t.Skip("requires explicit import manifest, destination and API endpoint")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m migration
+	if json.Unmarshal(data, &m) != nil || len(m.Releases) == 0 {
+		t.Fatal("expected a nonempty manifest")
+	}
+	for attempt := range 2 {
+		out, err := execute("migrate", m.Source, "--repo", repo, "--manifest", path, "--execute", "-o", "json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var result struct{ Imported, Skipped int }
+		if json.Unmarshal([]byte(out), &result) != nil || result.Imported+result.Skipped != len(m.Releases) || (attempt == 1 && result.Skipped != len(m.Releases)) {
+			t.Fatalf("unexpected result %s", out)
+		}
+	}
+}
