@@ -19,7 +19,7 @@ func (o *options) migrate() *cobra.Command {
 	var s selection
 	cmd := &cobra.Command{
 		Use: "migrate <github-owner/repo>", Args: cobra.ExactArgs(1),
-		Short: "Preview a GitHub release migration",
+		Short: "Preview or import GitHub releases",
 		Long: `Preview published GitHub releases without importing them or downloading files.
 Set GH_TOKEN or GITHUB_TOKEN to avoid low anonymous rate limits. Each selected
 release with assets enabled requires at least one additional GitHub request.
@@ -27,11 +27,19 @@ The destination defaults to the Depot repository inferred from Git remotes.
 
 Select stable releases by publication date, newest first. GitHub prereleases and
 version tags with prerelease suffixes are excluded by default. The newest selected stable release
-is the intended latest. Exclusions apply before the limit.
+is the intended latest, even if Depot already has a newer release. Use
+--keep-latest when saving a backfill to leave the current selection unchanged.
+Exclusions apply before the limit.
 
 Supply a manifest path to freeze the selection locally. An existing manifest
 replays the saved preview without contacting GitHub. Omit selection flags when
-replaying and use a new path to make a different selection.`,
+replaying and use a new path to make a different selection.
+
+Use --execute with an existing manifest to import or resume. Keep the adjacent
+.import.json file with the manifest. It freezes source metadata and the previous
+latest selection before any writes. Matching tags must already exist. Private
+sources require linked GitHub access and the organization's GitHub App.
+Depot transfers files directly and sets latest only after the batch succeeds.`,
 		Example: `  # Preview stable releases with assets
   depot release migrate upstream/cli --repo depot/cli
 
@@ -39,9 +47,13 @@ replaying and use a new path to make a different selection.`,
   depot release migrate upstream/cli --repo depot/cli --semver --tag-prefix worker/v --manifest releases.json
 
   # Replay the saved selection
-  depot release migrate upstream/cli --repo depot/cli --manifest releases.json`,
+  depot release migrate upstream/cli --repo depot/cli --manifest releases.json
+
+  # Import or resume the saved selection
+  depot release migrate upstream/cli --repo depot/cli --manifest releases.json --execute`,
 	}
 	f := cmd.Flags()
+	execute := f.Bool("execute", false, "Import or resume an existing manifest")
 	manifest := f.String("manifest", "", "Save or reuse a local selection file")
 	f.IntVar(&s.limit, "limit", 50, "Maximum number of releases")
 	f.BoolVar(&s.includePre, "include-prereleases", false, "Include prereleases")
@@ -49,6 +61,7 @@ replaying and use a new path to make a different selection.`,
 	f.StringVar(&s.prefix, "tag-prefix", "", "Require tags to start with this prefix")
 	since := f.String("since", "", "Include releases published on or after this UTC date (YYYY-MM-DD)")
 	before := f.String("before", "", "Include releases published before this UTC date (YYYY-MM-DD)")
+	keepLatest := f.Bool("keep-latest", false, "Leave Depot latest unchanged when importing this selection")
 	f.BoolVar(&s.metadataOnly, "metadata-only", false, "Exclude all assets")
 	f.Int64SliceVar(&s.skipReleases, "exclude-release", nil, "Exclude a GitHub release ID (repeatable)")
 	f.Int64SliceVar(&s.skipAssets, "exclude-asset", nil, "Exclude a GitHub asset ID (repeatable)")
@@ -87,7 +100,7 @@ replaying and use a new path to make a different selection.`,
 		if *manifest != "" {
 			data, err := os.ReadFile(*manifest)
 			if err == nil {
-				for _, flag := range []string{"limit", "include-prereleases", "semver", "tag-prefix", "since", "before", "metadata-only", "exclude-release", "exclude-asset"} {
+				for _, flag := range []string{"limit", "include-prereleases", "semver", "tag-prefix", "since", "before", "keep-latest", "metadata-only", "exclude-release", "exclude-asset"} {
 					if f.Changed(flag) {
 						return fmt.Errorf("cannot use --%s with an existing manifest", flag)
 					}
@@ -99,14 +112,23 @@ replaying and use a new path to make a different selection.`,
 				if saved.Version != m.Version || saved.Source != m.Source || saved.Destination != dest || saved.Releases == nil {
 					return fmt.Errorf("incompatible manifest or repository mismatch")
 				}
+				if *execute {
+					return o.executeMigration(cmd, saved, *manifest, data)
+				}
 				return saved.preview(cmd, o.output)
 			}
 			if !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
 		}
+		if *execute {
+			return fmt.Errorf("--execute requires an existing --manifest")
+		}
 		if err := m.selectReleases(cmd.Context(), s); err != nil {
 			return err
+		}
+		if *keepLatest {
+			m.Latest = 0
 		}
 		if *manifest != "" {
 			if err := m.save(*manifest); err != nil {
@@ -119,12 +141,16 @@ replaying and use a new path to make a different selection.`,
 }
 
 func (m migration) save(path string) error {
+	return saveSelection(path, m)
+}
+
+func saveSelection(path string, value any) error {
 	file, err := os.CreateTemp(filepath.Dir(path), ".release-selection-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(file.Name())
-	if err := json.NewEncoder(file).Encode(m); err != nil {
+	if err := json.NewEncoder(file).Encode(value); err != nil {
 		file.Close()
 		return err
 	}

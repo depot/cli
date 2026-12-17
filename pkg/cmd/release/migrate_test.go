@@ -73,6 +73,7 @@ func TestMigratePreview(t *testing.T) {
 	}{
 		{"", "[6 2 1 8 7]", 6},
 		{"--semver", "[6 1]", 6},
+		{"--keep-latest", "[6 2 1 8 7]", 0},
 		{"--semver --tag-prefix worker/v", "[7]", 7},
 		{"--exclude-release 6 --limit 1", "[2]", 2},
 		{"--include-prereleases --semver --limit 2", "[4 5]", 0},

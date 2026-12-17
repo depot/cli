@@ -1,0 +1,671 @@
+syntax = "proto3";
+
+package depot.code.v1beta2;
+
+import "google/protobuf/timestamp.proto";
+
+// Releases of Git tags. Published releases require read access; drafts and changes require write access.
+// A release can name a tag that doesn't exist yet: publishing it creates the tag at the release's pinned commit.
+service ReleaseService {
+  rpc ListReleaseProducts(ListReleaseProductsRequest) returns (ListReleaseProductsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc GetReleaseProduct(GetReleaseProductRequest) returns (GetReleaseProductResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc CreateReleaseProduct(CreateReleaseProductRequest) returns (CreateReleaseProductResponse) {}
+  rpc UpdateReleaseProduct(UpdateReleaseProductRequest) returns (UpdateReleaseProductResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+  // Revokes public downloads and reserves the slug. Releases and files stay in the repository.
+  rpc DeleteReleaseProduct(DeleteReleaseProductRequest) returns (DeleteReleaseProductResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+  // Lists releases by publication time and drafts by last edit time, newest first.
+  rpc ListReleases(ListReleasesRequest) returns (ListReleasesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc GetRelease(GetReleaseRequest) returns (GetReleaseResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // Previews Markdown notes without saving a release or creating a tag.
+  rpc GenerateReleaseNotes(GenerateReleaseNotesRequest) returns (GenerateReleaseNotesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc CreateRelease(CreateReleaseRequest) returns (CreateReleaseResponse) {}
+  // Creates a draft or prerelease, attaches staged files and shares matching files atomically.
+  // Requires write access. Never fall back to CreateRelease on Unimplemented.
+  rpc CreateReleaseWithSharedAssets(CreateReleaseWithSharedAssetsRequest) returns (CreateReleaseWithSharedAssetsResponse) {}
+  // Sets access for the current draft or published prerelease only. Requires write access.
+  // Repeating the same action succeeds without another change. Never changes product policy.
+  rpc SetReleaseAssetSharing(SetReleaseAssetSharingRequest) returns (SetReleaseAssetSharingResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+  rpc UpdateRelease(UpdateReleaseRequest) returns (UpdateReleaseResponse) {}
+  // Publishes a draft. A tag that exists must still resolve to the pinned commit; a tag that doesn't exist is created
+  // there, as the caller, and announced as a push. Retries retain the first publication time.
+  rpc PublishRelease(PublishReleaseRequest) returns (PublishReleaseResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+  rpc DeleteRelease(DeleteReleaseRequest) returns (DeleteReleaseResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+  rpc SearchReleaseTags(SearchReleaseTagsRequest) returns (SearchReleaseTagsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // Starts uploading a file to a release, and returns a signed URL to PUT its bytes to. Requires write access. The file
+  // stays hidden from `ListReleaseAssets` until `CompleteReleaseAssetUpload` succeeds, and an upload that isn't
+  // completed within 24 hours is deleted. Fails with AlreadyExists when the release has a file with that name; delete it
+  // first to replace it. Fails with Unimplemented when file storage isn't configured.
+  //
+  // Without `releaseId`, the file is staged: uploaded before its release exists, and attached by passing its `id` in
+  // `assetIds` to `CreateRelease`. Only its uploader can complete, abort or delete a staged file, and it is deleted if
+  // no release takes it within 24 hours of completing. One caller can have at most 1000 files staged in a repository.
+  rpc CreateReleaseAssetUpload(CreateReleaseAssetUploadRequest) returns (CreateReleaseAssetUploadResponse) {}
+  // Checks the stored file and adds it to the release's files. Requires write access. Fails with FailedPrecondition
+  // until the file is stored, and with InvalidArgument when its size isn't the declared `size`. Retry it freely.
+  rpc CompleteReleaseAssetUpload(CompleteReleaseAssetUploadRequest) returns (CompleteReleaseAssetUploadResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+  // Cancels an upload that hasn't completed and deletes anything stored for it. Requires write access.
+  rpc AbortReleaseAssetUpload(AbortReleaseAssetUploadRequest) returns (AbortReleaseAssetUploadResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+  // Lists a release's uploaded files, ordered by name. Requires read access, and write access for a draft's files.
+  rpc ListReleaseAssets(ListReleaseAssetsRequest) returns (ListReleaseAssetsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // Returns a short-lived signed URL that downloads a file. Requires read access, and write access for a draft's
+  // files.
+  rpc GetReleaseAssetDownloadURL(GetReleaseAssetDownloadURLRequest) returns (GetReleaseAssetDownloadURLResponse) {}
+  // Deletes an uploaded file from a release, or a staged file its uploader no longer wants. Requires write access. Its
+  // name can then be uploaded again.
+  rpc DeleteReleaseAsset(DeleteReleaseAssetRequest) returns (DeleteReleaseAssetResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+}
+
+message Release {
+  string id = 1;
+  string repository_id = 2;
+  uint32 number = 3;
+  // Tag name without "refs/tags/". Immutable after publication.
+  string tag_name = 4;
+  // Commit pinned when the tag or target was chosen. Publishing creates a missing tag here. Immutable after publication.
+  string target_commit_oid = 5;
+  string title = 6;
+  string notes = 7;
+  bool prerelease = 8;
+  bool draft = 9;
+  // First publication time. Unset for drafts.
+  google.protobuf.Timestamp published_at = 10;
+  google.protobuf.Timestamp created_at = 11;
+  google.protobuf.Timestamp updated_at = 12;
+  string created_by_kind = 13;
+  string created_by_id = 14;
+  // Whether this is the repository's explicitly selected latest stable release.
+  bool latest = 15;
+  // Decimal GitHub release ID, unique within the destination repository. Unset for native releases.
+  optional string github_source_release_id = 16;
+  // Canonical HTTPS GitHub release page for display. Unset for native releases. Never use for downloads.
+  optional string github_source_url = 17;
+}
+
+message ListReleasesRequest {
+  string repository_id = 1;
+  // Number of releases to return. Maximum: 100. Default: 50.
+  uint32 page_size = 2;
+  // Token to fetch the next page for the same repository. Leave empty to fetch the first page.
+  string page_token = 3;
+  // Limit results to this product. Leave empty for all releases.
+  string product_slug = 4;
+}
+message ListReleasesResponse {
+  repeated Release releases = 1;
+  // Token to fetch the next page. Empty on the last page.
+  string next_page_token = 2;
+}
+message GetReleaseRequest {
+  string repository_id = 1;
+  oneof release {
+    // Unique identifier for the release. Returned by `ListReleases` and `CreateRelease`.
+    string release_id = 2;
+    // Repository-local release number. Returned by `ListReleases` and `CreateRelease`.
+    uint32 number = 3;
+  }
+}
+message GetReleaseResponse {
+  Release release = 1;
+  // Current access. Unset on older servers. Treat missing data as unknown and disable sharing controls.
+  ReleaseAssetSharing asset_sharing = 2;
+}
+
+enum ReleaseAssetSharingAction {
+  RELEASE_ASSET_SHARING_ACTION_UNSPECIFIED = 0;
+  RELEASE_ASSET_SHARING_ACTION_SHARE = 1;
+  RELEASE_ASSET_SHARING_ACTION_UNSHARE = 2;
+}
+
+message ReleaseAssetSharing {
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+    // No matching product or no filename rules.
+    REASON_NO_POLICY = 1;
+    REASON_PRIVATE_DRAFT = 2;
+    REASON_SHARED_DRAFT = 3;
+    REASON_PRIVATE_PRERELEASE = 4;
+    REASON_SHARED_PRERELEASE = 5;
+    // The product shares all prereleases, regardless of individual consent.
+    REASON_PRODUCT_PRERELEASE = 6;
+    REASON_PRODUCT_STABLE = 7;
+  }
+  message Access {
+    // Whether anyone with the version URL can download matching files, including future uploads.
+    // Drafts and prereleases never resolve through latest. Draft metadata stays private.
+    bool public_by_version = 1;
+    // Source of access. Draft rules take precedence even when `prerelease` is true.
+    Reason reason = 2;
+  }
+  message File {
+    // Unique identifier from ListReleaseAssets.
+    string asset_id = 1;
+    // Whether the filename matches the product rules, independent of publication and sharing.
+    bool matches = 2;
+    // Active public version URL. Empty for private files and hypothetical results.
+    string public_url = 3;
+  }
+  // Product governing this release. Empty when no product applies.
+  string product_id = 1;
+  // Effective access for matching files. Zero matches means no files are exposed.
+  Access effective = 2;
+  // Access if published with the draft's current prerelease flag. Draft consent expires on publication.
+  // Unset for published releases.
+  Access on_publication = 3;
+  // An array of actions that would change access for this caller. Empty for readers, stable releases,
+  // product-managed prereleases and releases without a policy.
+  repeated ReleaseAssetSharingAction allowed_actions = 4;
+  // Number of completed files matching the product rules, including private matches.
+  uint32 matching_file_count = 5;
+  // All completed files, including nonmatches.
+  repeated File files = 6;
+  // Opaque precondition bound to repository, release, tag, publication state, prerelease flag,
+  // product membership and policy revision. Stable across sharing retries. Empty for previews.
+  string scope_token = 7;
+}
+
+message SetReleaseAssetSharingRequest {
+  string repository_id = 1;
+  string release_id = 2;
+  // Desired change. Unspecified or unknown values fail with InvalidArgument.
+  ReleaseAssetSharingAction action = 3;
+  // Required token from GetRelease. Validate atomically even for retries. Missing or stale scope,
+  // stable releases, product-managed access and absent policies fail with FailedPrecondition.
+  // Refresh and reconfirm after a conflict. Unsharing stops new downloads immediately, but signed
+  // URLs already issued can work for up to five minutes.
+  string scope_token = 4;
+  // Check authorization and predict the result without writes or events.
+  bool dry_run = 5;
+}
+message SetReleaseAssetSharingResponse {
+  // Resulting access, or current live access when previewing.
+  ReleaseAssetSharing asset_sharing = 1;
+  // Predicted result without public URLs. Only set for a dry run.
+  ReleaseAssetSharing preview = 2;
+}
+
+message CreateReleaseWithSharedAssetsRequest {
+  // Required creation parameters. Stable releases and missing policies fail with FailedPrecondition.
+  // A product-shared prerelease already satisfies the request. Draft consent never carries forward.
+  CreateReleaseRequest release = 1;
+}
+message CreateReleaseWithSharedAssetsResponse {
+  Release release = 1;
+  ReleaseAssetSharing asset_sharing = 2;
+}
+message CreateReleaseRequest {
+  string repository_id = 1;
+  // Tag name without "refs/tags/". Without `target`, the tag must exist and resolve to a commit.
+  string tag_name = 2;
+  // Optional title. Maximum: 1024 characters.
+  string title = 3;
+  // Markdown release notes. Maximum: 125000 characters.
+  string notes = 4;
+  bool prerelease = 5;
+  // Whether to save without publishing. Default: false.
+  bool draft = 6;
+  // Branch name or full commit SHA for a tag that doesn't exist yet. The release pins that commit, and publishing creates
+  // the tag there; a draft creates no tag. If the tag exists, it must resolve to the same commit. Leave empty to require
+  // an existing tag.
+  string target = 7;
+  // An array of unique identifiers for staged files to attach: files the caller uploaded with `CreateReleaseAssetUpload`
+  // without a `releaseId`, and completed. The release is created with all of them or not at all. The call fails with
+  // NotFound for a file that isn't the caller's or has expired, FailedPrecondition for one still uploading or already
+  // attached, and AlreadyExists for two files with the same name. Maximum: 1000. Returned by
+  // `CreateReleaseAssetUpload`.
+  repeated string asset_ids = 8;
+  // Select this published stable release as latest. False leaves the selection unchanged.
+  bool make_latest = 9;
+  // Product slug to select with `makeLatest`. Leave empty for the repository.
+  string latest_product = 10;
+  // Also select this release as the repository latest in the same transaction. Requires `makeLatest` and `latestProduct`.
+  bool also_make_repository_latest = 11;
+}
+message CreateReleaseResponse {
+  Release release = 1;
+}
+message UpdateReleaseRequest {
+  string repository_id = 1;
+  // Unique identifier for the release. Returned by `ListReleases` and `CreateRelease`.
+  string release_id = 2;
+  // Replacement title. Leave unset to keep the title; send empty to clear it. Maximum: 1024 characters.
+  optional string title = 3;
+  // Replacement Markdown notes. Leave unset to keep the notes. Maximum: 125000 characters.
+  optional string notes = 4;
+  // Replacement prerelease state. Leave unset to keep the state.
+  optional bool prerelease = 5;
+  // Tag name without "refs/tags/". Only valid for drafts. Without `target`, the tag must exist. Leave unset to keep the
+  // pinned tag and commit.
+  optional string tag_name = 6;
+  // Branch name or full commit SHA to pin for a tag that doesn't exist yet, created there when the draft is published.
+  // Only valid for drafts. If the tag exists, it must resolve to the same commit. Leave unset to keep the pinned commit.
+  optional string target = 7;
+  // Select this published stable release as latest. False leaves the selection unchanged.
+  bool make_latest = 8;
+  // Product slug to select with `makeLatest`. Leave empty for the repository.
+  string latest_product = 9;
+  // Also select this release as the repository latest in the same transaction. Requires `makeLatest` and `latestProduct`.
+  bool also_make_repository_latest = 10;
+}
+message UpdateReleaseResponse {
+  Release release = 1;
+}
+message PublishReleaseRequest {
+  string repository_id = 1;
+  // Unique identifier for the release. Returned by `ListReleases` and `CreateRelease`.
+  string release_id = 2;
+  // Select this published stable release as latest. False leaves the selection unchanged.
+  bool make_latest = 3;
+  // Product slug to select with `makeLatest`. Leave empty for the repository.
+  string latest_product = 4;
+  // Also select this release as the repository latest in the same transaction. Requires `makeLatest` and `latestProduct`.
+  bool also_make_repository_latest = 5;
+}
+message PublishReleaseResponse {
+  Release release = 1;
+}
+message DeleteReleaseRequest {
+  string repository_id = 1;
+  // Unique identifier for the release. Returned by `ListReleases` and `CreateRelease`.
+  string release_id = 2;
+}
+message DeleteReleaseResponse {}
+message SearchReleaseTagsRequest {
+  string repository_id = 1;
+  // Case-sensitive substring of a tag name. Leave empty to list tags.
+  string query = 2;
+  // Number of tag names to return. Maximum: 100. Default: 50.
+  uint32 page_size = 3;
+  // Token to fetch the next page for the same repository and query. Leave empty to fetch the first page.
+  string page_token = 4;
+}
+message SearchReleaseTagsResponse {
+  // An array of existing tag names without "refs/tags/", ordered by their raw bytes.
+  repeated string tag_names = 1;
+  // Token to fetch the next page. Empty on the last page.
+  string next_page_token = 2;
+}
+
+// A file attached to a release.
+message ReleaseAsset {
+  // Unique identifier for the file.
+  string id = 1;
+  // Unique identifier for the release the file belongs to. Empty while the file is staged.
+  string release_id = 2;
+  // Numeric identifier for the file, unique across all repositories. It is never reused, including after the file is
+  // deleted.
+  uint64 number = 3;
+  // File name, unique within the release. Staged files can share a name until a release attaches them.
+  string name = 4;
+  // Short description shown instead of the name. Empty when none was given.
+  string label = 5;
+  // MIME type the file is downloaded with.
+  string content_type = 6;
+  // File size in bytes.
+  uint64 size = 7;
+  // SHA-256 digest of the file, in lowercase hex. Empty when the uploader didn't send one.
+  string sha256 = 8;
+  google.protobuf.Timestamp created_at = 10;
+  google.protobuf.Timestamp updated_at = 11;
+  // Time the upload completed. Unset until then.
+  google.protobuf.Timestamp uploaded_at = 12;
+  string created_by_kind = 13;
+  string created_by_id = 14;
+  // Decimal GitHub asset ID, unique within this release. Unset for native files.
+  optional string github_source_asset_id = 15;
+}
+
+message CreateReleaseAssetUploadRequest {
+  string repository_id = 1;
+  // Unique identifier for the release. Returned by `ListReleases` and `CreateRelease`. Leave empty to stage the file for
+  // a release that `CreateRelease` will create.
+  string release_id = 2;
+  // File name. Maximum: 255 bytes. Can't contain "/", "\\" or control characters, and can't be "." or "..".
+  string name = 3;
+  // File size in bytes. The PUT must send exactly this many. Maximum: 2147483648 (2 GiB).
+  uint64 size = 4;
+  // MIME type the file is downloaded with. Default: "application/octet-stream".
+  string content_type = 5;
+  // Short description shown instead of the name. Maximum: 255 characters.
+  string label = 6;
+}
+message CreateReleaseAssetUploadResponse {
+  // The pending file. Pass its `id` to `CompleteReleaseAssetUpload` once the PUT succeeds.
+  ReleaseAsset asset = 1;
+  // Signed URL to PUT the file bytes to, without Depot credentials.
+  string upload_url = 2;
+  // Headers the PUT must send exactly as given. Storage answers 412 when the file is already stored, and 403 when the
+  // URL expired or the request differs.
+  map<string, string> upload_headers = 3;
+  // Time `uploadUrl` stops working. At most one hour after the call. Start a new upload after that.
+  google.protobuf.Timestamp upload_expires_at = 4;
+}
+message CompleteReleaseAssetUploadRequest {
+  string repository_id = 1;
+  // Unique identifier for the file. Returned by `CreateReleaseAssetUpload`.
+  string asset_id = 2;
+  // SHA-256 digest of the file, in hex. Leave empty if it isn't known. Stored as given; storage doesn't verify it.
+  string sha256 = 3;
+}
+message CompleteReleaseAssetUploadResponse {
+  ReleaseAsset asset = 1;
+}
+message AbortReleaseAssetUploadRequest {
+  string repository_id = 1;
+  // Unique identifier for the file. Returned by `CreateReleaseAssetUpload`.
+  string asset_id = 2;
+}
+message AbortReleaseAssetUploadResponse {}
+message ListReleaseAssetsRequest {
+  string repository_id = 1;
+  // Unique identifier for the release. Returned by `ListReleases` and `CreateRelease`.
+  string release_id = 2;
+}
+message ListReleaseAssetsResponse {
+  // Uploaded files, ordered by name. A release holds at most 1000.
+  repeated ReleaseAsset assets = 1;
+}
+message GetReleaseAssetDownloadURLRequest {
+  string repository_id = 1;
+  // Unique identifier for the file. Returned by `ListReleaseAssets`.
+  string asset_id = 2;
+}
+message GetReleaseAssetDownloadURLResponse {
+  // Signed URL that downloads the file as an attachment with its name. Don't store it; request a new one when storage
+  // answers 403.
+  string url = 1;
+  // Time `url` stops working. At most one hour after the call.
+  google.protobuf.Timestamp expires_at = 2;
+}
+message DeleteReleaseAssetRequest {
+  string repository_id = 1;
+  // Unique identifier for the file. Returned by `ListReleaseAssets`.
+  string asset_id = 2;
+}
+message DeleteReleaseAssetResponse {}
+
+message ReleaseProduct {
+  string id = 1;
+  string product = 2;
+  string slug = 3;
+  string tag_prefix = 4;
+  repeated string asset_patterns = 5;
+  string latest_release_id = 6;
+  // Include matching assets from published pre-releases in public downloads by version. Default: false.
+  bool include_prereleases = 7;
+}
+
+message ListReleaseProductsRequest {
+  string repository_id = 1;
+  // Return only the matching product and file names for this release. Leave empty to list all products.
+  string release_id = 2;
+}
+message ListReleaseProductsResponse {
+  repeated ReleaseProduct products = 1;
+  // Uploaded files matching the product. See GetRelease for current public access.
+  repeated string matching_files = 2;
+}
+
+message GetReleaseProductRequest {
+  // Unique identifier for the repository.
+  string repository_id = 1;
+  // Unique identifier for the product. Returned by `ListReleaseProducts` and `CreateReleaseProduct`.
+  string product_id = 2;
+}
+message GetReleaseProductResponse {
+  ReleaseProduct product = 1;
+}
+
+message ReleaseProductAccessChanges {
+  uint32 added_assets = 1;
+  uint32 removed_assets = 2;
+  uint32 added_releases = 3;
+  uint32 removed_releases = 4;
+  string example_url = 5;
+}
+
+message CreateReleaseProductRequest {
+  // Unique identifier for the repository.
+  string repository_id = 1;
+  // Display name of the product.
+  string product = 2;
+  // Unique within the organization. Immutable after creation.
+  string slug = 3;
+  // Literal, case-sensitive prefix. Leave empty to match all tags. Immutable after creation.
+  string tag_prefix = 4;
+  // An array of filename globs. Leave empty to keep all files private.
+  repeated string asset_patterns = 5;
+  // Report changes to public file access without creating the product.
+  bool dry_run = 6;
+  // Include matching assets from published pre-releases in public downloads by version. Default: false.
+  bool include_prereleases = 7;
+}
+message CreateReleaseProductResponse {
+  // Saved product. Empty when `dryRun` is true.
+  ReleaseProduct product = 1;
+  // Changes to public file access. Only populated when `dryRun` is true.
+  ReleaseProductAccessChanges changes = 2;
+}
+
+message UpdateReleaseProductRequest {
+  message AssetPatterns {
+    // An array of filename globs. Send an empty array to make all files private.
+    repeated string patterns = 1;
+    // Include matching assets from published pre-releases in public downloads by version. Default: false.
+    bool include_prereleases = 2;
+  }
+
+  // Unique identifier for the repository.
+  string repository_id = 1;
+  // Unique identifier for the product. Returned by `ListReleaseProducts` and `CreateReleaseProduct`.
+  string product_id = 2;
+  // Replacement display name. Leave unset to keep the current name.
+  optional string product = 3;
+  // Replacement filename rules. Leave unset to keep the current rules.
+  AssetPatterns asset_patterns = 4;
+  // Report changes to public file access without updating the product.
+  bool dry_run = 5;
+}
+message UpdateReleaseProductResponse {
+  // Saved product. Empty when `dryRun` is true.
+  ReleaseProduct product = 1;
+  // Changes to public file access. Only populated when `dryRun` is true.
+  ReleaseProductAccessChanges changes = 2;
+}
+
+message DeleteReleaseProductRequest {
+  // Unique identifier for the repository.
+  string repository_id = 1;
+  // Unique identifier for the product. Returned by `ListReleaseProducts` and `CreateReleaseProduct`.
+  string product_id = 2;
+}
+message DeleteReleaseProductResponse {}
+
+message GenerateReleaseNotesRequest {
+  // Unique identifier for the repository.
+  string repository_id = 1;
+  // Existing or proposed tag name without the refs/tags/ prefix.
+  string tag_name = 2;
+  // Branch or full commit SHA for a new tag. Default: HEAD of the default branch.
+  string target = 3;
+  // Limit previous tags to names starting with this prefix.
+  string tag_prefix = 4;
+  // Start after this tag. Leave empty to use the nearest matching tag on the first-parent history.
+  string previous_tag_name = 5;
+  // Unique identifier for the release being edited. Leave empty for a new release.
+  string release_id = 6;
+}
+
+message GenerateReleaseNotesResponse {
+  // Suggested release title.
+  string name = 1;
+  // Editable Markdown release notes.
+  string body = 2;
+}
+
+// Imports published GitHub releases. Requires a user credential for a destination organization
+// admin with repository write access. Check source read access independently on every call.
+// For private sources require the user's GitHub access and the organization's GitHub App
+// installation with contents read access scoped to that repository. Never accept download URLs
+// or tokens from the caller. Reject GitHub drafts even on retries.
+//
+// Use only these methods for migration. Stop on Unimplemented or missing required response data.
+// Never fall back to ReleaseService or ordinary REST mutations.
+// Migration changes, including draft creation, finalization and latest selection, are audited
+// without triggering release CI or outbound release webhooks. This applies only to these
+// operations. ReleaseService keeps its normal event behavior, including later edits and
+// promotions of imported releases. Tag push events are independent of release events.
+//
+// AlreadyExists means an unrelated release owns the tag or another file owns the name.
+// FailedPrecondition means source metadata or selection changed, a Depot edit or deletion
+// intervened, or either tag is missing or resolves to a different commit. Never create or move
+// tags, overwrite edits or resurrect deleted identities. Recheck before each mutation.
+service ReleaseMigrationService {
+  // Creates a private draft or returns the matching import, including after a lost response.
+  // Concurrent calls for the same repository and GitHub release share one identity.
+  rpc FindOrCreateReleaseDraft(FindOrCreateReleaseDraftRequest) returns (FindOrCreateReleaseDraftResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+  // Streams one selected asset from GitHub to Depot. Run at most five calls concurrently per draft.
+  // Verify membership, length and available digest before attachment. On failure clean up incomplete
+  // storage and leave the draft resumable. Retry an interrupted transfer from the beginning.
+  // Return the existing verified file on replay. A competing transfer may return Aborted.
+  rpc ImportReleaseAsset(ImportReleaseAssetRequest) returns (ImportReleaseAssetResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+  // Publish only if the verified attachments exactly match the frozen selection, otherwise fail
+  // with FailedPrecondition. Preserve notes and prerelease state. Use Depot database time for
+  // first publication and retain it on retry. Never change latest. Product download policies apply.
+  rpc FinalizeReleaseImport(FinalizeReleaseImportRequest) returns (FinalizeReleaseImportResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+  // Only after the entire batch succeeds, optionally select one published stable import as repository latest.
+  // Leave product pointers alone. An already selected target succeeds without another change.
+  rpc SetImportedReleaseLatest(SetImportedReleaseLatestRequest) returns (SetImportedReleaseLatestResponse) {
+    option idempotency_level = IDEMPOTENT;
+  }
+}
+
+// Frozen selection for one published release. Validate against GitHub before saving.
+// GitHub identifiers are positive decimal REST IDs without leading zeros.
+message GitHubReleaseSource {
+  // Unique identifier for the GitHub repository.
+  string repository_id = 1;
+  // Unique identifier for the GitHub release.
+  string release_id = 2;
+  // Tag name without "refs/tags/".
+  string tag_name = 3;
+  // Full commit SHA resolved from the source tag. The destination tag must already match.
+  string target_commit_oid = 4;
+  // Source title. Send empty for no title.
+  string title = 5;
+  // Source Markdown body. Send empty for blank notes. Never generate replacement notes.
+  string notes = 6;
+  // True for a GitHub prerelease, false for a stable release.
+  bool prerelease = 7;
+  // Required selection. Omission fails with InvalidArgument.
+  Selection selection = 8;
+
+  message Selection {
+    // Selected assets with distinct IDs and names, in any order. Send none for metadata only.
+    repeated Asset assets = 1;
+  }
+  message Asset {
+    // Unique identifier for the GitHub asset.
+    string asset_id = 1;
+    // Source filename.
+    string name = 2;
+    // Expected size in bytes.
+    uint64 size = 3;
+    // Lowercase hex SHA-256 digest. Leave empty only when GitHub supplies none.
+    string sha256 = 4;
+  }
+}
+
+message FindOrCreateReleaseDraftRequest {
+  // Unique identifier for the destination repository.
+  string repository_id = 1;
+  // Required snapshot. Reuse unchanged on retries.
+  GitHubReleaseSource source = 2;
+}
+message FindOrCreateReleaseDraftResponse {
+  // Required matching release. Skip transfers and finalization when already published.
+  Release release = 1;
+  // Verified attachments. Transfer only selected IDs missing from this list.
+  repeated ReleaseAsset assets = 2;
+  // Required precondition for subsequent calls, including latest selection for completed imports.
+  ReleaseImportScope scope = 3;
+}
+
+message ReleaseImportScope {
+  // Unique identifier for the destination repository.
+  string repository_id = 1;
+  // Unique identifier for the Depot release. Returned by `FindOrCreateReleaseDraft`.
+  string release_id = 2;
+  // Required opaque token from `FindOrCreateReleaseDraft`, bound to the destination, source
+  // snapshot and selection. Valid across matching transfers and finalization. A stale or
+  // mismatched token fails with FailedPrecondition. Grants no access.
+  string scope_token = 3;
+}
+
+message ImportReleaseAssetRequest {
+  // Required precondition returned by `FindOrCreateReleaseDraft`.
+  ReleaseImportScope scope = 1;
+  // Selected GitHub asset ID from `source.selection.assets`.
+  string github_source_asset_id = 2;
+}
+message ImportReleaseAssetResponse {
+  // Required verified attachment. Never a pending upload.
+  ReleaseAsset asset = 1;
+}
+
+message FinalizeReleaseImportRequest {
+  // Required precondition returned by `FindOrCreateReleaseDraft`.
+  ReleaseImportScope scope = 1;
+}
+message FinalizeReleaseImportResponse {
+  // Required published release.
+  Release release = 1;
+}
+
+message SetImportedReleaseLatestRequest {
+  // Required precondition returned by `FindOrCreateReleaseDraft`.
+  ReleaseImportScope scope = 1;
+  // Required Depot release ID observed as latest before the batch. Send empty for no selection.
+  // A different current selection fails with FailedPrecondition unless already at the target.
+  optional string expected_latest_release_id = 2;
+}
+message SetImportedReleaseLatestResponse {
+  // Required published stable release now selected as latest.
+  Release release = 1;
+}

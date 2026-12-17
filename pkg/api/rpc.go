@@ -221,3 +221,11 @@ func NewAppRuntimeClient() appsv1beta1connect.AppRuntimeServiceClient {
 func NewCodeClient() codev1beta2connect.CodeServiceClient {
 	return codev1beta2connect.NewCodeServiceClient(getHTTPClient(getBaseURL()), getBaseURL(), WithUserAgent())
 }
+
+func NewReleaseMigrationClient() codev1beta2connect.ReleaseMigrationServiceClient {
+	return codev1beta2connect.NewReleaseMigrationServiceClient(getHTTPClient(getBaseURL()), getBaseURL(), WithUserAgent())
+}
+
+func NewReleaseClient() codev1beta2connect.ReleaseServiceClient {
+	return codev1beta2connect.NewReleaseServiceClient(getHTTPClient(getBaseURL()), getBaseURL(), WithUserAgent())
+}
