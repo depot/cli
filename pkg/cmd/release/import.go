@@ -81,13 +81,15 @@ func migrationError(err error) error {
 	case connect.CodeAlreadyExists:
 		return fmt.Errorf("conflict with an existing tag or file")
 	case connect.CodeFailedPrecondition:
-		return fmt.Errorf("import conflict, check source metadata, matching tags, Depot edits and latest selection")
+		return fmt.Errorf("import conflict, check the ready GitHub mirror, source metadata, matching tags, Depot edits and latest selection")
+	case connect.CodeResourceExhausted:
+		return fmt.Errorf("release migration limit reached, check GitHub rate limits and retry later")
 	case connect.CodeAborted:
 		return fmt.Errorf("concurrent import in progress, retry later")
 	case connect.CodeCanceled:
 		return context.Canceled
 	case connect.CodePermissionDenied:
-		return fmt.Errorf("permission denied, check Depot administrator access, linked GitHub user and GitHub App access")
+		return fmt.Errorf("permission denied, check Depot administrator access and GitHub App access to the mirror")
 	}
 	return fmt.Errorf("release migration failed (%s)", connect.CodeOf(err))
 }

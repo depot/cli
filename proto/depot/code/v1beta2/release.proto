@@ -535,9 +535,8 @@ message GenerateReleaseNotesResponse {
 
 // Imports published GitHub releases. Requires a user credential for a destination organization
 // admin with repository write access. Check source read access independently on every call.
-// For private sources require the user's GitHub access and the organization's GitHub App
-// installation with contents read access scoped to that repository. Never accept download URLs
-// or tokens from the caller. Reject GitHub drafts even on retries.
+// Requires a ready GitHub mirror and GitHub Code Access to its upstream. Never accept
+// download URLs or tokens from the caller. Reject GitHub drafts even on retries.
 //
 // Use only these methods for migration. Stop on Unimplemented or missing required response data.
 // Never fall back to ReleaseService or ordinary REST mutations.
@@ -551,6 +550,11 @@ message GenerateReleaseNotesResponse {
 // intervened, or either tag is missing or resolves to a different commit. Never create or move
 // tags, overwrite edits or resurrect deleted identities. Recheck before each mutation.
 service ReleaseMigrationService {
+  // Lists published releases or reads one release from the destination's upstream.
+  rpc PreviewReleaseImport(PreviewReleaseImportRequest) returns (PreviewReleaseImportResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
   // Creates a private draft or returns the matching import, including after a lost response.
   // Concurrent calls for the same repository and GitHub release share one identity.
   rpc FindOrCreateReleaseDraft(FindOrCreateReleaseDraftRequest) returns (FindOrCreateReleaseDraftResponse) {
@@ -668,4 +672,42 @@ message SetImportedReleaseLatestRequest {
 message SetImportedReleaseLatestResponse {
   // Required published stable release now selected as latest.
   Release release = 1;
+}
+
+message PreviewReleaseImportRequest {
+  // Unique identifier for the destination mirror. Returned by `GetRepository`.
+  string repository_id = 1;
+  // Unique identifier for a published release from `PreviewReleaseImport`. Leave empty to list releases.
+  string release_id = 2;
+  // Page number. Start at 1 and increment while `hasMore` is true.
+  uint32 page = 3;
+  // Return notes and resolve the tag to a commit instead of listing assets. Requires `releaseId`.
+  bool metadata_only = 4;
+}
+
+message PreviewReleaseImportResponse {
+  // GitHub owner and repository name of the mirror upstream.
+  string upstream = 1;
+  // Decimal GitHub repository ID of the mirror upstream.
+  string github_repository_id = 2;
+  message PublishedRelease {
+    string id = 1;
+    string tag_name = 2;
+    // Publication time in RFC 3339 format.
+    string published_at = 3;
+    bool prerelease = 4;
+  }
+  repeated PublishedRelease releases = 3;
+  message Asset {
+    string id = 1;
+    string name = 2;
+    uint64 size = 3;
+    string digest = 4;
+    string content_type = 5;
+  }
+  repeated Asset assets = 4;
+  bool has_more = 5;
+  string title = 6;
+  string notes = 7;
+  string target_commit_oid = 8;
 }

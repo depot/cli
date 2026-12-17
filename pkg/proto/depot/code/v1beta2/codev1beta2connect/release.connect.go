@@ -98,6 +98,9 @@ const (
 	// ReleaseServiceDeleteReleaseAssetProcedure is the fully-qualified name of the ReleaseService's
 	// DeleteReleaseAsset RPC.
 	ReleaseServiceDeleteReleaseAssetProcedure = "/depot.code.v1beta2.ReleaseService/DeleteReleaseAsset"
+	// ReleaseMigrationServicePreviewReleaseImportProcedure is the fully-qualified name of the
+	// ReleaseMigrationService's PreviewReleaseImport RPC.
+	ReleaseMigrationServicePreviewReleaseImportProcedure = "/depot.code.v1beta2.ReleaseMigrationService/PreviewReleaseImport"
 	// ReleaseMigrationServiceFindOrCreateReleaseDraftProcedure is the fully-qualified name of the
 	// ReleaseMigrationService's FindOrCreateReleaseDraft RPC.
 	ReleaseMigrationServiceFindOrCreateReleaseDraftProcedure = "/depot.code.v1beta2.ReleaseMigrationService/FindOrCreateReleaseDraft"
@@ -742,6 +745,8 @@ func (UnimplementedReleaseServiceHandler) DeleteReleaseAsset(context.Context, *c
 // ReleaseMigrationServiceClient is a client for the depot.code.v1beta2.ReleaseMigrationService
 // service.
 type ReleaseMigrationServiceClient interface {
+	// Lists published releases or reads one release from the destination's upstream.
+	PreviewReleaseImport(context.Context, *connect.Request[v1beta2.PreviewReleaseImportRequest]) (*connect.Response[v1beta2.PreviewReleaseImportResponse], error)
 	// Creates a private draft or returns the matching import, including after a lost response.
 	// Concurrent calls for the same repository and GitHub release share one identity.
 	FindOrCreateReleaseDraft(context.Context, *connect.Request[v1beta2.FindOrCreateReleaseDraftRequest]) (*connect.Response[v1beta2.FindOrCreateReleaseDraftResponse], error)
@@ -769,6 +774,12 @@ type ReleaseMigrationServiceClient interface {
 func NewReleaseMigrationServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) ReleaseMigrationServiceClient {
 	baseURL = strings.TrimRight(baseURL, "/")
 	return &releaseMigrationServiceClient{
+		previewReleaseImport: connect.NewClient[v1beta2.PreviewReleaseImportRequest, v1beta2.PreviewReleaseImportResponse](
+			httpClient,
+			baseURL+ReleaseMigrationServicePreviewReleaseImportProcedure,
+			connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+			connect.WithClientOptions(opts...),
+		),
 		findOrCreateReleaseDraft: connect.NewClient[v1beta2.FindOrCreateReleaseDraftRequest, v1beta2.FindOrCreateReleaseDraftResponse](
 			httpClient,
 			baseURL+ReleaseMigrationServiceFindOrCreateReleaseDraftProcedure,
@@ -798,10 +809,16 @@ func NewReleaseMigrationServiceClient(httpClient connect.HTTPClient, baseURL str
 
 // releaseMigrationServiceClient implements ReleaseMigrationServiceClient.
 type releaseMigrationServiceClient struct {
+	previewReleaseImport     *connect.Client[v1beta2.PreviewReleaseImportRequest, v1beta2.PreviewReleaseImportResponse]
 	findOrCreateReleaseDraft *connect.Client[v1beta2.FindOrCreateReleaseDraftRequest, v1beta2.FindOrCreateReleaseDraftResponse]
 	importReleaseAsset       *connect.Client[v1beta2.ImportReleaseAssetRequest, v1beta2.ImportReleaseAssetResponse]
 	finalizeReleaseImport    *connect.Client[v1beta2.FinalizeReleaseImportRequest, v1beta2.FinalizeReleaseImportResponse]
 	setImportedReleaseLatest *connect.Client[v1beta2.SetImportedReleaseLatestRequest, v1beta2.SetImportedReleaseLatestResponse]
+}
+
+// PreviewReleaseImport calls depot.code.v1beta2.ReleaseMigrationService.PreviewReleaseImport.
+func (c *releaseMigrationServiceClient) PreviewReleaseImport(ctx context.Context, req *connect.Request[v1beta2.PreviewReleaseImportRequest]) (*connect.Response[v1beta2.PreviewReleaseImportResponse], error) {
+	return c.previewReleaseImport.CallUnary(ctx, req)
 }
 
 // FindOrCreateReleaseDraft calls
@@ -829,6 +846,8 @@ func (c *releaseMigrationServiceClient) SetImportedReleaseLatest(ctx context.Con
 // ReleaseMigrationServiceHandler is an implementation of the
 // depot.code.v1beta2.ReleaseMigrationService service.
 type ReleaseMigrationServiceHandler interface {
+	// Lists published releases or reads one release from the destination's upstream.
+	PreviewReleaseImport(context.Context, *connect.Request[v1beta2.PreviewReleaseImportRequest]) (*connect.Response[v1beta2.PreviewReleaseImportResponse], error)
 	// Creates a private draft or returns the matching import, including after a lost response.
 	// Concurrent calls for the same repository and GitHub release share one identity.
 	FindOrCreateReleaseDraft(context.Context, *connect.Request[v1beta2.FindOrCreateReleaseDraftRequest]) (*connect.Response[v1beta2.FindOrCreateReleaseDraftResponse], error)
@@ -852,6 +871,12 @@ type ReleaseMigrationServiceHandler interface {
 // By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
 // and JSON codecs. They also support gzip compression.
 func NewReleaseMigrationServiceHandler(svc ReleaseMigrationServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
+	releaseMigrationServicePreviewReleaseImportHandler := connect.NewUnaryHandler(
+		ReleaseMigrationServicePreviewReleaseImportProcedure,
+		svc.PreviewReleaseImport,
+		connect.WithIdempotency(connect.IdempotencyNoSideEffects),
+		connect.WithHandlerOptions(opts...),
+	)
 	releaseMigrationServiceFindOrCreateReleaseDraftHandler := connect.NewUnaryHandler(
 		ReleaseMigrationServiceFindOrCreateReleaseDraftProcedure,
 		svc.FindOrCreateReleaseDraft,
@@ -878,6 +903,8 @@ func NewReleaseMigrationServiceHandler(svc ReleaseMigrationServiceHandler, opts 
 	)
 	return "/depot.code.v1beta2.ReleaseMigrationService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case ReleaseMigrationServicePreviewReleaseImportProcedure:
+			releaseMigrationServicePreviewReleaseImportHandler.ServeHTTP(w, r)
 		case ReleaseMigrationServiceFindOrCreateReleaseDraftProcedure:
 			releaseMigrationServiceFindOrCreateReleaseDraftHandler.ServeHTTP(w, r)
 		case ReleaseMigrationServiceImportReleaseAssetProcedure:
@@ -894,6 +921,10 @@ func NewReleaseMigrationServiceHandler(svc ReleaseMigrationServiceHandler, opts 
 
 // UnimplementedReleaseMigrationServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedReleaseMigrationServiceHandler struct{}
+
+func (UnimplementedReleaseMigrationServiceHandler) PreviewReleaseImport(context.Context, *connect.Request[v1beta2.PreviewReleaseImportRequest]) (*connect.Response[v1beta2.PreviewReleaseImportResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.code.v1beta2.ReleaseMigrationService.PreviewReleaseImport is not implemented"))
+}
 
 func (UnimplementedReleaseMigrationServiceHandler) FindOrCreateReleaseDraft(context.Context, *connect.Request[v1beta2.FindOrCreateReleaseDraftRequest]) (*connect.Response[v1beta2.FindOrCreateReleaseDraftResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("depot.code.v1beta2.ReleaseMigrationService.FindOrCreateReleaseDraft is not implemented"))
