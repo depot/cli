@@ -35,18 +35,20 @@ func (a access) String() string {
 	return state + " (" + strings.ToLower(strings.ReplaceAll(strings.TrimPrefix(a.Reason, "REASON_"), "_", " ")) + ")"
 }
 
+type sharingFile struct {
+	AssetID   string `json:"assetId"`
+	Matches   bool   `json:"matches"`
+	PublicURL string `json:"publicUrl,omitempty"`
+}
+
 type sharing struct {
-	ProductID         string   `json:"productId,omitempty"`
-	Effective         access   `json:"effective"`
-	OnPublication     *access  `json:"onPublication,omitempty"`
-	AllowedActions    []string `json:"allowedActions"`
-	MatchingFileCount int      `json:"matchingFileCount"`
-	Files             []struct {
-		AssetID   string `json:"assetId"`
-		Matches   bool   `json:"matches"`
-		PublicURL string `json:"publicUrl,omitempty"`
-	} `json:"files"`
-	ScopeToken string `json:"scopeToken,omitempty"`
+	ProductID         string        `json:"productId,omitempty"`
+	Effective         access        `json:"effective"`
+	OnPublication     *access       `json:"onPublication,omitempty"`
+	AllowedActions    []string      `json:"allowedActions"`
+	MatchingFileCount int           `json:"matchingFileCount"`
+	Files             []sharingFile `json:"files"`
+	ScopeToken        string        `json:"scopeToken,omitempty"`
 }
 
 func (s *sharing) print(out io.Writer) {
@@ -125,7 +127,13 @@ func (o *options) rpc(cmd *cobra.Command, method string, input, output any) erro
 	// ProtoJSON omits empty repeated fields. Keep an array for scripts.
 	if result, ok := output.(*sharingResult); ok {
 		for _, s := range []*sharing{result.Sharing, result.Preview} {
-			if s != nil && s.AllowedActions == nil {
+			if s == nil {
+				continue
+			}
+			if s.Files == nil {
+				s.Files = []sharingFile{}
+			}
+			if s.AllowedActions == nil {
 				s.AllowedActions = []string{}
 			}
 		}
@@ -169,8 +177,12 @@ func (o *options) detail(cmd *cobra.Command, id, tag string) (json.RawMessage, s
 
 func (o *options) viewDetail(cmd *cobra.Command, id, tag string) error {
 	data, result, err := o.detail(cmd, id, tag)
-	if err != nil && !errors.Is(err, errUnsupported) {
-		return err
+	if err != nil {
+		if data == nil {
+			return err
+		}
+		// Access is optional for view. Never expose a partially decoded result.
+		result.Sharing = nil
 	}
 	if o.output == "json" {
 		if result.Sharing == nil {
@@ -273,7 +285,11 @@ func (o *options) createShared(cmd *cobra.Command, r sharedRelease, generate boo
 	if o.output == "json" {
 		return writeJSON(cmd, result)
 	}
-	cmd.Printf("Created release %d (%s)\n", result.Release.Number, result.Release.TagName)
+	if result.Release.Number > 0 {
+		cmd.Printf("Created release %d (%s)\n", result.Release.Number, result.Release.TagName)
+	} else {
+		cmd.Println("Created release", result.Release.TagName)
+	}
 	result.Sharing.print(cmd.OutOrStdout())
 	return nil
 }

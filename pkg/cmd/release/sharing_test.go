@@ -43,6 +43,8 @@ func TestAssetSharing(t *testing.T) {
 		{"assets unshare v1", 0, 1, 0, "Private"},
 		{"assets unshare v1", 2, 0, 400, "Public by product policy"},
 		{"assets share v1", 5, 0, 400, "unavailable"},
+		{"create v1 --draft --share-assets", 0, 1, 0, "Created release v1"},
+		{"assets share v1", 0, 1, 404, "404"},
 		{"assets share v1", 0, 1, 403, "403"},
 		{"assets share v1", 0, 1, 412, "check release view"},
 		{"assets share v1", 0, 1, 501, "unavailable"},
@@ -96,7 +98,7 @@ func TestAssetSharing(t *testing.T) {
 					}
 					if tc.status != 0 {
 						w.WriteHeader(tc.status)
-						code := map[int]string{403: "permission_denied", 412: "failed_precondition", 501: "unimplemented"}[tc.status]
+						code := map[int]string{404: "not_found", 403: "permission_denied", 412: "failed_precondition", 501: "unimplemented"}[tc.status]
 						fmt.Fprintf(w, `{"code":%q,"message":"refused"}`, code)
 						return
 					}
@@ -111,6 +113,40 @@ func TestAssetSharing(t *testing.T) {
 			out, err := run(strings.Fields(tc.args)...)
 			if (err != nil) != (tc.status != 0) || writes.Load() != tc.writes || !strings.Contains(fmt.Sprint(out, err), tc.want) {
 				t.Fatalf("writes %d, output %q, err %v", writes.Load(), out, err)
+			}
+		})
+	}
+}
+
+func TestViewOptionalSharing(t *testing.T) {
+	for _, status := range []int{200, 403, 503} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/v3/repos/team/service/releases/42":
+					fmt.Fprint(w, `{"id":42,"node_id":"r","tag_name":"v1"}`)
+				case "/api/v3/repos/team/service":
+					fmt.Fprint(w, `{"node_id":"repo"}`)
+				case releaseService + "GetRelease":
+					w.WriteHeader(status)
+					fmt.Fprint(w, `{"release":{"id":"r","repositoryId":"repo","tagName":"v1"},"assetSharing":{"effective":{"reason":"REASON_NO_POLICY"}}}`)
+				default:
+					t.Error(r.URL.Path)
+				}
+			}))
+			defer server.Close()
+			t.Setenv("DEPOT_API_URL", server.URL)
+			t.Setenv("DEPOT_TOKEN", "job")
+			out, err := run("view", "--number", "42", "-o", "json")
+			var got struct {
+				ID           int
+				AssetSharing *sharing
+			}
+			if err != nil || json.Unmarshal([]byte(out), &got) != nil || got.ID != 42 || (got.AssetSharing != nil) != (status == 200) {
+				t.Fatalf("%s %v", out, err)
+			}
+			if s := got.AssetSharing; s != nil && (s.Files == nil || s.AllowedActions == nil) {
+				t.Error(out)
 			}
 		})
 	}

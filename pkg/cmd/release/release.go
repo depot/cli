@@ -440,10 +440,11 @@ func (o *options) send(cmd *cobra.Command, method, path, content string, body io
 	defer res.Body.Close()
 	if res.StatusCode/100 != 2 {
 		var problem struct{ Code, Message string }
-		if rpc && (res.StatusCode == 404 || res.StatusCode == 501) {
+		decodeErr := json.NewDecoder(io.LimitReader(res.Body, 65536)).Decode(&problem)
+		if rpc && (problem.Code == "unimplemented" || (problem.Code == "" && (res.StatusCode == 404 || res.StatusCode == 501))) {
 			return nil, errUnsupported
 		}
-		if json.NewDecoder(io.LimitReader(res.Body, 65536)).Decode(&problem) == nil && problem.Message != "" {
+		if decodeErr == nil && problem.Message != "" {
 			if rpc && problem.Code == "failed_precondition" {
 				return nil, fmt.Errorf("%s: %s (check release view before retrying)", problem.Code, problem.Message)
 			}
