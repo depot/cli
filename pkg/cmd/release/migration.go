@@ -17,13 +17,14 @@ import (
 )
 
 type migration struct {
-	Snapshot    *importSnapshot   `json:"snapshot,omitempty"`
-	Repository  int64             `json:"github_repository_id,omitempty"`
-	Version     int               `json:"version"`
-	Source      string            `json:"github_repository"`
-	Destination string            `json:"depot_repository_id"`
-	Releases    []selectedRelease `json:"releases"`
-	Latest      int64             `json:"latest_release_id,omitempty"`
+	Organization string            `json:"depot_organization_id,omitempty"`
+	Snapshot     *importSnapshot   `json:"snapshot,omitempty"`
+	Repository   int64             `json:"github_repository_id,omitempty"`
+	Version      int               `json:"version"`
+	Source       string            `json:"github_repository"`
+	Destination  string            `json:"depot_repository_id"`
+	Releases     []selectedRelease `json:"releases"`
+	Latest       int64             `json:"latest_release_id,omitempty"`
 }
 
 type githubRelease struct {

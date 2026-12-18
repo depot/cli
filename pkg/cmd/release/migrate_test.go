@@ -229,6 +229,9 @@ func TestMigrateAutomaticPlan(t *testing.T) {
 			t.Fatal(args, err, out.String(), logs.String())
 		}
 	}
+	if err := invoke("team/service", "--tag-prefix", "missing", "--yes", "-o", "json"); err != nil || !json.Valid([]byte(out.String())) || !strings.Contains(out.String(), `"imported": 0`) || !strings.Contains(out.String(), `"skipped": 0`) || !strings.Contains(logs.String(), "0 releases") || s.finds != 0 || s.reads != 0 {
+		t.Fatal(err, out.String(), logs.String())
+	}
 	var path string
 	s.beforeFind = func() {
 		log := logs.String()
@@ -257,7 +260,7 @@ func TestMigrateAutomaticPlan(t *testing.T) {
 func TestMigratePlanFlags(t *testing.T) {
 	s, _ := importFixture(t, 1, 0)
 	path := filepath.Join(t.TempDir(), "saved plan.json")
-	if out, err := execute("migrate", "team/service", "--metadata-only", "--save-plan", path); err != nil || !strings.Contains(out, "Depot latest: unchanged") {
+	if out, err := execute("migrate", "team/service", "--org", "org", "--metadata-only", "--save-plan", path); err != nil || !strings.Contains(out, "Depot latest: unchanged") {
 		t.Fatal(out, err)
 	}
 	for _, args := range [][]string{{"team/service", "--repo", "team/other"}, {"team/other", "--apply", path}, {"--repo", "team/other", "--apply", path}, {"--apply", path, "--manifest", path}, {"--apply", path, "--execute"}, {"--apply", path, "--save-plan", path}, {"--apply", path, "--keep-latest=false"}, {"--apply", path, "--limit", "1"}, {"--save-plan", path, "--yes"}, {"--execute"}} {
@@ -269,7 +272,7 @@ func TestMigratePlanFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if _, err := execute("migrate", "--org", "org", "--apply", path); err != nil {
+		if _, err := execute("migrate", "--apply", path); err != nil {
 			t.Fatal(err)
 		}
 	}

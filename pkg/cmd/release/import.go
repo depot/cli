@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -22,6 +23,9 @@ type importer struct {
 }
 
 func quoteArgument(value string) string {
+	if runtime.GOOS == "windows" { // PowerShell single-quoted strings escape apostrophes by doubling them.
+		return "'" + strings.ReplaceAll(value, "'", "''") + "'"
+	}
 	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
 }
 
@@ -47,7 +51,7 @@ func (o *options) executeMigration(cmd *cobra.Command, m migration, path string,
 	if o.org != "" {
 		resume += " --org " + quoteArgument(o.org)
 	}
-	if _, err := fmt.Fprintln(cmd.ErrOrStderr(), "Resume with", resume); err != nil {
+	if _, err := fmt.Fprintln(executionPreview(cmd, o.output), "Resume with", resume); err != nil {
 		return err
 	}
 	run, err := o.startRun(ctx, m, s, path+".run.json", data)

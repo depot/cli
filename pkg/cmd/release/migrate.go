@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
-	"golang.org/x/term"
 )
 
 func (o *options) migrate() *cobra.Command {
@@ -142,10 +142,11 @@ Each replacement gets a new Depot ID.`,
 			path = *save
 		}
 		interactive := o.output == "" && terminal(cmd.InOrStdin()) && terminal(cmd.OutOrStdout())
-		if path == "" && (*dry || (!*yes && !interactive) || len(m.Releases) == 0) {
+		if path == "" && (*dry || (!*yes && (!interactive || len(m.Releases) == 0))) {
 			return m.preview(cmd.OutOrStdout(), o.output)
 		}
 		m.Version = 2
+		m.Organization = o.org
 		snapshot, err := o.freeze(cmd.Context(), &m, nil, *reimport)
 		if err != nil {
 			return err
@@ -165,7 +166,7 @@ Each replacement gets a new Depot ID.`,
 			return err
 		}
 		if !*yes {
-			ok, err := confirmImport(cmd.InOrStdin(), cmd.ErrOrStderr())
+			ok, err := confirmImport(cmd.InOrStdin(), cmd.OutOrStdout())
 			if err != nil || !ok {
 				return err
 			}
@@ -213,6 +214,9 @@ func (o *options) savedMigration(cmd *cobra.Command, path string, data []byte, a
 	if (saved.Version != 1 && saved.Version != 2) || saved.Source == "" || saved.Destination == "" || saved.Releases == nil {
 		return fmt.Errorf("incompatible manifest")
 	}
+	if apply && saved.Version == 2 && !cmd.Flags().Changed("org") {
+		o.org = saved.Organization
+	}
 	if apply && !cmd.Flags().Changed("repo") {
 		if err := o.authenticate(cmd); err != nil {
 			return err
@@ -247,7 +251,7 @@ func (o *options) savedMigration(cmd *cobra.Command, path string, data []byte, a
 
 func terminal(v any) bool {
 	f, ok := v.(*os.File)
-	return ok && term.IsTerminal(int(f.Fd()))
+	return ok && (isatty.IsTerminal(f.Fd()) || isatty.IsCygwinTerminal(f.Fd()))
 }
 
 func executionPreview(cmd *cobra.Command, output string) io.Writer {
