@@ -3,6 +3,7 @@ package release
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -20,6 +21,10 @@ type importer struct {
 	destination string
 }
 
+func quoteArgument(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
+}
+
 func (o *options) executeMigration(cmd *cobra.Command, m migration, path string, data []byte) error {
 	if err := m.validate(); err != nil {
 		return err
@@ -34,6 +39,17 @@ func (o *options) executeMigration(cmd *cobra.Command, m migration, path string,
 			return fmt.Errorf("incomplete snapshot for release %d", r.ID)
 		}
 	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	resume := "depot release migrate --apply " + quoteArgument(absolute)
+	if o.org != "" {
+		resume += " --org " + quoteArgument(o.org)
+	}
+	if _, err := fmt.Fprintln(cmd.ErrOrStderr(), "Resume with", resume); err != nil {
+		return err
+	}
 	run, err := o.startRun(ctx, m, s, path+".run.json", data)
 	if err != nil {
 		return err
@@ -47,7 +63,7 @@ func (o *options) executeMigration(cmd *cobra.Command, m migration, path string,
 		fmt.Fprintf(cmd.ErrOrStderr(), "[%d/%d] Importing %q (%d assets)\n", n+1, len(m.Releases), r.Tag, len(r.Assets))
 		scope, complete, err := i.release(ctx, r, s.Metadata[r.ID], run.Existing[r.ID])
 		if err != nil {
-			return fmt.Errorf("%d of %d complete, stopped at %q (GitHub ID %d), resume with the same manifest: %w", n, len(m.Releases), r.Tag, r.ID, err)
+			return fmt.Errorf("%d of %d complete, stopped at %q (GitHub ID %d), %w. Resume with %s", n, len(m.Releases), r.Tag, r.ID, err, resume)
 		}
 		if complete {
 			skipped++
@@ -57,23 +73,30 @@ func (o *options) executeMigration(cmd *cobra.Command, m migration, path string,
 			latest = scope
 		}
 	}
+	summary := fmt.Sprintf("%d imported, %d already published", len(m.Releases)-skipped, skipped)
 	if latest != nil {
+		promotionError := func(err error) error {
+			return fmt.Errorf("%s. Depot latest promotion failed: %w. Retry only after resolving the conflict or error. The saved latest check still applies. Resume with %s", summary, err, resume)
+		}
 		if err := ctx.Err(); err != nil {
-			return err
+			return promotionError(err)
 		}
 		resp, err := i.client.SetImportedReleaseLatest(ctx, api.WithAuthenticationAndOrg(connect.NewRequest(&code.SetImportedReleaseLatestRequest{Scope: latest, ExpectedLatestReleaseId: run.Latest}), o.token, o.org))
 		if err != nil {
-			return fmt.Errorf("all releases complete, setting latest failed: %w", migrationError(err))
+			if connect.CodeOf(err) == connect.CodeFailedPrecondition || connect.CodeOf(err) == connect.CodeAborted {
+				return promotionError(fmt.Errorf("conflict with saved latest precondition or release state"))
+			}
+			return promotionError(migrationError(err))
 		}
 		r := resp.Msg.Release
 		if r.GetId() != latest.ReleaseId || r.RepositoryId != m.Destination || r.Prerelease || r.Draft || !r.Latest || r.GetGithubSourceReleaseId() != fmt.Sprint(m.Latest) {
-			return fmt.Errorf("invalid latest release response")
+			return promotionError(fmt.Errorf("invalid latest release response"))
 		}
 	}
 	if o.output == "json" {
 		return writeJSON(cmd, map[string]int{"imported": len(m.Releases) - skipped, "skipped": skipped})
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "%d imported, %d already published\n", len(m.Releases)-skipped, skipped)
+	fmt.Fprintln(cmd.OutOrStdout(), summary)
 	return nil
 }
 

@@ -26,7 +26,9 @@ import (
 const oid = "0123456789012345678901234567890123456789"
 
 type importServer struct {
-	upstreamID string
+	beforeFind     func()
+	latestConflict bool
+	upstreamID     string
 	rpc.UnimplementedReleaseServiceHandler
 	t *testing.T
 	sync.Mutex
@@ -84,6 +86,9 @@ func (s *importServer) releaseFor(id string, draft bool) *code.Release {
 func (s *importServer) FindOrCreateReleaseDraft(_ context.Context, req *connect.Request[code.FindOrCreateReleaseDraftRequest]) (*connect.Response[code.FindOrCreateReleaseDraftResponse], error) {
 	s.Lock()
 	defer s.Unlock()
+	if s.beforeFind != nil {
+		s.beforeFind()
+	}
 	s.finds++
 	if s.failure != 0 {
 		return nil, connect.NewError(s.failure, errors.New("secret"))
@@ -155,6 +160,9 @@ func (s *importServer) SetImportedReleaseLatest(_ context.Context, req *connect.
 	s.Lock()
 	defer s.Unlock()
 	s.latest++
+	if s.latestConflict {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("secret"))
+	}
 	if req.Msg.GetExpectedLatestReleaseId() != "previous" || req.Msg.Scope.ReleaseId != "dest-1" || !s.published["1"] {
 		s.t.Error("bad latest precondition")
 	}
@@ -203,6 +211,8 @@ func importFixture(t *testing.T, n, files int) (*importServer, string) {
 			}
 			if r.URL.Path == "/api/v3/repos/team/service" && r.Method == "GET" {
 				fmt.Fprint(w, `{"node_id":"repo"}`)
+			} else if r.URL.Path == "/api/v3/repos/team/other" {
+				fmt.Fprint(w, `{"node_id":"other"}`)
 			} else {
 				if (r.Header.Get("X-Depot-Org") != "org" && r.URL.Path != rpc.ReleaseMigrationServicePreviewReleaseImportProcedure) || (!strings.Contains(r.URL.Path, ".ReleaseMigrationService/") && r.URL.Path != rpc.ReleaseServiceListReleasesProcedure) {
 					t.Errorf("unexpected RPC %s", r.URL)
@@ -359,7 +369,7 @@ func TestMigrateKeepLatest(t *testing.T) {
 	s, _ := importFixture(t, 1, 0)
 	path := filepath.Join(t.TempDir(), "backfill")
 	out, err := run("migrate", "--manifest", path, "--metadata-only", "--keep-latest")
-	if err != nil || !strings.Contains(out, "Intended latest: none") {
+	if err != nil || !strings.Contains(out, "Depot latest: unchanged") {
 		t.Fatal(out, err)
 	}
 	for range 2 {
@@ -403,7 +413,7 @@ func TestMigrateEmptyLegacySelection(t *testing.T) {
 func TestFrozenManifestRejectsEdits(t *testing.T) {
 	s, _ := importFixture(t, 1, 0)
 	path := filepath.Join(t.TempDir(), "frozen")
-	if _, err := run("migrate", "--org", "org", "--manifest", path, "--metadata-only"); err != nil {
+	if _, err := run("migrate", "--org", "org", "--manifest", path, "--metadata-only", "--keep-latest=false"); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(path)
@@ -427,7 +437,7 @@ func TestFrozenManifest(t *testing.T) {
 	s, _ := importFixture(t, 1, 0)
 	s.currentLatest = "at-preview"
 	path := filepath.Join(t.TempDir(), "frozen")
-	if _, err := run("migrate", "--org", "org", "--manifest", path, "--metadata-only"); err != nil {
+	if _, err := run("migrate", "--org", "org", "--manifest", path, "--metadata-only", "--keep-latest=false"); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(path)
@@ -477,7 +487,7 @@ func TestMigrateLegacyPublicationTime(t *testing.T) {
 func TestReimportDeleted(t *testing.T) {
 	s, legacy := importFixture(t, 1, 0)
 	path := filepath.Join(t.TempDir(), "replacement")
-	preview := []string{"migrate", "--manifest", path, "--metadata-only"}
+	preview := []string{"migrate", "--manifest", path, "--metadata-only", "--keep-latest=false"}
 	replace := append(preview, "--reimport-deleted")
 	if _, err := run(replace...); err == nil || !strings.Contains(err.Error(), "no deleted imports") {
 		t.Fatal(err)
