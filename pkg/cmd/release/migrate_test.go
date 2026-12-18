@@ -49,13 +49,13 @@ func TestMigratePreview(t *testing.T) {
 		flags, ids string
 		latest     int64
 	}{
-		{"", "[6 2 1 8 7]", 6},
-		{"--semver", "[6 1]", 6},
+		{"", "[6 2 1 8 7]", 0},
+		{"--keep-latest=false --semver", "[6 1]", 6},
 		{"--keep-latest", "[6 2 1 8 7]", 0},
-		{"--semver --tag-prefix worker/v", "[7]", 7},
-		{"--exclude-release 6 --limit 1", "[2]", 2},
+		{"--keep-latest=false --semver --tag-prefix worker/v", "[7]", 7},
+		{"--keep-latest=false --exclude-release 6 --limit 1", "[2]", 2},
 		{"--include-prereleases --semver --limit 2", "[4 5]", 0},
-		{"--since 2025-01-01 --before 2026-01-01", "[1]", 1},
+		{"--keep-latest=false --since 2025-01-01 --before 2026-01-01", "[1]", 1},
 	} {
 		out, err := run(append([]string{"migrate", "--metadata-only", "-o", "json"}, strings.Fields(tc.flags)...)...)
 		var m migration
@@ -79,7 +79,7 @@ func TestMigratePreview(t *testing.T) {
 	}
 	server.repeatAsset = false
 	path := filepath.Join(t.TempDir(), "selection.json")
-	out, err := run("migrate", "--limit", "1", "--exclude-asset", "60", "--manifest", path, "-o", "json")
+	out, err := run("migrate", "--limit", "1", "--exclude-asset", "60", "--keep-latest=false", "--manifest", path, "-o", "json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestMigratePreview(t *testing.T) {
 		t.Fatalf("selection changed: %v %s", err, replay)
 	}
 	human, err := run("migrate", "--manifest", path)
-	if err != nil || !strings.Contains(human, "4294967296 bytes") || !strings.Contains(human, `Intended latest: "v1.0.0"`) {
+	if err != nil || !strings.Contains(human, "4294967296 bytes") || !strings.Contains(human, `Depot latest: "v1.0.0"`) {
 		t.Fatal(err, human)
 	}
 	if _, err := run("migrate", "--manifest", path, "--limit", "1"); err == nil {
@@ -194,5 +194,98 @@ func TestPreviewEmptyPages(t *testing.T) {
 	}
 	if progress.check(0, true) == nil {
 		t.Fatal("unbounded empty pages")
+	}
+}
+func TestMigrateConfirmation(t *testing.T) {
+	for answer, want := range map[string]bool{"yes\n": true, "Y\n": true, "no\n": false, "\n": false, "": false, "y": false, "maybe\n": false} {
+		var prompt strings.Builder
+		ok, err := confirmImport(strings.NewReader(answer), &prompt)
+		if err != nil || ok != want || prompt.String() != "Import these releases? [y/N] " {
+			t.Fatal(answer, ok, err, prompt.String())
+		}
+	}
+}
+
+func TestMigrateAutomaticPlan(t *testing.T) {
+	s, _ := importFixture(t, 1, 0)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	t.Setenv("AppData", home)
+	var out, logs strings.Builder
+	invoke := func(args ...string) error {
+		out.Reset()
+		logs.Reset()
+		cmd := NewCmdRelease()
+		cmd.SilenceErrors, cmd.SilenceUsage = true, true
+		cmd.SetOut(&out)
+		cmd.SetErr(&logs)
+		cmd.SetIn(strings.NewReader("yes\n"))
+		cmd.SetArgs(append([]string{"migrate", "--org", "org"}, args...))
+		return cmd.Execute()
+	}
+	for _, args := range [][]string{{"team/service", "--metadata-only"}, {"team/service", "--metadata-only", "--dry-run", "--yes"}, {"--repo", "team/service", "--metadata-only", "-o", "json"}} {
+		if err := invoke(args...); err != nil || s.finds != 0 || s.reads != 0 || logs.Len() != 0 || out.Len() == 0 {
+			t.Fatal(args, err, out.String(), logs.String())
+		}
+	}
+	if err := invoke("team/service", "--tag-prefix", "missing", "--yes", "-o", "json"); err != nil || !json.Valid([]byte(out.String())) || !strings.Contains(out.String(), `"imported": 0`) || !strings.Contains(out.String(), `"skipped": 0`) || !strings.Contains(logs.String(), "0 releases") || s.finds != 0 || s.reads != 0 {
+		t.Fatal(err, out.String(), logs.String())
+	}
+	var path string
+	s.beforeFind = func() {
+		log := logs.String()
+		_, command, ok := strings.Cut(log, "Resume with depot release migrate --apply '")
+		path, _, _ = strings.Cut(command, "' --org 'org'")
+		if !ok || !strings.HasPrefix(path, home) || !strings.Contains(log, "1 releases, 0 assets, 0 bytes\nDepot latest: unchanged") || strings.Contains(log, "Import these releases?") {
+			t.Errorf("missing preview or resume: %s", log)
+			return
+		}
+		for _, file := range []string{path, path + ".run.json"} {
+			data, err := os.ReadFile(file)
+			if err != nil || !json.Valid(data) || strings.Contains(string(data), "secret") || !strings.Contains(string(data), "manifest_sha256") {
+				t.Error("missing or unsafe state", file, err)
+			}
+		}
+	}
+	if err := invoke("team/service", "--repo", "team/service", "--metadata-only", "--yes", "-o", "json"); err != nil || !json.Valid([]byte(out.String())) || !strings.Contains(out.String(), `"imported": 1`) || strings.Contains(out.String()+logs.String(), "secret") || s.latest != 0 {
+		t.Fatal(err, out.String(), logs.String())
+	}
+	s.beforeFind = nil
+	if err := invoke("--apply", path, "-o", "json"); err != nil || !strings.Contains(out.String(), `"skipped": 1`) || s.finals != 1 || s.latest != 0 {
+		t.Fatal(err, out.String())
+	}
+}
+
+func TestMigratePlanFlags(t *testing.T) {
+	s, _ := importFixture(t, 1, 0)
+	path := filepath.Join(t.TempDir(), "saved plan.json")
+	if out, err := execute("migrate", "team/service", "--org", "org", "--metadata-only", "--save-plan", path); err != nil || !strings.Contains(out, "Depot latest: unchanged") {
+		t.Fatal(out, err)
+	}
+	for _, args := range [][]string{{"team/service", "--repo", "team/other"}, {"team/other", "--apply", path}, {"--repo", "team/other", "--apply", path}, {"--apply", path, "--manifest", path}, {"--apply", path, "--execute"}, {"--apply", path, "--save-plan", path}, {"--apply", path, "--keep-latest=false"}, {"--apply", path, "--limit", "1"}, {"--save-plan", path, "--yes"}, {"--execute"}} {
+		if _, err := execute(append([]string{"migrate", "--org", "org"}, args...)...); err == nil {
+			t.Fatal(args)
+		}
+	}
+	if _, err := execute("migrate", "--apply", path, "--dry-run", "--yes"); err != nil || s.finds != 0 || s.reads != 0 {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := execute("migrate", "--apply", path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s.finals != 1 || s.latest != 0 {
+		t.Fatal("unexpected mutations")
+	}
+}
+
+func TestMigrateLatestConflict(t *testing.T) {
+	s, path := importFixture(t, 1, 0)
+	s.latestConflict = true
+	_, err := execute("migrate", "--org", "org", "--apply", path, "-o", "json")
+	if err == nil || !strings.Contains(err.Error(), "1 imported, 0 already published") || !strings.Contains(err.Error(), "latest promotion failed: conflict") || !strings.Contains(err.Error(), "depot release migrate --apply '"+path+"' --org 'org'") || strings.Contains(err.Error(), "secret") {
+		t.Fatal(err)
 	}
 }

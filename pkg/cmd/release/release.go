@@ -352,7 +352,7 @@ func (o *options) resolve(cmd *cobra.Command, tag string) (string, error) {
 	}
 }
 
-func (o *options) prepare(cmd *cobra.Command) error {
+func (o *options) authenticate(cmd *cobra.Command) error {
 	if o.output != "" && o.output != "json" {
 		return fmt.Errorf("--output must be json")
 	}
@@ -367,8 +367,15 @@ func (o *options) prepare(cmd *cobra.Command) error {
 	if o.org == "" {
 		o.org = config.GetCurrentOrganization()
 	}
+	return nil
+}
+
+func (o *options) prepare(cmd *cobra.Command) error {
+	if err := o.authenticate(cmd); err != nil {
+		return err
+	}
 	if !cmd.Flags().Changed("repo") {
-		repo, err := coderepo.InferRepository(cmd, o.org, token, "")
+		repo, err := coderepo.InferRepository(cmd, o.org, o.token, "")
 		if err != nil {
 			return fmt.Errorf("cannot infer repository from Git remotes, pass --repo owner/name: %w", err)
 		}
