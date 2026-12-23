@@ -21,10 +21,10 @@ func newSandboxExecPipe() *cobra.Command {
 		Long:  "Execute a command within the compute, then stream bytes to stdin",
 		Example: `
   # Pipe text into a file in the compute
-  echo "Hello Depot" | depot sandbox exec-pipe --sandbox-id 1234567890 --session-id 1234567890 -- /bin/bash -lc "tee /tmp/hello.txt"
+  echo "Hello Depot" | depot sandbox exec-pipe --sandbox-id 1234567890 -- /bin/bash -lc "tee /tmp/hello.txt"
 
   # Pipe a tarball into the compute
-  tar czf - ./src | depot sandbox exec-pipe --sandbox-id 1234567890 --session-id 1234567890 -- /bin/bash -lc "tar xzf - -C /workspace"
+  tar czf - ./src | depot sandbox exec-pipe --sandbox-id 1234567890 -- /bin/bash -lc "tar xzf - -C /workspace"
 `,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -134,7 +134,7 @@ func newSandboxExecPipe() *cobra.Command {
 	}
 
 	cmd.Flags().String("sandbox-id", "", "ID of the compute to execute the command against")
-	cmd.Flags().String("session-id", "", "The session the compute belongs to; leave unset for an agent sandbox")
+	cmd.Flags().String("session-id", "", "The session the compute belongs to (optional)")
 	cmd.Flags().Int("timeout", 0, "The execution timeout in milliseconds")
 
 	return cmd

@@ -17,13 +17,13 @@ func newSandboxPty() *cobra.Command {
 		Long:  "Open a pseudo-terminal within the compute",
 		Example: `
   # open a pseudo-terminal within the compute
-  depot sandbox pty --sandbox-id 1234567890 --session-id 1234567890
+  depot sandbox pty --sandbox-id 1234567890
 
   # set terminal workdir
-  depot sandbox pty --sandbox-id 1234567890 --session-id 1234567890 --cwd /tmp
+  depot sandbox pty --sandbox-id 1234567890 --cwd /tmp
 
   # set terminal environment variables
-  depot sandbox pty --sandbox-id 1234567890 --session-id 1234567890 --env FOO=BAR --env BAR=FOO
+  depot sandbox pty --sandbox-id 1234567890 --env FOO=BAR --env BAR=FOO
 `,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -81,7 +81,7 @@ func newSandboxPty() *cobra.Command {
 	}
 
 	cmd.Flags().String("sandbox-id", "", "ID of the compute to execute the command against")
-	cmd.Flags().String("session-id", "", "The session the compute belongs to; leave unset for an agent sandbox")
+	cmd.Flags().String("session-id", "", "The session the compute belongs to (optional)")
 	cmd.Flags().String("cwd", "", "Workdir within the compute. If not provided or invalid, home directory is used.")
 	cmd.Flags().StringArray("env", nil, "Environment variables to set (KEY=VALUE), can be specified multiple times.")
 
