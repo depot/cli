@@ -81,7 +81,7 @@ func newSandboxPty() *cobra.Command {
 	}
 
 	cmd.Flags().String("sandbox-id", "", "ID of the compute to execute the command against")
-	cmd.Flags().String("session-id", "", "The session the compute belongs to (optional)")
+	cmd.Flags().String("session-id", "", "The session the compute belongs to")
 	cmd.Flags().String("cwd", "", "Workdir within the compute. If not provided or invalid, home directory is used.")
 	cmd.Flags().StringArray("env", nil, "Environment variables to set (KEY=VALUE), can be specified multiple times.")
 
