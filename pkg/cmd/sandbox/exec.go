@@ -19,13 +19,13 @@ func newSandboxExec() *cobra.Command {
 		Long:  "Execute a command within the compute",
 		Example: `
   # execute command within the compute
-  depot sandbox exec --sandbox-id 1234567890 --session-id 1234567890 -- /bin/bash -lc whoami
+  depot sandbox exec --sandbox-id 1234567890 -- /bin/bash -lc whoami
 
   # execute command with timeout (30 seconds)
-  depot sandbox exec --sandbox-id 1234567890 --session-id 1234567890 --timeout 30000 -- /bin/bash -lc whoami
+  depot sandbox exec --sandbox-id 1234567890 --timeout 30000 -- /bin/bash -lc whoami
 
   # execute complex command
-  depot sandbox exec --sandbox-id 1234567890 --session-id 1234567890 -- /bin/bash -lc 'for i in {1..10}; do echo $i; sleep 1; done'
+  depot sandbox exec --sandbox-id 1234567890 -- /bin/bash -lc 'for i in {1..10}; do echo $i; sleep 1; done'
 `,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -96,7 +96,7 @@ func newSandboxExec() *cobra.Command {
 	}
 
 	cmd.Flags().String("sandbox-id", "", "ID of the compute to execute the command against")
-	cmd.Flags().String("session-id", "", "The session the compute belongs to; leave unset for an agent sandbox")
+	cmd.Flags().String("session-id", "", "The session the compute belongs to")
 	cmd.Flags().Int("timeout", 0, "The execution timeout in milliseconds")
 
 	return cmd

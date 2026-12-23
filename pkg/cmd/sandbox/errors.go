@@ -10,8 +10,9 @@ import (
 
 func sandboxUnreachableError(sandboxID string) error {
 	return fmt.Errorf(
-		"sandbox %q was not found or cannot be reached: check the sandbox ID and --session-id, and that the sandbox "+
-			"is still running; an agent sandbox takes no --session-id and can only be reached by an organization owner",
+		"sandbox %q was not found or cannot be reached: check the sandbox ID and organization, and that the sandbox is "+
+			"still running; if you set --session-id, check that it matches; a managed agent sandbox, or a sandbox with "+
+			"repository or environment secrets, can only be reached by an organization owner",
 		sandboxID,
 	)
 }
