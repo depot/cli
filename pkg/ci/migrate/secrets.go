@@ -9,8 +9,10 @@ import (
 )
 
 var (
-	secretRegex   = regexp.MustCompile(`\$\{\{\s*secrets\.([A-Za-z_][A-Za-z0-9_]*)(?:\s|[^A-Za-z0-9_.]|$)`)
-	variableRegex = regexp.MustCompile(`\$\{\{\s*vars\.([A-Za-z_][A-Za-z0-9_]*)(?:\s|[^A-Za-z0-9_.]|$)`)
+	expressionRegex   = regexp.MustCompile(`(?s)\$\{\{(.*?)\}\}`)
+	singleQuotedRegex = regexp.MustCompile(`'(?:''|[^'])*'`)
+	secretRegex       = regexp.MustCompile(`(?:^|[^A-Za-z0-9_.])secrets\.([A-Za-z_][A-Za-z0-9_]*)`)
+	variableRegex     = regexp.MustCompile(`(?:^|[^A-Za-z0-9_.])vars\.([A-Za-z_][A-Za-z0-9_]*)`)
 )
 
 // DetectSecretsFromFile scans a file's raw content for ${{ secrets.X }} references.
@@ -39,11 +41,22 @@ func detectMatchesFromFile(path string, re *regexp.Regexp) ([]string, error) {
 		return nil, err
 	}
 
-	matches := re.FindAllStringSubmatch(string(content), -1)
-	values := make([]string, 0, len(matches))
-	for _, m := range matches {
-		if len(m) > 1 {
-			values = append(values, m[1])
+	expressions := expressionRegex.FindAllStringSubmatch(string(content), -1)
+	values := make([]string, 0, len(expressions))
+	for _, exprMatch := range expressions {
+		if len(exprMatch) < 2 {
+			continue
+		}
+		expr := singleQuotedRegex.ReplaceAllString(exprMatch[1], " ")
+		for _, idx := range re.FindAllStringSubmatchIndex(expr, -1) {
+			if len(idx) < 4 {
+				continue
+			}
+			end := idx[3]
+			if end < len(expr) && expr[end] == '.' {
+				continue
+			}
+			values = append(values, expr[idx[2]:end])
 		}
 	}
 
