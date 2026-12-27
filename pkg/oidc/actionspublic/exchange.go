@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/depot/cli/pkg/api"
+	"github.com/depot/cli/pkg/ci"
 )
 
 const ClaimEndpoint = "https://actions-public-oidc.depot.dev/claim"
@@ -28,6 +29,11 @@ func RetrieveToken(ctx context.Context, audience string) (string, error) {
 
 	// Skip if not a pull_request workflow
 	if eventName != "pull_request" {
+		return "", nil
+	}
+
+	// Skip on Depot CI: the issuer looks runs up on GitHub, where Depot CI runs don't exist, so polling would only time out
+	if ci.IsRunningInDepotCI(os.Getenv) {
 		return "", nil
 	}
 

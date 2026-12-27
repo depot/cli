@@ -1,4 +1,4 @@
-package helpers
+package ci
 
 import "testing"
 

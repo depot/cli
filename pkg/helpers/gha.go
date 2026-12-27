@@ -3,10 +3,7 @@ package helpers
 import (
 	"os"
 	"runtime"
-	"strings"
 )
-
-const DepotCIRunnerName = "Depot CI"
 
 // If the CLI is running inside a Depot GitHub Actions runner, restore the original
 // GitHub Actions cache URL so that the remote BuildKit doesn't attempt to use the internal cache.
@@ -54,10 +51,4 @@ func IsDepotGitHubActionsRunner() bool {
 	}
 
 	return false
-}
-
-func IsRunningInDepotCI(getenv func(string) string) bool {
-	return getenv("GITHUB_ACTIONS") == "true" &&
-		getenv("RUNNER_NAME") == DepotCIRunnerName &&
-		strings.TrimSpace(getenv("DEPOT_ORG_ID")) != ""
 }
