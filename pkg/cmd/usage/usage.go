@@ -23,7 +23,20 @@ type options struct {
 
 // NewCmdUsage exposes recorded usage as protobuf JSON. It never prompts during automation.
 func NewCmdUsage() *cobra.Command {
-	cmd := &cobra.Command{Use: "usage", Short: "Analyze organization usage", Long: "Read recorded usage and UTC daily series. Requires an organization API token or a read-only organization token in DEPOT_TOKEN or --token. The token determines the organization; depot login user tokens are not supported. Values are usage quantities, not invoice amounts. All results use JSON; follow nextPageToken with the same time range and filters.", Args: cobra.NoArgs}
+	cmd := &cobra.Command{
+		Use:   "usage",
+		Short: "Analyze organization usage",
+		Long: `Read recorded usage and daily totals in UTC as JSON.
+Results don't include invoice amounts.
+
+Set DEPOT_TOKEN to an organization API token or pass the token with --token.
+The token selects the organization. Personal tokens from depot login won't work.
+Organization API tokens created in the Depot dashboard also grant write access.
+
+For paginated results, pass nextPageToken to --page-token with the same time
+range and filters.`,
+		Args: cobra.NoArgs,
+	}
 	for _, kind := range []string{"series", "breakdown", "report", "current", "agents"} {
 		cmd.AddCommand(newCommand(kind))
 	}
@@ -39,7 +52,7 @@ func newCommand(kind string) *cobra.Command {
 		RunE:    func(cmd *cobra.Command, _ []string) error { return run(cmd, kind, opts) },
 	}
 	flags := cmd.Flags()
-	flags.StringVar(&opts.token, "token", "", "Depot organization API token (read-only tokens supported)")
+	flags.StringVar(&opts.token, "token", "", "Depot organization API token (defaults to DEPOT_TOKEN)")
 	flags.StringVarP(&opts.output, "output", "o", "json", "Output format (json)")
 	if kind != "current" {
 		flags.StringVar(&opts.start, "start", "", "Inclusive start in RFC 3339 format (default: start of current UTC month)")
@@ -82,7 +95,7 @@ func run(cmd *cobra.Command, kind string, opts options) error {
 		token = os.Getenv("DEPOT_TOKEN")
 	}
 	if token == "" {
-		return fmt.Errorf("missing organization API token: set DEPOT_TOKEN or pass --token (read-only organization tokens are supported)")
+		return fmt.Errorf("missing organization API token: set DEPOT_TOKEN or pass --token")
 	}
 	client := api.NewUsageAnalyticsClient()
 	ctx := cmd.Context()

@@ -1,9 +1,11 @@
 # Usage analysis
 
 `depot usage` returns organization-scoped JSON without prompting for authentication.
-Use an organization API token or read-only organization token in `DEPOT_TOKEN` or `--token`.
-The token determines the organization. User tokens from `depot login` are not supported;
-`depot org switch` does not change the scope of an organization token.
+Set `DEPOT_TOKEN` to an [organization API token](https://depot.dev/docs/api/authentication#generating-an-api-token)
+or pass the token with the `--token` flag. Organization API tokens created in the
+Depot dashboard also grant write access.
+The token selects the organization. Running `depot org switch` doesn't change it.
+The usage API doesn't accept personal tokens from `depot login`.
 
 ```sh
 depot usage series --product depot-ci --start 2026-10-01T00:00:00Z --end 2026-10-08T00:00:00Z
