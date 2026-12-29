@@ -440,3 +440,54 @@ func TestCopyWorkflowSiblings_OverwritePreservesMode(t *testing.T) {
 		t.Errorf("expected overwritten sibling mode 0755, got %v", info.Mode().Perm())
 	}
 }
+
+func TestCopyGitHubToDepot_PreservesPermissions(t *testing.T) {
+	tests := []struct {
+		name       string
+		destExists bool
+	}{
+		{name: "new destination"},
+		// O_CREATE only applies a mode to new files, so a re-run over a tree
+		// migrated without the executable bit has to set it explicitly.
+		{name: "overwrites a non-executable copy", destExists: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tmpDir := t.TempDir()
+			srcDir := filepath.Join(tmpDir, ".github", "actions", "greet")
+			destDir := filepath.Join(tmpDir, ".depot", "actions", "greet")
+			if err := os.MkdirAll(srcDir, 0755); err != nil {
+				t.Fatalf("failed to create actions dir: %v", err)
+			}
+			if err := os.WriteFile(filepath.Join(srcDir, "action.yml"), []byte("name: Greet\n"), 0644); err != nil {
+				t.Fatalf("failed to create action.yml: %v", err)
+			}
+			if err := os.WriteFile(filepath.Join(srcDir, "greet.sh"), []byte("#!/bin/sh\necho hi\n"), 0755); err != nil {
+				t.Fatalf("failed to create greet.sh: %v", err)
+			}
+			if tt.destExists {
+				if err := os.MkdirAll(destDir, 0755); err != nil {
+					t.Fatalf("failed to create dest dir: %v", err)
+				}
+				if err := os.WriteFile(filepath.Join(destDir, "greet.sh"), []byte("old\n"), 0644); err != nil {
+					t.Fatalf("failed to create stale greet.sh: %v", err)
+				}
+			}
+
+			if _, err := CopyGitHubToDepot(tmpDir, []string{"actions"}, CopyModeOverwrite); err != nil {
+				t.Fatalf("CopyGitHubToDepot failed: %v", err)
+			}
+
+			for name, want := range map[string]os.FileMode{"greet.sh": 0755, "action.yml": 0644} {
+				info, err := os.Stat(filepath.Join(destDir, name))
+				if err != nil {
+					t.Fatalf("expected %s to be copied: %v", name, err)
+				}
+				if got := info.Mode().Perm(); got&0111 != want&0111 {
+					t.Errorf("%s mode = %v, want executable bits of %v", name, got, want)
+				}
+			}
+		})
+	}
+}
