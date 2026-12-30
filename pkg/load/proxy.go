@@ -1,14 +1,19 @@
 package load
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/depot/cli/internal/build"
+	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/network"
 	docker "github.com/moby/moby/client"
@@ -37,6 +42,28 @@ type ProxyConfig struct {
 	RawConfig []byte
 }
 
+// maxEnvSize is the size at which Linux refuses to start a process because one
+// environment variable is too long (MAX_ARG_STRLEN, which counts the final NUL).
+const maxEnvSize = 128 * 1024
+
+// imageEnv returns the environment variables that hold the manifest and config.
+// A value that is too long for the environment is returned as a file instead,
+// and its variable holds the path.
+func (c *ProxyConfig) imageEnv() (env []string, files map[string][]byte) {
+	files = map[string][]byte{}
+	add := func(name, path string, data []byte) {
+		value := name + "=" + base64.StdEncoding.EncodeToString(data)
+		if len(value) >= maxEnvSize {
+			files[path] = data
+			value = name + "_FILE=/" + path
+		}
+		env = append(env, value)
+	}
+	add("MANIFEST", "depot-manifest.json", c.RawManifest)
+	add("CONFIG", "depot-config.json", c.RawConfig)
+	return env, files
+}
+
 // Runs a proxy container via the docker API so that the docker daemon can pull from the local depot registry.
 // This is specifically to handle docker for desktop running in a VM restricting access to the host network.
 // The proxy image runs a registry proxy that connects to the remote depot buildkitd instance.
@@ -45,21 +72,21 @@ func RunProxyImage(ctx context.Context, dockerapi docker.APIClient, config *Prox
 		return nil, err
 	}
 
+	imageEnv, files := config.imageEnv()
+
 	resp, err := dockerapi.ContainerCreate(ctx, docker.ContainerCreateOptions{
 		Config: &container.Config{
 			Image: proxyImage,
 			ExposedPorts: network.PortSet{
 				proxyPort: struct{}{},
 			},
-			Env: []string{
+			Env: append([]string{
 				fmt.Sprintf("CA_CERT=%s", base64.StdEncoding.EncodeToString(config.CACert)),
 				fmt.Sprintf("KEY=%s", base64.StdEncoding.EncodeToString(config.Key)),
 				fmt.Sprintf("CERT=%s", base64.StdEncoding.EncodeToString(config.Cert)),
 				fmt.Sprintf("ADDR=%s", base64.StdEncoding.EncodeToString([]byte(config.Addr))),
 				fmt.Sprintf("SERVER_NAME=%s", base64.StdEncoding.EncodeToString([]byte(config.ServerName))),
-				fmt.Sprintf("MANIFEST=%s", base64.StdEncoding.EncodeToString(config.RawManifest)),
-				fmt.Sprintf("CONFIG=%s", base64.StdEncoding.EncodeToString(config.RawConfig)),
-			},
+			}, imageEnv...),
 			Cmd: []string{"buildkit-registry-proxy"},
 			Healthcheck: &container.HealthConfig{
 				Test:        []string{"CMD", "curl", "-f", "http://localhost:8888/v2"},
@@ -82,10 +109,20 @@ func RunProxyImage(ctx context.Context, dockerapi docker.APIClient, config *Prox
 		return nil, err
 	}
 
+	if len(files) > 0 {
+		if err := copyFiles(ctx, dockerapi, resp.ID, files); err != nil {
+			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			_ = StopProxyContainer(ctx, dockerapi, resp.ID)
+			return nil, fmt.Errorf("unable to copy the image config to the registry proxy: %w", err)
+		}
+	}
+
 	if _, err := dockerapi.ContainerStart(ctx, resp.ID, docker.ContainerStartOptions{}); err != nil {
 		return nil, err
 	}
 
+	notReady := errors.New("timed out waiting for registry to be ready")
 	for retries := 0; retries < 10; retries++ {
 		result, err := dockerapi.ContainerInspect(ctx, resp.ID, docker.ContainerInspectOptions{})
 		if err != nil {
@@ -109,13 +146,57 @@ func RunProxyImage(ctx context.Context, dockerapi docker.APIClient, config *Prox
 			}, nil
 		}
 
+		// The proxy runs until the CLI removes it, so once it exits it cannot become ready.
+		if inspect.State.Status == container.StateExited || inspect.State.Status == container.StateDead {
+			notReady = fmt.Errorf("registry proxy exited with code %d", inspect.State.ExitCode)
+			break
+		}
+
 		time.Sleep(1 * time.Second)
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+	if line := lastProxyLog(ctx, dockerapi, resp.ID); line != "" {
+		notReady = fmt.Errorf("%w: %s", notReady, line)
+	}
 	_ = StopProxyContainer(ctx, dockerapi, resp.ID)
-	return nil, fmt.Errorf("timed out waiting for registry to be ready")
+	return nil, notReady
+}
+
+// copyFiles writes files to the root directory of a container.
+func copyFiles(ctx context.Context, dockerapi docker.APIClient, containerID string, files map[string][]byte) error {
+	var archive bytes.Buffer
+	tw := tar.NewWriter(&archive)
+	for name, data := range files {
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o444, Size: int64(len(data))}); err != nil {
+			return err
+		}
+		if _, err := tw.Write(data); err != nil {
+			return err
+		}
+	}
+	if err := tw.Close(); err != nil {
+		return err
+	}
+	_, err := dockerapi.CopyToContainer(ctx, containerID, docker.CopyToContainerOptions{DestinationPath: "/", Content: &archive})
+	return err
+}
+
+// lastProxyLog returns the last line that the proxy logged, or an empty string
+// when there is none or it cannot be read.
+func lastProxyLog(ctx context.Context, dockerapi docker.APIClient, containerID string) string {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	logs, err := dockerapi.ContainerLogs(ctx, containerID, docker.ContainerLogsOptions{ShowStdout: true, ShowStderr: true, Tail: "1"})
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = logs.Close() }()
+
+	var out bytes.Buffer
+	_, _ = stdcopy.StdCopy(&out, &out, io.LimitReader(logs, 64*1024))
+	return strings.TrimSpace(out.String())
 }
 
 var (
