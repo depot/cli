@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"slices"
 	"strings"
@@ -21,10 +22,24 @@ type fakeDocker struct {
 	docker.APIClient
 	state container.State
 	log   string
+	// cancelAt is the call during which cancel runs.
+	cancelAt string
+	cancel   context.CancelFunc
 
 	env    []string
 	copied map[string]string
 	calls  []string
+}
+
+func (f *fakeDocker) call(ctx context.Context, name string) error {
+	if name == f.cancelAt {
+		f.cancel()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.calls = append(f.calls, name)
+	return nil
 }
 
 func (f *fakeDocker) ImageList(context.Context, docker.ImageListOptions) (docker.ImageListResult, error) {
@@ -37,8 +52,10 @@ func (f *fakeDocker) ContainerCreate(_ context.Context, opts docker.ContainerCre
 	return docker.ContainerCreateResult{ID: "proxy"}, nil
 }
 
-func (f *fakeDocker) CopyToContainer(_ context.Context, _ string, opts docker.CopyToContainerOptions) (docker.CopyToContainerResult, error) {
-	f.calls = append(f.calls, "copy")
+func (f *fakeDocker) CopyToContainer(ctx context.Context, _ string, opts docker.CopyToContainerOptions) (docker.CopyToContainerResult, error) {
+	if err := f.call(ctx, "copy"); err != nil {
+		return docker.CopyToContainerResult{}, err
+	}
 	f.copied = map[string]string{}
 	tr := tar.NewReader(opts.Content)
 	for {
@@ -57,12 +74,17 @@ func (f *fakeDocker) CopyToContainer(_ context.Context, _ string, opts docker.Co
 	}
 }
 
-func (f *fakeDocker) ContainerStart(context.Context, string, docker.ContainerStartOptions) (docker.ContainerStartResult, error) {
-	f.calls = append(f.calls, "start")
-	return docker.ContainerStartResult{}, nil
+func (f *fakeDocker) ContainerStart(ctx context.Context, _ string, _ docker.ContainerStartOptions) (docker.ContainerStartResult, error) {
+	return docker.ContainerStartResult{}, f.call(ctx, "start")
 }
 
-func (f *fakeDocker) ContainerInspect(context.Context, string, docker.ContainerInspectOptions) (docker.ContainerInspectResult, error) {
+func (f *fakeDocker) ContainerInspect(ctx context.Context, _ string, _ docker.ContainerInspectOptions) (docker.ContainerInspectResult, error) {
+	if f.cancelAt == "inspect" {
+		f.cancel()
+	}
+	if err := ctx.Err(); err != nil {
+		return docker.ContainerInspectResult{}, err
+	}
 	return docker.ContainerInspectResult{Container: container.InspectResponse{State: &f.state, NetworkSettings: &container.NetworkSettings{}}}, nil
 }
 
@@ -72,9 +94,8 @@ func (f *fakeDocker) ContainerLogs(context.Context, string, docker.ContainerLogs
 	return io.NopCloser(bytes.NewReader(frame)), nil
 }
 
-func (f *fakeDocker) ContainerRemove(context.Context, string, docker.ContainerRemoveOptions) (docker.ContainerRemoveResult, error) {
-	f.calls = append(f.calls, "remove")
-	return docker.ContainerRemoveResult{}, nil
+func (f *fakeDocker) ContainerRemove(ctx context.Context, _ string, _ docker.ContainerRemoveOptions) (docker.ContainerRemoveResult, error) {
+	return docker.ContainerRemoveResult{}, f.call(ctx, "remove")
 }
 
 func TestRunProxyImageReportsWhyTheProxyExited(t *testing.T) {
@@ -90,6 +111,24 @@ func TestRunProxyImageReportsWhyTheProxyExited(t *testing.T) {
 	}
 	if want := []string{"create", "start", "remove"}; !slices.Equal(api.calls, want) {
 		t.Errorf("calls = %v, want %v", api.calls, want)
+	}
+}
+
+func TestRunProxyImageRemovesTheContainerWhenCanceled(t *testing.T) {
+	for _, cancelAt := range []string{"copy", "start", "inspect"} {
+		t.Run(cancelAt, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			api := &fakeDocker{state: container.State{Status: container.StateRunning}, cancelAt: cancelAt, cancel: cancel}
+
+			_, err := RunProxyImage(ctx, api, &ProxyConfig{RawConfig: make([]byte, maxEnvSize)})
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("RunProxyImage() error = %v, want context.Canceled", err)
+			}
+			if !slices.Contains(api.calls, "remove") {
+				t.Errorf("calls = %v, want the container removed", api.calls)
+			}
+		})
 	}
 }
 

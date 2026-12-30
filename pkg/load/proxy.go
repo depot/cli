@@ -109,11 +109,19 @@ func RunProxyImage(ctx context.Context, dockerapi docker.APIClient, config *Prox
 		return nil, err
 	}
 
+	// Remove the container unless it becomes ready, also when ctx is canceled.
+	ready := false
+	defer func() {
+		if ready {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = StopProxyContainer(ctx, dockerapi, resp.ID)
+	}()
+
 	if len(files) > 0 {
 		if err := copyFiles(ctx, dockerapi, resp.ID, files); err != nil {
-			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			defer cancel()
-			_ = StopProxyContainer(ctx, dockerapi, resp.ID)
 			return nil, fmt.Errorf("unable to copy the image config to the registry proxy: %w", err)
 		}
 	}
@@ -126,9 +134,6 @@ func RunProxyImage(ctx context.Context, dockerapi docker.APIClient, config *Prox
 	for retries := 0; retries < 10; retries++ {
 		result, err := dockerapi.ContainerInspect(ctx, resp.ID, docker.ContainerInspectOptions{})
 		if err != nil {
-			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			defer cancel()
-			_ = StopProxyContainer(ctx, dockerapi, resp.ID)
 			return nil, err
 		}
 
@@ -140,6 +145,7 @@ func RunProxyImage(ctx context.Context, dockerapi docker.APIClient, config *Prox
 				proxyPortOnHost = bind.HostPort
 			}
 
+			ready = true
 			return &ProxyContainer{
 				ID:   resp.ID,
 				Port: proxyPortOnHost,
@@ -152,15 +158,16 @@ func RunProxyImage(ctx context.Context, dockerapi docker.APIClient, config *Prox
 			break
 		}
 
-		time.Sleep(1 * time.Second)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(1 * time.Second):
+		}
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
 	if line := lastProxyLog(ctx, dockerapi, resp.ID); line != "" {
 		notReady = fmt.Errorf("%w: %s", notReady, line)
 	}
-	_ = StopProxyContainer(ctx, dockerapi, resp.ID)
 	return nil, notReady
 }
 
