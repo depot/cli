@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -45,8 +46,9 @@ func PushManifest(ctx context.Context, registryToken *Token, refspec reference.S
 	for {
 		attempts += 1
 
-		blobUnknown, err := putManifest(ctx, registryToken, url, manifest.MediaType, manifestBytes)
-		if !blobUnknown || attempts > len(manifestRetryDelays) {
+		err := putManifest(ctx, registryToken, url, manifest.MediaType, manifestBytes)
+		var blobUnknown *manifestBlobUnknownError
+		if !errors.As(err, &blobUnknown) || attempts > len(manifestRetryDelays) {
 			return err
 		}
 
@@ -58,12 +60,11 @@ func PushManifest(ctx context.Context, registryToken *Token, refspec reference.S
 	}
 }
 
-// putManifest makes one attempt to push a manifest. blobUnknown reports whether
-// the registry rejected it because it does not know a blob the manifest references.
-func putManifest(ctx context.Context, registryToken *Token, url, mediaType string, manifestBytes []byte) (blobUnknown bool, err error) {
+// putManifest makes one attempt to push a manifest.
+func putManifest(ctx context.Context, registryToken *Token, url, mediaType string, manifestBytes []byte) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, url, bytes.NewReader(manifestBytes))
 	if err != nil {
-		return false, err
+		return err
 	}
 	req.Header.Set("User-Agent", depotapi.Agent())
 	req.Header.Set("Content-Type", mediaType)
@@ -71,19 +72,47 @@ func putManifest(ctx context.Context, registryToken *Token, url, mediaType strin
 
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return false, err
+		return err
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode/100 == 2 {
-		return false, nil
+		return nil
 	}
 
 	body, err := io.ReadAll(res.Body)
 	if err != nil {
-		return false, err
+		return err
 	}
-	blobUnknown = res.StatusCode == http.StatusBadRequest && bytes.Contains(body, []byte("MANIFEST_BLOB_UNKNOWN"))
-	return blobUnknown, fmt.Errorf("unexpected status code: %s %s", res.Status, string(body))
+	err = fmt.Errorf("unexpected status code: %s %s", res.Status, string(body))
+	if res.StatusCode == http.StatusBadRequest && hasErrorCode(body, "MANIFEST_BLOB_UNKNOWN") {
+		return &manifestBlobUnknownError{err}
+	}
+	return err
+}
+
+// manifestBlobUnknownError is a registry's rejection of a manifest because it
+// does not know a blob the manifest references.
+type manifestBlobUnknownError struct{ err error }
+
+func (e *manifestBlobUnknownError) Error() string { return e.err.Error() }
+func (e *manifestBlobUnknownError) Unwrap() error { return e.err }
+
+// hasErrorCode reports whether a registry's error response contains an error code.
+func hasErrorCode(body []byte, code string) bool {
+	var response struct {
+		Errors []struct {
+			Code string `json:"code"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(body, &response); err != nil {
+		return false
+	}
+	for _, e := range response.Errors {
+		if e.Code == code {
+			return true
+		}
+	}
+	return false
 }
 
 type ImageDescriptors struct {

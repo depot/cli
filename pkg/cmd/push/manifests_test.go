@@ -17,7 +17,7 @@ import (
 const (
 	testManifest    = `{"schemaVersion":2}`
 	blobUnknownBody = `{"errors":[{"code":"MANIFEST_BLOB_UNKNOWN","message":"blob unknown to registry","detail":"sha256:abc"}]}`
-	invalidBody     = `{"errors":[{"code":"MANIFEST_INVALID","message":"manifest invalid"}]}`
+	invalidBody     = `{"errors":[{"code":"MANIFEST_INVALID","message":"not MANIFEST_BLOB_UNKNOWN"}]}`
 )
 
 // startRegistry serves handler as a registry and returns a refspec for a
@@ -105,6 +105,7 @@ func TestPushManifestDoesNotRetryOtherErrors(t *testing.T) {
 		want   string
 	}{
 		{"another 400", http.StatusBadRequest, invalidBody, "unexpected status code: 400 Bad Request " + invalidBody},
+		{"400 that is not JSON", http.StatusBadRequest, "MANIFEST_BLOB_UNKNOWN", "unexpected status code: 400 Bad Request MANIFEST_BLOB_UNKNOWN"},
 		{"blob unknown with another status", http.StatusNotFound, blobUnknownBody, "unexpected status code: 404 Not Found " + blobUnknownBody},
 	}
 	for _, tt := range tests {
