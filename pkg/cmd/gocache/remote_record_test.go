@@ -3,6 +3,8 @@ package gocache
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -152,5 +154,46 @@ func TestDiskCachePutReplacesActionOutput(t *testing.T) {
 	for _, content := range [][]byte{first, second, first} {
 		putOutput(t, dc, actionIDOf("a"), content)
 		assertCached(t, dc, actionIDOf("a"), content)
+	}
+}
+
+func TestRemoteCachePutSeparatesTokensWithoutOrganization(t *testing.T) {
+	runToken := func(orgID string, expiry int) string {
+		claims := fmt.Sprintf(`{"exp":%d,"sub":"spiffe://depot.test/org/%s/sandbox/a"}`, expiry, orgID)
+		return "header." + base64.RawURLEncoding.EncodeToString([]byte(claims)) + ".signature"
+	}
+	tests := []struct {
+		name          string
+		first, second string
+		wantUploads   int
+	}{
+		{"same token", "token-a", "token-a", 1},
+		{"other token", "token-a", "token-b", 2},
+		{"refreshed run token", runToken("a", 1), runToken("a", 2), 1},
+		{"run token of other organization", runToken("a", 1), runToken("b", 1), 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			remote := newFakeRemote(t)
+			disk := newTestDiskCache(t)
+			content := []byte("compiled package")
+			for _, token := range []string{tt.first, tt.second} {
+				cache := NewCache(remote.URL, "", token, disk.Dir, false).RemoteCache
+				if _, err := cache.Put(context.Background(), actionIDOf("a"), outputIDOf(content), int64(len(content)), bytes.NewReader(content)); err != nil {
+					t.Fatal(err)
+				}
+				cache.wg.Wait()
+				cache.CtxCancel()
+
+				record, err := os.ReadFile(fileNameRemoteRecord(disk.Dir, actionIDOf("a")))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if strings.Contains(string(record), token) {
+					t.Fatal("the record contains the token")
+				}
+			}
+			remote.assertUploads(t, tt.wantUploads)
+		})
 	}
 }

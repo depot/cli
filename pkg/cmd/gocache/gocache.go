@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -583,7 +584,17 @@ func (c *RemoteCache) hasRecentRemoteEntry(actionID, outputID string) bool {
 }
 
 func (c *RemoteCache) remoteRecord(outputID string) string {
-	return strings.Join([]string{outputID, c.BaseURL, c.OrgID}, "\n")
+	return strings.Join([]string{outputID, c.BaseURL, c.recordOwner()}, "\n")
+}
+
+func (c *RemoteCache) recordOwner() string {
+	if c.OrgID != "" {
+		return c.OrgID
+	}
+	if orgID := runtoken.Org(c.Token); orgID != "" {
+		return orgID
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(c.Token)))
 }
 
 // indexEntry is the metadata that DiskCache stores on disk for an ActionID.
