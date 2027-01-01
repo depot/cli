@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/containerd/containerd/v2/core/images"
@@ -22,7 +24,14 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
+// manifestRetryDelays are the waits between attempts to push a manifest that the
+// registry rejected with MANIFEST_BLOB_UNKNOWN.
+var manifestRetryDelays = []time.Duration{1 * time.Second, 2 * time.Second, 4 * time.Second}
+
 // PushManifest pushes a manifest to a registry.
+//
+// A registry may not see a blob immediately after its upload completes, so a
+// manifest rejected with MANIFEST_BLOB_UNKNOWN is retried a few times.
 func PushManifest(ctx context.Context, registryToken *Token, refspec reference.Spec, tag string, manifest ocispecs.Descriptor, manifestBytes []byte) error {
 	// Reversing the refspec's path.Join behavior.
 	i := strings.Index(refspec.Locator, "/")
@@ -33,12 +42,32 @@ func PushManifest(ctx context.Context, registryToken *Token, refspec reference.S
 
 	url := fmt.Sprintf("https://%s/v2/%s/manifests/%s", host, repository, tag)
 
+	attempts := 0
+	for {
+		attempts += 1
+
+		err := putManifest(ctx, registryToken, url, manifest.MediaType, manifestBytes)
+		var blobUnknown *manifestBlobUnknownError
+		if !errors.As(err, &blobUnknown) || attempts > len(manifestRetryDelays) {
+			return err
+		}
+
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(manifestRetryDelays[attempts-1]):
+		}
+	}
+}
+
+// putManifest makes one attempt to push a manifest.
+func putManifest(ctx context.Context, registryToken *Token, url, mediaType string, manifestBytes []byte) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, url, bytes.NewReader(manifestBytes))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("User-Agent", depotapi.Agent())
-	req.Header.Set("Content-Type", manifest.MediaType)
+	req.Header.Set("Content-Type", mediaType)
 	req.Header.Set("Authorization", fmt.Sprintf("%s %s", registryToken.Scheme, registryToken.Token))
 
 	res, err := http.DefaultClient.Do(req)
@@ -54,7 +83,36 @@ func PushManifest(ctx context.Context, registryToken *Token, refspec reference.S
 	if err != nil {
 		return err
 	}
-	return fmt.Errorf("unexpected status code: %s %s", res.Status, string(body))
+	err = fmt.Errorf("unexpected status code: %s %s", res.Status, string(body))
+	if res.StatusCode == http.StatusBadRequest && hasErrorCode(body, "MANIFEST_BLOB_UNKNOWN") {
+		return &manifestBlobUnknownError{err}
+	}
+	return err
+}
+
+// manifestBlobUnknownError is a registry's rejection of a manifest because it
+// does not know a blob the manifest references.
+type manifestBlobUnknownError struct{ err error }
+
+func (e *manifestBlobUnknownError) Error() string { return e.err.Error() }
+func (e *manifestBlobUnknownError) Unwrap() error { return e.err }
+
+// hasErrorCode reports whether a registry's error response contains an error code.
+func hasErrorCode(body []byte, code string) bool {
+	var response struct {
+		Errors []struct {
+			Code string `json:"code"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(body, &response); err != nil {
+		return false
+	}
+	for _, e := range response.Errors {
+		if e.Code == code {
+			return true
+		}
+	}
+	return false
 }
 
 type ImageDescriptors struct {
