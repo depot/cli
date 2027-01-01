@@ -109,6 +109,87 @@ func TestDetectSecretsFromFileGitHubToken(t *testing.T) {
 	assertStringSliceEqual(t, secrets, []string{"GITHUB_TOKEN"})
 }
 
+func TestDetectSecretsFromFileCompoundExpressions(t *testing.T) {
+	content := `
+fallback: ${{ secrets.PRIMARY || secrets.FALLBACK }}
+negated: ${{ !secrets.OPT_OUT }}
+condition: ${{ github.event_name == 'push' && secrets.DEPLOY_KEY != '' }}
+formatted: ${{ format('Bearer {0}', secrets.API_TOKEN) }}
+multiline: ${{
+  github.ref == 'refs/heads/main' &&
+  secrets.MULTILINE_SECRET != ''
+}}
+ignored_literal: ${{ 'secrets.IN_STRING' }}
+ignored_prefixed: ${{ my_secrets.PREFIXED }}
+ignored_nested: ${{ foo.secrets.NESTED }}
+ignored_chained: ${{ secrets.CHAINED.sub }}
+ignored_outside: secrets.OUTSIDE_EXPR
+`
+	path := writeTempTextFile(t, t.TempDir(), "compound-secrets.yml", content)
+
+	secrets, err := DetectSecretsFromFile(path)
+	if err != nil {
+		t.Fatalf("DetectSecretsFromFile failed: %v", err)
+	}
+
+	assertStringSliceEqual(t, secrets, []string{
+		"API_TOKEN",
+		"DEPLOY_KEY",
+		"FALLBACK",
+		"MULTILINE_SECRET",
+		"OPT_OUT",
+		"PRIMARY",
+	})
+}
+
+func TestDetectVariablesFromFileCompoundExpressions(t *testing.T) {
+	content := `
+fallback: ${{ vars.REGION || vars.DEFAULT_REGION }}
+negated: ${{ !vars.SKIP_DEPLOY && vars.ENV == 'prod' }}
+formatted: ${{ format('{0}-{1}', vars.PREFIX, vars.SUFFIX) }}
+ignored_literal: ${{ 'vars.IN_STRING' }}
+ignored_prefixed: ${{ my_vars.PREFIXED }}
+ignored_nested: ${{ foo.vars.NESTED }}
+ignored_chained: ${{ vars.CHAINED.sub }}
+ignored_outside: vars.OUTSIDE_EXPR
+`
+	path := writeTempTextFile(t, t.TempDir(), "compound-vars.yml", content)
+
+	variables, err := DetectVariablesFromFile(path)
+	if err != nil {
+		t.Fatalf("DetectVariablesFromFile failed: %v", err)
+	}
+
+	assertStringSliceEqual(t, variables, []string{
+		"DEFAULT_REGION",
+		"ENV",
+		"PREFIX",
+		"REGION",
+		"SKIP_DEPLOY",
+		"SUFFIX",
+	})
+}
+
+func TestDetectSecretsAndVariablesFromFileEmpty(t *testing.T) {
+	path := writeTempTextFile(t, t.TempDir(), "empty.yml", "")
+
+	secrets, err := DetectSecretsFromFile(path)
+	if err != nil {
+		t.Fatalf("DetectSecretsFromFile failed: %v", err)
+	}
+	if len(secrets) != 0 {
+		t.Fatalf("expected no secrets, got %v", secrets)
+	}
+
+	variables, err := DetectVariablesFromFile(path)
+	if err != nil {
+		t.Fatalf("DetectVariablesFromFile failed: %v", err)
+	}
+	if len(variables) != 0 {
+		t.Fatalf("expected no variables, got %v", variables)
+	}
+}
+
 func writeTempTextFile(t *testing.T, dir, name, content string) string {
 	t.Helper()
 
