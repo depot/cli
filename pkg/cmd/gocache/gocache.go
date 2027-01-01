@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -452,6 +454,7 @@ func (c *RemoteCache) Get(ctx context.Context, actionID string) (outputID, diskP
 		// If we are unable to write to disk, return that we do not have the cached file.
 		return "", "", nil
 	}
+	c.recordRemoteEntry(actionID, outputID)
 	if c.Verbose {
 		dur := time.Since(now)
 		log.Printf("GET /gocache/v1/%s: %d bytes in %v", actionID, size, dur)
@@ -507,7 +510,7 @@ func (c *RemoteCache) Put(ctx context.Context, actionID, outputID string, size i
 		return "", fmt.Errorf("unable to write actionID %s to disk: %w", actionID, err)
 	}
 
-	if len(outputID) == 0 {
+	if len(outputID) == 0 || c.hasRecentRemoteEntry(actionID, outputID) {
 		return diskPath, nil
 	}
 
@@ -553,9 +556,45 @@ func (c *RemoteCache) Put(ctx context.Context, actionID, outputID string, size i
 			}
 			return
 		}
+		c.recordRemoteEntry(actionID, outputID)
 	}()
 
 	return diskPath, nil
+}
+
+// The remote cache can expire an entry without notice, so a record is trusted
+// for much less time than the shortest retention period of 7 days.
+const remoteRecordLifetime = 24 * time.Hour
+
+func (c *RemoteCache) recordRemoteEntry(actionID, outputID string) {
+	recordFile := fileNameRemoteRecord(c.Disk.Dir, actionID)
+	if _, err := writeAtomic(recordFile, strings.NewReader(c.remoteRecord(outputID))); err != nil && c.Verbose {
+		log.Printf("unable to record remote entry for actionID %s: %v", actionID, err)
+	}
+}
+
+func (c *RemoteCache) hasRecentRemoteEntry(actionID, outputID string) bool {
+	recordFile := fileNameRemoteRecord(c.Disk.Dir, actionID)
+	fi, err := os.Stat(recordFile)
+	if err != nil || time.Since(fi.ModTime()) > remoteRecordLifetime {
+		return false
+	}
+	record, err := os.ReadFile(recordFile)
+	return err == nil && string(record) == c.remoteRecord(outputID)
+}
+
+func (c *RemoteCache) remoteRecord(outputID string) string {
+	return strings.Join([]string{outputID, c.BaseURL, c.recordOwner()}, "\n")
+}
+
+func (c *RemoteCache) recordOwner() string {
+	if c.OrgID != "" {
+		return c.OrgID
+	}
+	if orgID := runtoken.Org(c.Token); orgID != "" {
+		return orgID
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(c.Token)))
 }
 
 // indexEntry is the metadata that DiskCache stores on disk for an ActionID.
@@ -620,8 +659,8 @@ func (dc *DiskCache) Put(ctx context.Context, actionID, objectID string, size in
 	// Skip writing the file if it already exists and is the right size.
 	stat, err := os.Stat(file)
 	if err == nil && stat.Size() == size {
-		_, err = os.Stat(actionFile)
-		if err == nil {
+		currentID, _, err := dc.Get(ctx, actionID)
+		if err == nil && currentID == objectID {
 			return file, nil
 		}
 	}
@@ -694,4 +733,9 @@ func fileNameAction(dir, actionID string) string {
 
 func fileNameOutput(dir, outputID string) string {
 	return fileName(dir, outputID, "d")
+}
+
+// The go command trims only files that end in "-a" or "-d".
+func fileNameRemoteRecord(dir, actionID string) string {
+	return fileName(dir, actionID, "remote-a")
 }

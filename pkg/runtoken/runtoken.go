@@ -180,7 +180,7 @@ func expiry(token string) time.Time {
 }
 
 // Org reads the organization a sandbox token names, unverified, from its subject spiffe://<domain>/org/<id>/...
-// It is "" when the token names none. The API checks the token itself; this only fills in what a command prints.
+// It is "" when the token names none. The API checks the token itself; use this only for output and local cache records.
 func Org(token string) string {
 	_, path, _ := strings.Cut(strings.TrimPrefix(claims(token).Sub, "spiffe://"), "/")
 	parts := strings.Split(path, "/")
