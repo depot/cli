@@ -64,12 +64,12 @@ func run() error {
 		return err
 	}
 
-	rawConfig, err := base64.StdEncoding.DecodeString(os.Getenv("CONFIG"))
+	rawConfig, err := readImageEnv("CONFIG")
 	if err != nil {
 		return err
 	}
 
-	rawManifest, err := base64.StdEncoding.DecodeString(os.Getenv("MANIFEST"))
+	rawManifest, err := readImageEnv("MANIFEST")
 	if err != nil {
 		return err
 	}
@@ -120,6 +120,22 @@ func run() error {
 	return nil
 }
 
+// readImageEnv returns the value of an environment variable. The CLI passes a
+// value that is too long for the environment as a file, named by the variable
+// with the suffix _FILE.
+func readImageEnv(name string) ([]byte, error) {
+	if path := os.Getenv(name + "_FILE"); path != "" {
+		return os.ReadFile(path)
+	}
+	return base64.StdEncoding.DecodeString(os.Getenv(name))
+}
+
+const (
+	// The CLI stops waiting for the proxy after about 10 seconds.
+	connectTimeout       = 10 * time.Second
+	connectRetryInterval = 500 * time.Millisecond
+)
+
 func NewContentClient(ctx context.Context, caCert, certPEM, keyPEM []byte, serverName, buildkitdAddress string) (contentv1.ContentClient, error) {
 	certPool := x509.NewCertPool()
 	if ok := certPool.AppendCertsFromPEM(caCert); !ok {
@@ -148,12 +164,24 @@ func NewContentClient(ctx context.Context, caCert, certPEM, keyPEM []byte, serve
 		grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: 10 * time.Second}),
 	}
 
-	conn, err := grpc.DialContext(ctx, buildkitdAddress, opts...)
-	if err != nil {
-		return nil, err
-	}
+	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
+	defer cancel()
 
-	return contentv1.NewContentClient(conn), nil
+	log.Printf("Connecting to the builder")
+	for {
+		conn, err := grpc.DialContext(ctx, buildkitdAddress, opts...)
+		if err == nil {
+			return contentv1.NewContentClient(conn), nil
+		}
+		// DialContext gives up after one failed connection, so a single
+		// reset or refused connection would otherwise fail the load.
+		log.Printf("Unable to connect to the builder: %v", err)
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(connectRetryInterval):
+		}
+	}
 }
 
 // Registry is a small docker registry serving a single image by forwarding requests to the BuildKit cache.

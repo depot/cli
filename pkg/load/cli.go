@@ -2,6 +2,7 @@ package load
 
 import (
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/docker/buildx/util/platformutil"
 	"github.com/moby/buildkit/client"
 	"github.com/moby/buildkit/util/progress/progressui"
+	ocispecs "github.com/opencontainers/image-spec/specs-go/v1"
 )
 
 // DepotLoadOptions are options to load images from the depot hosted registry.
@@ -164,12 +166,34 @@ func WithDockerLoad(buildOpts map[string]build.Options) map[string]build.Options
 // WithSelectiveDockerLoad returns the options to build again after a fast
 // load failed. The first build already wrote every other output, so each
 // target to load exports only to Docker and the other targets export nothing.
+//
+// The docker exporter accepts neither several platforms nor attestations, so
+// each target to load builds only the image that a fast load would have loaded.
 func WithSelectiveDockerLoad(buildOpts map[string]build.Options, targetsToLoad []string) map[string]build.Options {
+	// A target that others use as a context must keep all the platforms they build for.
+	linked := map[string]bool{}
+	for _, buildOpt := range buildOpts {
+		for _, namedContext := range buildOpt.Inputs.NamedContexts {
+			if target, ok := strings.CutPrefix(namedContext.Path, "target:"); ok {
+				linked[target] = true
+			}
+		}
+	}
+
 	for key, buildOpt := range buildOpts {
 		if buildOpt.CallFunc != nil {
 			continue
 		}
 		if slices.Contains(targetsToLoad, key) {
+			if len(buildOpt.Platforms) > 1 && !linked[key] {
+				buildOpt.Platforms = []ocispecs.Platform{hostPlatform(buildOpt.Platforms)}
+			}
+			// A nil value disables an attestation.
+			attests := make(map[string]*string, len(buildOpt.Attests))
+			for name := range buildOpt.Attests {
+				attests[name] = nil
+			}
+			buildOpt.Attests = attests
 			buildOpt.Exports = []client.ExportEntry{{Type: "docker", Attrs: map[string]string{}}}
 		} else {
 			buildOpt.Exports = []client.ExportEntry{{Type: "cacheonly"}}
@@ -177,6 +201,17 @@ func WithSelectiveDockerLoad(buildOpts map[string]build.Options, targetsToLoad [
 		buildOpts[key] = buildOpt
 	}
 	return buildOpts
+}
+
+// hostPlatform returns the platform with the architecture of the CLI host, or
+// the first platform when there is none, like chooseNodeResponse.
+func hostPlatform(platforms []ocispecs.Platform) ocispecs.Platform {
+	for _, platform := range platforms {
+		if platform.Architecture == runtime.GOARCH {
+			return platform
+		}
+	}
+	return platforms[0]
 }
 
 // https://github.com/moby/containerd/blob/96c5ae04b6784e180aaeee50fba715ac448ddb0d/reference/docker/reference.go#L27-L31
