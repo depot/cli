@@ -8,7 +8,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/depot/cli/pkg/helpers"
+	coreci "github.com/depot/cli/pkg/ci"
 	"github.com/depot/cli/pkg/oidc"
 )
 
@@ -54,7 +54,7 @@ func resolveOIDCCredentialWithProviders(ctx context.Context, providers []oidc.OI
 }
 
 func configureDepotCIOIDCEnv() func() {
-	if !helpers.IsRunningInDepotCI(os.Getenv) {
+	if !coreci.IsRunningInDepotCI(os.Getenv) {
 		return func() {}
 	}
 	restoreRequestURL := setEnvDefault("ACTIONS_ID_TOKEN_REQUEST_URL", depotCIOIDCRequestURL)

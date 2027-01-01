@@ -14,6 +14,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/depot/cli/pkg/api"
+	"github.com/depot/cli/pkg/ci"
 	"github.com/depot/cli/pkg/debuglog"
 	"github.com/depot/cli/pkg/helpers"
 	"github.com/depot/cli/pkg/keepalive"
@@ -98,7 +99,7 @@ func Acquire(ctx context.Context, buildID, token, platform string) (*Machine, er
 			m.Addr = connection.Active.Endpoint
 			m.ServerName = connection.Active.ServerName
 
-			depotCI := helpers.IsRunningInDepotCI(os.Getenv)
+			depotCI := ci.IsRunningInDepotCI(os.Getenv)
 			if depotCI || helpers.IsDepotGitHubActionsRunner() {
 				// if this is failing, we can check what the actual issue is by ssh'ing into the GHA runner machine
 				_ = AllowBuilderIPViaHTTP(ctx, m.Addr, depotCI)

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/depot/cli/pkg/helpers"
+	coreci "github.com/depot/cli/pkg/ci"
 	"github.com/depot/cli/pkg/oidc"
 )
 
@@ -90,7 +90,7 @@ func TestResolveOIDCCredentialReportsMissingCredential(t *testing.T) {
 
 func TestConfigureDepotCIOIDCEnv(t *testing.T) {
 	t.Setenv("GITHUB_ACTIONS", "true")
-	t.Setenv("RUNNER_NAME", helpers.DepotCIRunnerName)
+	t.Setenv("RUNNER_NAME", coreci.DepotCIRunnerName)
 	t.Setenv("DEPOT_ORG_ID", "org-1")
 	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_URL", "")
 	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "")
@@ -107,7 +107,7 @@ func TestConfigureDepotCIOIDCEnv(t *testing.T) {
 
 func TestConfigureDepotCIOIDCEnvPreservesExistingValues(t *testing.T) {
 	t.Setenv("GITHUB_ACTIONS", "true")
-	t.Setenv("RUNNER_NAME", helpers.DepotCIRunnerName)
+	t.Setenv("RUNNER_NAME", coreci.DepotCIRunnerName)
 	t.Setenv("DEPOT_ORG_ID", "org-1")
 	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_URL", "https://existing")
 	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "existing-token")
@@ -141,7 +141,7 @@ func TestConfigureDepotCIOIDCEnvDoesNotSetValuesOutsideDepotCI(t *testing.T) {
 
 func TestResolveOIDCCredentialRestoresInjectedDepotCIEnv(t *testing.T) {
 	t.Setenv("GITHUB_ACTIONS", "true")
-	t.Setenv("RUNNER_NAME", helpers.DepotCIRunnerName)
+	t.Setenv("RUNNER_NAME", coreci.DepotCIRunnerName)
 	t.Setenv("DEPOT_ORG_ID", "org-1")
 	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_URL", "")
 	t.Setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "")
