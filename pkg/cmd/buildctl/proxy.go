@@ -10,6 +10,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	content "github.com/containerd/containerd/api/services/content/v1"
@@ -120,6 +121,36 @@ type ProxyState struct {
 	SummaryURL string           // SummaryURL is the UI summary page.
 	Reporter   progress.Writer  // Reporter forwards status events to the API.
 	Err        error            // Err is set when the connection cannot be established or the build fails.
+
+	mu     sync.Mutex // mu guards solves and the errors that Solve calls write to Err.
+	solves int        // solves counts the Solve calls that have not returned.
+}
+
+func (s *ProxyState) solveStarted() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.solves++
+}
+
+func (s *ProxyState) solveFinished(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.solves--
+	if err != nil {
+		s.Err = err
+	}
+}
+
+// buildErr returns the result of the build after Proxy returns. Proxy does not
+// wait for its handlers when the client disconnects, so a solve can still be
+// running. The client did not get the result of that solve, so the build is canceled.
+func (s *ProxyState) buildErr() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.Err == nil && s.solves > 0 {
+		return context.Canceled
+	}
+	return s.Err
 }
 
 type ControlProxy struct {
@@ -187,10 +218,9 @@ func (p *ControlProxy) Solve(ctx context.Context, in *control.SolveRequest) (*co
 	client := control.NewControlClient(state.Conn)
 	// DEPOT: stop recording the build steps and traces on the server.
 	in.Internal = true
+	state.solveStarted()
 	res, err := client.Solve(ctx, in)
-	if err != nil {
-		state.Err = err
-	}
+	state.solveFinished(err)
 	return res, err
 }
 

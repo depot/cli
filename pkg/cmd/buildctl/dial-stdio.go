@@ -117,7 +117,7 @@ func run() error {
 
 		// Report that the build has finished.
 		if buildFinish != nil {
-			buildFinish(state.Err)
+			buildFinish(state.buildErr())
 		}
 	}()
 
