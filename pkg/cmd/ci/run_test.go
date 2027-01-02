@@ -328,83 +328,182 @@ func TestResolveHEADRef(t *testing.T) {
 	}
 }
 
-func TestFindUntrackedDepotFiles_includesNewActions(t *testing.T) {
+func TestFindUntrackedFiles_includesFilesGitDoesNotIgnore(t *testing.T) {
 	bare := initBareRemote(t)
 	clone := cloneRepo(t, bare)
 
-	// Create untracked .depot/ files
-	depotDir := filepath.Join(clone, ".depot", "actions", "my-action")
-	if err := os.MkdirAll(depotDir, 0755); err != nil {
+	actionDir := filepath.Join(clone, ".depot", "actions", "my-action")
+	if err := os.MkdirAll(actionDir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(depotDir, "action.yml"), "name: test")
-
-	files := findUntrackedDepotFiles(clone)
-	if len(files) != 1 {
-		t.Fatalf("expected 1 untracked file, got %d: %v", len(files), files)
+	writeFile(t, filepath.Join(actionDir, "action.yml"), "name: test")
+	writeFile(t, filepath.Join(clone, "notes.txt"), "notes")
+	writeFile(t, filepath.Join(clone, ".gitignore"), "*.log\n")
+	writeFile(t, filepath.Join(clone, "debug.log"), "ignored")
+	nested := filepath.Join(clone, "vendor", "nested")
+	if err := os.MkdirAll(nested, 0755); err != nil {
+		t.Fatal(err)
 	}
-	if files[0] != ".depot/actions/my-action/action.yml" {
-		t.Errorf("expected .depot/actions/my-action/action.yml, got %q", files[0])
+	run(t, nested, "git", "init")
+	writeFile(t, filepath.Join(nested, "file.txt"), "nested")
+
+	var paths []string
+	for _, file := range findUntrackedFiles(clone) {
+		paths = append(paths, file.path)
+	}
+	want := []string{".depot/actions/my-action/action.yml", ".gitignore", "notes.txt"}
+	if !slices.Equal(paths, want) {
+		t.Fatalf("findUntrackedFiles = %v, want %v", paths, want)
 	}
 }
 
-func TestFindUntrackedDepotFiles_emptyWhenAllTracked(t *testing.T) {
+func TestFindUntrackedFiles_emptyWhenAllTracked(t *testing.T) {
 	bare := initBareRemote(t)
 	clone := cloneRepo(t, bare)
 
-	files := findUntrackedDepotFiles(clone)
-	if len(files) != 0 {
+	if files := findUntrackedFiles(clone); len(files) != 0 {
 		t.Fatalf("expected no untracked files, got %d: %v", len(files), files)
 	}
 }
 
-func TestFindUntrackedDepotFiles_excludesNonDepotFiles(t *testing.T) {
+func TestDetectPatch_includesUntrackedFilesAndKeepsIndex(t *testing.T) {
 	bare := initBareRemote(t)
 	clone := cloneRepo(t, bare)
 
-	// Create untracked files both inside and outside .depot/
-	depotDir := filepath.Join(clone, ".depot", "actions", "test")
-	if err := os.MkdirAll(depotDir, 0755); err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, filepath.Join(depotDir, "action.yml"), "name: test")
-	writeFile(t, filepath.Join(clone, "unrelated.txt"), "not depot")
-
-	files := findUntrackedDepotFiles(clone)
-	if len(files) != 1 {
-		t.Fatalf("expected 1 untracked file, got %d: %v", len(files), files)
-	}
-}
-
-func TestDetectPatch_includesUntrackedDepotFiles(t *testing.T) {
-	bare := initBareRemote(t)
-	clone := cloneRepo(t, bare)
-
-	// Create an untracked .depot/ action
+	writeFile(t, filepath.Join(clone, "README.md"), "changed")
+	run(t, clone, "git", "add", "README.md")
+	writeFile(t, filepath.Join(clone, "README.md"), "changed again")
 	actionDir := filepath.Join(clone, ".depot", "actions", "local-action")
 	if err := os.MkdirAll(actionDir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(actionDir, "action.yml"), "name: local\nruns:\n  using: composite\n  steps:\n    - run: echo hi\n      shell: bash")
+	writeFile(t, filepath.Join(actionDir, "action.yml"), "name: local")
+	writeFile(t, filepath.Join(clone, "src file [1].txt"), "untracked")
+	writeFile(t, filepath.Join(clone, ".gitignore"), ".env\n")
+	writeFile(t, filepath.Join(clone, ".env"), "SECRET=1")
 
-	patch := detectPatch(clone)
+	indexBefore := run(t, clone, "git", "ls-files", "--stage")
+	statusBefore := run(t, clone, "git", "status", "--porcelain")
+
+	patch, err := detectPatch(clone)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if patch == nil {
-		t.Fatal("expected patch to be generated for untracked .depot/ files")
+		t.Fatal("expected a patch")
 	}
-	if !strings.Contains(patch.content, ".depot/actions/local-action/action.yml") {
-		t.Error("patch should contain the new action file")
+	for _, want := range []string{"README.md", ".depot/actions/local-action/action.yml", "src file [1].txt", ".gitignore"} {
+		if !strings.Contains(patch.content, want) {
+			t.Errorf("patch does not contain %s:\n%s", want, patch.content)
+		}
+	}
+	if strings.Contains(patch.content, "SECRET=1") {
+		t.Errorf("patch contains the ignored .env file:\n%s", patch.content)
+	}
+	if len(patch.untrackedFiles) != 3 {
+		t.Errorf("expected 3 untracked files, got %v", patch.untrackedFiles)
 	}
 
-	// Verify git state is clean after detectPatch
-	status := run(t, clone, "git", "status", "--short")
-	for _, line := range strings.Split(status, "\n") {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		// All .depot/ files should be back to untracked (??)
-		if strings.Contains(line, ".depot/") && !strings.HasPrefix(line, "??") {
-			t.Errorf("expected .depot/ files to be untracked after detectPatch, got: %s", line)
-		}
+	if got := run(t, clone, "git", "ls-files", "--stage"); got != indexBefore {
+		t.Errorf("index changed:\nbefore:\n%s\nafter:\n%s", indexBefore, got)
+	}
+	if got := run(t, clone, "git", "status", "--porcelain"); got != statusBefore {
+		t.Errorf("git status changed:\nbefore:\n%s\nafter:\n%s", statusBefore, got)
+	}
+}
+
+func TestWriteIntentToAddIndex_fallsBackWithoutPathspecFromFile(t *testing.T) {
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bare := initBareRemote(t)
+	clone := cloneRepo(t, bare)
+	writeFile(t, filepath.Join(clone, "new [1].txt"), "new")
+
+	binDir := t.TempDir()
+	writeFile(t, filepath.Join(binDir, "git"), fmt.Sprintf(`#!/bin/sh
+for arg in "$@"; do
+  case "$arg" in --pathspec-from-file=*) exit 129 ;; esac
+done
+exec %q "$@"
+`, realGit))
+	if err := os.Chmod(filepath.Join(binDir, "git"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	indexFile := filepath.Join(t.TempDir(), "index")
+	if err := writeIntentToAddIndex(clone, indexFile, []untrackedFile{{path: "new [1].txt"}}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_INDEX_FILE", indexFile)
+	if got := run(t, clone, realGit, "ls-files", "--", "new [1].txt"); got != "new [1].txt" {
+		t.Fatalf("expected the file in the index copy, got %q", got)
+	}
+}
+
+func TestDetectPatch_keepsStagedRemovalOfFileLeftOnDisk(t *testing.T) {
+	bare := initBareRemote(t)
+	clone := cloneRepo(t, bare)
+
+	run(t, clone, "git", "rm", "--cached", "--quiet", "README.md")
+	writeFile(t, filepath.Join(clone, "new.txt"), "new")
+	indexBefore := run(t, clone, "git", "ls-files", "--stage")
+	statusBefore := run(t, clone, "git", "status", "--porcelain")
+
+	if patch, err := detectPatch(clone); err != nil || patch == nil {
+		t.Fatalf("expected a patch, got %v, %v", patch, err)
+	}
+
+	if got := run(t, clone, "git", "ls-files", "--stage"); got != indexBefore {
+		t.Errorf("index changed:\nbefore:\n%s\nafter:\n%s", indexBefore, got)
+	}
+	if got := run(t, clone, "git", "status", "--porcelain"); got != statusBefore {
+		t.Errorf("git status changed:\nbefore:\n%s\nafter:\n%s", statusBefore, got)
+	}
+}
+
+func TestDetectPatch_untrackedFilesOverLimitFailBeforeDiff(t *testing.T) {
+	limit := maxWorkspacePatchBytes
+	maxWorkspacePatchBytes = 10
+	t.Cleanup(func() { maxWorkspacePatchBytes = limit })
+
+	bare := initBareRemote(t)
+	clone := cloneRepo(t, bare)
+	writeFile(t, filepath.Join(clone, "dataset.bin"), strings.Repeat("x", 11))
+
+	patch, err := detectPatch(clone)
+	if err == nil {
+		t.Fatalf("expected an error, got patch %v", patch)
+	}
+	if !strings.Contains(err.Error(), "dataset.bin (11B)") {
+		t.Errorf("error does not name the untracked file: %v", err)
+	}
+}
+
+func TestValidateWorkspacePatch_tooLargeNamesLargestUntrackedFiles(t *testing.T) {
+	limit := maxWorkspacePatchBytes
+	maxWorkspacePatchBytes = 10
+	t.Cleanup(func() { maxWorkspacePatchBytes = limit })
+
+	err := validateWorkspacePatch(&patchInfo{
+		mergeBase: "abc123",
+		content:   strings.Repeat("x", 11),
+		untrackedFiles: []untrackedFile{
+			{path: "small.txt", size: 1},
+			{path: "build/output.bin", size: 2 << 30},
+		},
+	})
+	if err == nil {
+		t.Fatal("expected an error for a patch over the limit")
+	}
+	message := err.Error()
+	if !strings.Contains(message, "build/output.bin (2GiB)") {
+		t.Errorf("error does not name the largest untracked file: %s", message)
+	}
+	if strings.Index(message, "build/output.bin") > strings.Index(message, "small.txt") {
+		t.Errorf("error does not list the largest untracked file first: %s", message)
 	}
 }
 
@@ -412,7 +511,10 @@ func TestDetectPatch_noChanges(t *testing.T) {
 	bare := initBareRemote(t)
 	clone := cloneRepo(t, bare)
 
-	patch := detectPatch(clone)
+	patch, err := detectPatch(clone)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if patch != nil {
 		t.Fatalf("expected nil patch when no changes, got %+v", patch)
 	}

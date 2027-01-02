@@ -1,15 +1,18 @@
 package ci
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,6 +21,7 @@ import (
 	"github.com/depot/cli/pkg/helpers"
 	civ1 "github.com/depot/cli/pkg/proto/depot/ci/v1"
 	"github.com/depot/cli/pkg/pty"
+	"github.com/docker/go-units"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 )
@@ -47,7 +51,8 @@ func NewCmdRun() *cobra.Command {
 If there are local changes relative to the remote state of your branch, they are
 automatically uploaded as a patch and applied during the workflow run. For pushed
 branches, the patch contains only unpushed changes; for unpushed branches, the
-patch is relative to the default branch.
+patch is relative to the default branch. The patch includes untracked files that
+git does not ignore, and the command lists them before the upload.
 
 Repositories are detected from GitHub, Origin, and Entire git remotes.
 Use --forge when more than one supported source is configured.
@@ -169,7 +174,10 @@ Use --forge depot to run a Depot Code repository.`,
 			}
 
 			// Detect local changes as a patch
-			patch := detectPatch(workflowDir)
+			patch, err := detectPatch(workflowDir)
+			if err != nil {
+				return err
+			}
 
 			var workspacePatchKey string
 			if patch != nil {
@@ -324,10 +332,22 @@ func resolveHEADRef(workflowDir string) string {
 	return strings.TrimSpace(string(out))
 }
 
+// maxWorkspacePatchBytes is the largest object the Depot Cache accepts in one
+// upload part, which is how UploadCacheEntry sends the patch.
+var maxWorkspacePatchBytes int64 = 5 << 30
+
+const listedUntrackedFilesLimit = 20
+
 type patchInfo struct {
-	baseBranch string
-	mergeBase  string
-	content    string
+	baseBranch     string
+	mergeBase      string
+	content        string
+	untrackedFiles []untrackedFile
+}
+
+type untrackedFile struct {
+	path string
+	size int64
 }
 
 // validateWorkspacePatch returns an error if a detected patch cannot be uploaded safely.
@@ -338,6 +358,10 @@ func validateWorkspacePatch(patch *patchInfo) error {
 	}
 	if patch.mergeBase == "" {
 		return fmt.Errorf("cannot upload workspace patch: empty merge base")
+	}
+	if int64(len(patch.content)) > maxWorkspacePatchBytes {
+		return fmt.Errorf("cannot upload workspace patch: it is %s, more than the %s limit%s",
+			units.BytesSize(float64(len(patch.content))), units.BytesSize(float64(maxWorkspacePatchBytes)), largestUntrackedFilesHint(patch.untrackedFiles))
 	}
 	return nil
 }
@@ -426,11 +450,11 @@ func findMergeBase(workflowDir string) (baseBranch string, mergeBase string, err
 	return defaultBranch, strings.TrimSpace(string(mergeBaseOut)), nil
 }
 
-func detectPatch(workflowDir string) *patchInfo {
+func detectPatch(workflowDir string) (*patchInfo, error) {
 	baseBranch, mergeBase, err := findMergeBase(workflowDir)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: could not determine merge base, skipping patch: %v\n", err)
-		return nil
+		return nil, nil
 	}
 
 	repoRoot := resolveRepoRoot(workflowDir)
@@ -438,53 +462,118 @@ func detectPatch(workflowDir string) *patchInfo {
 		repoRoot = workflowDir
 	}
 
-	// Temporarily track untracked .depot/ files so they appear in the diff.
-	// git diff only sees tracked files; without this, new local actions that
-	// haven't been staged/committed are invisible to the workspace patch.
-	untrackedFiles := findUntrackedDepotFiles(repoRoot)
-	addedToIndex := false
+	untrackedFiles := findUntrackedFiles(repoRoot)
+	var untrackedBytes int64
+	for _, file := range untrackedFiles {
+		untrackedBytes += file.size
+	}
+	if untrackedBytes > maxWorkspacePatchBytes {
+		return nil, fmt.Errorf("cannot upload workspace patch: its untracked files are %s, more than the %s limit%s",
+			units.BytesSize(float64(untrackedBytes)), units.BytesSize(float64(maxWorkspacePatchBytes)), largestUntrackedFilesHint(untrackedFiles))
+	}
+
+	diff := exec.Command("git", "-C", workflowDir, "diff", "--binary", "--no-ext-diff", mergeBase)
 	if len(untrackedFiles) > 0 {
-		addArgs := append([]string{"-C", repoRoot, "add", "-N", "--"}, untrackedFiles...)
-		if err := exec.Command("git", addArgs...).Run(); err != nil {
-			fmt.Fprintf(os.Stderr, "Warning: failed to stage .depot/ files for patch: %v\n", err)
-		} else {
-			addedToIndex = true
-			defer func() {
-				if addedToIndex {
-					resetIntentToAdd(repoRoot, untrackedFiles)
-				}
-			}()
+		indexDir, err := os.MkdirTemp("", "depot-ci-index-")
+		if err == nil {
+			defer os.RemoveAll(indexDir)
+			indexDir, err = filepath.Abs(indexDir)
+		}
+		if err == nil {
+			indexFile := filepath.Join(indexDir, "index")
+			err = writeIntentToAddIndex(repoRoot, indexFile, untrackedFiles)
+			diff.Env = append(os.Environ(), "GIT_INDEX_FILE="+indexFile)
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Warning: failed to add untracked files to the patch: %v\n", err)
+			untrackedFiles = nil
+			diff.Env = nil
 		}
 	}
 
-	diffOut, err := exec.Command("git", "-C", workflowDir, "diff", "--binary", "--no-ext-diff", mergeBase).Output()
-
-	if addedToIndex {
-		resetIntentToAdd(repoRoot, untrackedFiles)
-		addedToIndex = false
-	}
-
+	diffOut, err := diff.Output()
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 
 	content := string(diffOut)
 	if strings.TrimSpace(content) == "" {
-		return nil
+		return nil, nil
 	}
+
+	printUntrackedFiles(untrackedFiles)
 
 	return &patchInfo{
-		baseBranch: baseBranch,
-		mergeBase:  mergeBase,
-		content:    content,
-	}
+		baseBranch:     baseBranch,
+		mergeBase:      mergeBase,
+		content:        content,
+		untrackedFiles: untrackedFiles,
+	}, nil
 }
 
-func resetIntentToAdd(repoRoot string, files []string) {
-	args := append([]string{"-C", repoRoot, "reset", "--"}, files...)
-	if err := exec.Command("git", args...).Run(); err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: failed to reset intent-to-add .depot/ files: %v\n", err)
+// writeIntentToAddIndex writes a copy of the git index to indexFile in which
+// the untracked files are marked intent-to-add, so that git diff shows them.
+// The user's own index does not change, even when the command is interrupted.
+func writeIntentToAddIndex(repoRoot, indexFile string, files []untrackedFile) error {
+	out, err := exec.Command("git", "-C", repoRoot, "rev-parse", "--git-path", "index").Output()
+	if err != nil {
+		return fmt.Errorf("find the git index: %w", err)
 	}
+	indexPath := strings.TrimSpace(string(out))
+	if !filepath.IsAbs(indexPath) {
+		indexPath = filepath.Join(repoRoot, indexPath)
+	}
+	index, err := os.ReadFile(indexPath)
+	if errors.Is(err, os.ErrNotExist) {
+		err = nil
+	} else if err == nil {
+		err = copyIndexFile(indexPath, indexFile, index)
+	}
+	if err != nil {
+		return err
+	}
+
+	paths := make([]string, len(files))
+	for i, file := range files {
+		paths[i] = file.path
+	}
+	return runGitWithPathspecs(repoRoot, indexFile, paths, "-c", "core.splitIndex=false", "add", "--intent-to-add")
+}
+
+// copyIndexFile keeps the modification time of the index in the copy. Git
+// compares file contents for entries changed in the same second as the index
+// was written, and it finds those entries by the modification time.
+func copyIndexFile(indexPath, indexFile string, index []byte) error {
+	info, err := os.Stat(indexPath)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(indexFile, index, 0600); err != nil {
+		return err
+	}
+	return os.Chtimes(indexFile, info.ModTime(), info.ModTime())
+}
+
+// runGitWithPathspecs runs a git command with the given index file on literal
+// paths, given on standard input so that a long list cannot exceed the argument
+// size limit. Git before 2.25 has no --pathspec-from-file and exits with status
+// 129, so the paths are then given as arguments.
+func runGitWithPathspecs(repoRoot, indexFile string, paths []string, args ...string) error {
+	gitArgs := slices.Concat([]string{"-C", repoRoot}, args)
+	env := append(os.Environ(), "GIT_LITERAL_PATHSPECS=1", "GIT_INDEX_FILE="+indexFile)
+
+	cmd := exec.Command("git", slices.Concat(gitArgs, []string{"--pathspec-from-file=-", "--pathspec-file-nul"})...)
+	cmd.Env = env
+	cmd.Stdin = strings.NewReader(strings.Join(paths, "\x00"))
+	err := cmd.Run()
+
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() == 129 {
+		cmd = exec.Command("git", slices.Concat(gitArgs, []string{"--"}, paths)...)
+		cmd.Env = env
+		return cmd.Run()
+	}
+	return err
 }
 
 func resolveRepoRoot(dir string) string {
@@ -495,20 +584,56 @@ func resolveRepoRoot(dir string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// findUntrackedDepotFiles returns untracked files under .depot/ so the
-// workspace patch can include new local actions and workflows.
-func findUntrackedDepotFiles(repoRoot string) []string {
-	out, err := exec.Command("git", "-C", repoRoot, "ls-files", "--others", "--exclude-standard", "--", ".depot/").Output()
+// findUntrackedFiles returns the untracked files that git does not ignore.
+// It leaves out nested git repositories, which git lists as directories.
+func findUntrackedFiles(repoRoot string) []untrackedFile {
+	out, err := exec.Command("git", "-C", repoRoot, "ls-files", "-z", "--others", "--exclude-standard").Output()
 	if err != nil {
 		return nil
 	}
-	var files []string
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if line != "" {
-			files = append(files, line)
+	var files []untrackedFile
+	for _, path := range strings.Split(string(out), "\x00") {
+		if path == "" || strings.HasSuffix(path, "/") {
+			continue
 		}
+		file := untrackedFile{path: path}
+		if info, err := os.Lstat(filepath.Join(repoRoot, path)); err == nil {
+			file.size = info.Size()
+		}
+		files = append(files, file)
 	}
 	return files
+}
+
+func printUntrackedFiles(files []untrackedFile) {
+	if len(files) == 0 {
+		return
+	}
+	noun := "files"
+	if len(files) == 1 {
+		noun = "file"
+	}
+	fmt.Fprintf(os.Stderr, "Including %d untracked %s in the patch:\n", len(files), noun)
+	for _, file := range files[:min(len(files), listedUntrackedFilesLimit)] {
+		fmt.Fprintf(os.Stderr, "  %s\n", file.path)
+	}
+	if len(files) > listedUntrackedFilesLimit {
+		fmt.Fprintf(os.Stderr, "  and %d more\n", len(files)-listedUntrackedFilesLimit)
+	}
+}
+
+func largestUntrackedFilesHint(files []untrackedFile) string {
+	if len(files) == 0 {
+		return ""
+	}
+	largest := slices.Clone(files)
+	slices.SortFunc(largest, func(a, b untrackedFile) int { return cmp.Compare(b.size, a.size) })
+	var hint strings.Builder
+	hint.WriteString(". Largest untracked files in the patch (add them to .gitignore or move them out of the repository):")
+	for _, file := range largest[:min(len(largest), 5)] {
+		fmt.Fprintf(&hint, "\n  %s (%s)", file.path, units.BytesSize(float64(file.size)))
+	}
+	return hint.String()
 }
 
 // resolveJobDeps returns the set of job names that must be included to satisfy
