@@ -172,6 +172,7 @@ func parseGitHubRepo(remoteURL string) string {
 			return ""
 		}
 		path := remoteURL[idx+1:]
+		path = strings.TrimRight(path, "/")
 		path = strings.TrimSuffix(path, ".git")
 		parts := strings.SplitN(path, "/", 3)
 		if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
@@ -189,8 +190,8 @@ func parseGitHubRepo(remoteURL string) string {
 		return ""
 	}
 	path := strings.TrimPrefix(u.Path, "/")
-	path = strings.TrimSuffix(path, ".git")
 	path = strings.TrimRight(path, "/")
+	path = strings.TrimSuffix(path, ".git")
 	parts := strings.SplitN(path, "/", 3)
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
 		return ""
