@@ -1,26 +1,39 @@
 package checks
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/depot/cli/pkg/api"
 	checksv1 "github.com/depot/cli/pkg/proto/depot/checks/v1"
+	codev1beta2 "github.com/depot/cli/pkg/proto/depot/code/v1beta2"
 	"github.com/spf13/cobra"
 )
 
 func newList(o *options) *cobra.Command {
 	p := &pagination{}
 	req := &checksv1.ListChecksRequest{}
-	var repo, forge string
+	var repo, forge, author string
+	var roles []string
 	cmd := &cobra.Command{
 		Use: "list", Aliases: []string{"ls"}, Short: "List checks across review agents", Args: cobra.NoArgs,
 		Long:    "List checks across review agents, following API pages internally up to the requested number of results (50 by default).",
-		Example: "  depot checks list --repo depot/api --branch main\n  depot checks list --forge github --repo depot/api\n  depot checks list --repo depot:tools\n  depot checks list --outcome failed -n 100 --output json",
+		Example: "  depot checks list --repo depot/api --branch main\n  depot checks list --forge github --repo depot/api\n  depot checks list --repo depot:tools\n  depot checks list --author me --role authored,pushed\n  depot checks list --author github:@octocat\n  depot checks list --author member:<depot-user-id> --role ran\n  depot checks list --outcome failed -n 100 --output json",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := p.validate(); err != nil {
 				return err
+			}
+			var me bool
+			if cmd.Flags().Changed("author") {
+				var err error
+				req.Person, me, err = parsePerson(author, roles)
+				if err != nil {
+					return err
+				}
+			} else if cmd.Flags().Changed("role") {
+				return fmt.Errorf("--role requires --author")
 			}
 			if cmd.Flags().Changed("forge") {
 				var err error
@@ -58,6 +71,14 @@ func newList(o *options) *cobra.Command {
 			}
 			if err := o.authenticateRead(cmd); err != nil {
 				return err
+			}
+			if me {
+				var err error
+				id, err := viewerID(cmd.Context(), o)
+				if err != nil {
+					return err
+				}
+				req.Person.Who = &checksv1.CheckPersonFilter_MemberId{MemberId: id}
 			}
 			client := api.NewCheckClient()
 			result := &checksv1.ListChecksResponse{}
@@ -101,7 +122,50 @@ func newList(o *options) *cobra.Command {
 	cmd.Flags().StringVar(&req.Sha, "sha", "", "Head or base commit SHA prefix")
 	cmd.Flags().StringVar(&req.Outcome, "outcome", "", "Filter: running, done, passed, findings, rejected, resolved, failed, cancelled, superseded")
 	cmd.Flags().StringVar(&req.Query, "query", "", "Search agent names, repositories, branches, and SHA prefixes")
+	cmd.Flags().StringVar(&author, "author", "", "Filter by person: me, member:<depot-user-id>, <store>:<account> (store: depot_code, github, cursor_origin, entire), or github:@<login>")
+	cmd.Flags().StringSliceVar(&roles, "role", nil, "Person's role: authored, pushed, ran (repeatable or comma-separated; requires --author)")
 	return cmd
+}
+
+func parsePerson(author string, roles []string) (*checksv1.CheckPersonFilter, bool, error) {
+	for _, role := range roles {
+		if !slices.Contains([]string{"authored", "pushed", "ran"}, role) {
+			return nil, false, fmt.Errorf("invalid --role %q; use authored, pushed, or ran", role)
+		}
+	}
+	filter := &checksv1.CheckPersonFilter{Roles: roles}
+	if author == "me" {
+		return filter, true, nil
+	}
+	prefix, id, ok := strings.Cut(author, ":")
+	valid := ok && id != "" && !strings.ContainsAny(id, " \r\n\t")
+	switch {
+	case valid && prefix == "member":
+		filter.Who = &checksv1.CheckPersonFilter_MemberId{MemberId: id}
+	case valid && prefix == "github" && strings.HasPrefix(id, "@") && len(id) > 1:
+		filter.Who = &checksv1.CheckPersonFilter_Account{Account: &checksv1.CheckAccount{Store: prefix, Handle: id[1:]}}
+	case valid && slices.Contains([]string{"depot_code", "github", "cursor_origin", "entire"}, prefix) && !strings.HasPrefix(id, "@"):
+		filter.Who = &checksv1.CheckPersonFilter_Account{Account: &checksv1.CheckAccount{Store: prefix, Account: id}}
+	default:
+		return nil, false, fmt.Errorf("invalid --author %q; use me, member:<depot-user-id>, <store>:<account> (store: depot_code, github, cursor_origin, entire), or github:@<login>", author)
+	}
+	return filter, false, nil
+}
+
+// viewerID resolves the user as `depot mr viewer` does.
+func viewerID(ctx context.Context, o *options) (string, error) {
+	resp, err := api.NewMergeRequestClient().GetViewer(ctx, request(o, &codev1beta2.GetViewerRequest{}))
+	if err != nil {
+		return "", fmt.Errorf("failed to resolve --author me: %w", err)
+	}
+	viewer := resp.Msg.GetViewer()
+	if viewer.GetId() == "" || viewer.GetKind() != codev1beta2.MergeRequestActor_KIND_USER {
+		return "", fmt.Errorf("--author me needs a user token; pass --author member:<depot-user-id> instead")
+	}
+	if o.org != "" && resp.Msg.OrgId != o.org {
+		return "", fmt.Errorf("--author me resolved a user from another organization")
+	}
+	return viewer.GetId(), nil
 }
 
 func newGet(o *options) *cobra.Command {

@@ -365,6 +365,9 @@ the file is saved successfully. API errors include the failed operation while pr
 `list` supports `--agent`, `--repo`, `--forge`, `--branch` (requires `--repo`), `--sha` (head or base prefix), `--outcome`, and
 `--query` (agent name, repository, branch, or SHA prefix). Outcomes are `running` (including queued), `done`, `passed`,
 `findings` (a passing review with advice), `rejected`, `resolved`, and `failed` (execution failure).
+`--author` filters by person: `me` or `member:<depot-user-id>` (a member and their linked forge accounts),
+`<store>:<account>` (for GitHub, the numeric user ID), or `github:@<login>` (the login when reviews were queued,
+case-insensitive). `--role authored,pushed,ran` narrows it. JSON attempts include `people`.
 `checks list`, `checks agents list`, and `checks attempts` use `-n` as a positive total result limit (default 50), matching CI run listing.
 The CLI follows API pages internally until that limit is reached or there are no more matches; no `--all` or `--page-token` is exposed.
 
